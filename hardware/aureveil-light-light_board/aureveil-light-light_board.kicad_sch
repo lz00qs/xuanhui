@@ -5,8 +5,8 @@
 	(uuid "1e56884e-1e3b-4152-8d3e-30fd7deb76a0")
 	(paper "A4")
 	(title_block
-		(date "2026-05-07")
-		(rev "1.0")
+		(date "2026-11-03")
+		(rev "2.0")
 	)
 	(lib_symbols
 		(symbol "Connector:TestPoint"
@@ -334,6 +334,16 @@
 			(embedded_fonts no)
 		)
 	)
+	(text "按照 0.2W 每颗灯珠来来计算，灯板按照 3W 设计，通流 1A"
+		(exclude_from_sim no)
+		(at 63.5 50.292 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "79b4d472-498e-44df-bef2-3208621b8cfa")
+	)
 	(junction
 		(at 114.3 114.3)
 		(diameter 0)
@@ -363,12 +373,6 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "0d7a0608-d51c-472a-85fe-7d48782bfdc3")
-	)
-	(junction
-		(at 241.3 88.9)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "0e5dd90c-f6bc-48eb-905e-b5696f25d4a8")
 	)
 	(junction
 		(at 215.9 101.6)
@@ -455,12 +459,6 @@
 		(uuid "4bab1996-d003-443d-87d7-10d21fd6eaf8")
 	)
 	(junction
-		(at 241.3 101.6)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "52a706a0-0eb1-4f83-af3c-918c937edeca")
-	)
-	(junction
 		(at 190.5 76.2)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -479,16 +477,16 @@
 		(uuid "5cdc2058-3fa1-4bae-b95e-c8a7e078715d")
 	)
 	(junction
+		(at 50.8 88.9)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "6548cc2e-64e2-44bc-a547-b5c27c0f9818")
+	)
+	(junction
 		(at 215.9 76.2)
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "66a4bbf6-79a0-4c09-a2aa-dd39d5483649")
-	)
-	(junction
-		(at 50.8 88.9)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "68eac3ac-75e4-4692-b413-472d32e97173")
 	)
 	(junction
 		(at 177.8 114.3)
@@ -533,12 +531,6 @@
 		(uuid "83aa59fa-47c8-4a09-871b-6f6d63cd88a8")
 	)
 	(junction
-		(at 228.6 114.3)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "84b4803b-bd80-4e88-9d32-aa9f516b1a5a")
-	)
-	(junction
 		(at 88.9 101.6)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -563,22 +555,10 @@
 		(uuid "90ee2b34-1bec-4896-818b-aa2c13e64ae7")
 	)
 	(junction
-		(at 50.8 101.6)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "9435ea60-509f-495a-8e1a-82c6e35b8513")
-	)
-	(junction
 		(at 63.5 114.3)
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "94a2bff1-c52f-4669-907a-9b6361831203")
-	)
-	(junction
-		(at 241.3 114.3)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "9b5ce6ec-b813-4d0d-b36c-de4825134a62")
 	)
 	(junction
 		(at 63.5 101.6)
@@ -599,22 +579,10 @@
 		(uuid "a74f3e90-6ef0-46bb-aba7-3591fa0e9c0d")
 	)
 	(junction
-		(at 228.6 101.6)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "a806e536-aa85-4dfb-9a1b-89148435b612")
-	)
-	(junction
 		(at 114.3 101.6)
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "a83b1e93-762b-4235-82b4-079dc6316cc9")
-	)
-	(junction
-		(at 50.8 76.2)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "b1a597ec-9acb-4d60-a073-c982f797e5e4")
 	)
 	(junction
 		(at 190.5 114.3)
@@ -629,18 +597,6 @@
 		(uuid "c5aa33b4-df96-4954-b0fd-0cc9b64b0424")
 	)
 	(junction
-		(at 50.8 114.3)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "c6758d60-f917-46b4-b3a3-75326574c3d0")
-	)
-	(junction
-		(at 228.6 88.9)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "ce6419a8-cdb8-4dec-8b30-4d64df898212")
-	)
-	(junction
 		(at 88.9 76.2)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -651,12 +607,6 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "d201b319-126b-430d-94fa-a18633ef0332")
-	)
-	(junction
-		(at 241.3 76.2)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "d8127cbd-158e-444c-9871-ce57b663d590")
 	)
 	(junction
 		(at 127 76.2)
@@ -707,6 +657,12 @@
 		(uuid "ee314a9d-9440-4deb-8bd6-d14666b9c82d")
 	)
 	(junction
+		(at 228.6 101.6)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "ee532c35-bdac-469e-a9f1-a447a968fe46")
+	)
+	(junction
 		(at 63.5 88.9)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -717,6 +673,12 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "f63530f0-5ec8-40af-94d1-716a8c150b07")
+	)
+	(junction
+		(at 50.8 114.3)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "fb3b2e3e-743d-4ef4-9bb3-1f923e0257ba")
 	)
 	(wire
 		(pts
@@ -790,6 +752,16 @@
 	)
 	(wire
 		(pts
+			(xy 228.6 101.6) (xy 241.3 101.6)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "115f1b21-36c4-426f-b749-ee75cd917e03")
+	)
+	(wire
+		(pts
 			(xy 177.8 114.3) (xy 177.8 111.76)
 		)
 		(stroke
@@ -827,16 +799,6 @@
 			(type default)
 		)
 		(uuid "1f1b66f7-fe7b-4189-9e47-8c7e5921256b")
-	)
-	(wire
-		(pts
-			(xy 228.6 101.6) (xy 241.3 101.6)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "2228b521-6a13-4639-8943-9bc06e366575")
 	)
 	(wire
 		(pts
@@ -950,16 +912,6 @@
 	)
 	(wire
 		(pts
-			(xy 241.3 76.2) (xy 241.3 78.74)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "38803c8b-dba9-46aa-91f0-28abc924d30d")
-	)
-	(wire
-		(pts
 			(xy 139.7 88.9) (xy 139.7 86.36)
 		)
 		(stroke
@@ -977,16 +929,6 @@
 			(type default)
 		)
 		(uuid "3fdc5d03-ce2a-4aa7-a929-ed7c283adb22")
-	)
-	(wire
-		(pts
-			(xy 228.6 114.3) (xy 241.3 114.3)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "41842131-96fd-4ca2-81d5-191057ad1783")
 	)
 	(wire
 		(pts
@@ -1090,6 +1032,16 @@
 	)
 	(wire
 		(pts
+			(xy 38.1 127) (xy 241.3 127)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "557c41dc-b0ab-4c77-b408-ae4e8d913466")
+	)
+	(wire
+		(pts
 			(xy 50.8 76.2) (xy 63.5 76.2)
 		)
 		(stroke
@@ -1157,6 +1109,16 @@
 			(type default)
 		)
 		(uuid "5d173242-622e-4d7a-b019-09b88444e12b")
+	)
+	(wire
+		(pts
+			(xy 38.1 88.9) (xy 50.8 88.9)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "5ed61e9d-944f-4978-a4c8-35d6a6e38c94")
 	)
 	(wire
 		(pts
@@ -1240,6 +1202,16 @@
 	)
 	(wire
 		(pts
+			(xy 38.1 63.5) (xy 241.3 63.5)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "6fb7a2f4-db42-4d28-ad9f-d27db1c35a50")
+	)
+	(wire
+		(pts
 			(xy 101.6 88.9) (xy 101.6 86.36)
 		)
 		(stroke
@@ -1297,16 +1269,6 @@
 			(type default)
 		)
 		(uuid "7716459c-4d7d-4e81-b7b3-9ba7a3390e43")
-	)
-	(wire
-		(pts
-			(xy 241.3 114.3) (xy 241.3 111.76)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "79f0943f-de4e-4f37-9818-12cb6ba7bfa7")
 	)
 	(wire
 		(pts
@@ -1630,16 +1592,6 @@
 	)
 	(wire
 		(pts
-			(xy 241.3 88.9) (xy 241.3 86.36)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "b378fca4-c328-4cd5-bcfb-d54c79193e7a")
-	)
-	(wire
-		(pts
 			(xy 152.4 114.3) (xy 152.4 111.76)
 		)
 		(stroke
@@ -1690,13 +1642,13 @@
 	)
 	(wire
 		(pts
-			(xy 228.6 88.9) (xy 241.3 88.9)
+			(xy 38.1 114.3) (xy 50.8 114.3)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
-		(uuid "c024b10d-952c-4a14-a5ee-8ee0b267f03b")
+		(uuid "c202c507-df6e-46d1-8792-56d8b0f3f6ea")
 	)
 	(wire
 		(pts
@@ -1948,16 +1900,6 @@
 		)
 		(uuid "fa0025f0-c346-4f4f-b9c2-dc5b6fa0ce21")
 	)
-	(wire
-		(pts
-			(xy 241.3 101.6) (xy 241.3 104.14)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "fa5667b7-8444-48e2-9fef-0a02988c0bac")
-	)
 	(label "W+"
 		(at 63.5 88.9 0)
 		(effects
@@ -1967,6 +1909,16 @@
 			(justify left bottom)
 		)
 		(uuid "18a77e36-744c-43c1-a63b-3f65371308d6")
+	)
+	(label "WB+"
+		(at 50.8 63.5 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "388e14bf-a41d-4c8b-832f-42edb6f47d53")
 	)
 	(label "C-"
 		(at 63.5 101.6 0)
@@ -1998,6 +1950,16 @@
 		)
 		(uuid "c9539c4c-72d0-48e8-8924-7dabb3d4152c")
 	)
+	(label "CB-"
+		(at 50.8 127 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "f25a4815-fc09-403a-973c-2028484e521f")
+	)
 	(symbol
 		(lib_id "Device:LED")
 		(at 203.2 107.95 270)
@@ -2010,7 +1972,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "0016a080-8daf-4c69-91d2-41c2c17c55ee")
-		(property "Reference" "D25"
+		(property "Reference" "D26"
 			(at 205.74 105.0924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2085,7 +2047,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D25")
+					(reference "D26")
 					(unit 1)
 				)
 			)
@@ -2196,7 +2158,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "0e222756-4ad7-40e8-8520-21028c23a1cf")
-		(property "Reference" "D18"
+		(property "Reference" "D17"
 			(at 154.94 79.6924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2271,7 +2233,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D18")
+					(reference "D17")
 					(unit 1)
 				)
 			)
@@ -2289,7 +2251,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "0fc4a589-8d02-48d7-8b72-090a12d45baa")
-		(property "Reference" "D28"
+		(property "Reference" "D27"
 			(at 218.44 79.6924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2364,7 +2326,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D28")
+					(reference "D27")
 					(unit 1)
 				)
 			)
@@ -2651,7 +2613,7 @@
 	)
 	(symbol
 		(lib_id "Connector:TestPoint")
-		(at 50.8 88.9 90)
+		(at 38.1 88.9 90)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -2662,7 +2624,7 @@
 		(fields_autoplaced yes)
 		(uuid "255f071b-b202-4202-9920-9c9806d53549")
 		(property "Reference" "TP2"
-			(at 47.498 83.82 90)
+			(at 34.798 83.82 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2671,8 +2633,8 @@
 				)
 			)
 		)
-		(property "Value" "WI+"
-			(at 47.498 86.36 90)
+		(property "Value" "W+"
+			(at 34.798 86.36 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2682,7 +2644,7 @@
 			)
 		)
 		(property "Footprint" "Connector_Wire:SolderWirePad_1x01_SMD_1x2mm"
-			(at 50.8 83.82 0)
+			(at 38.1 83.82 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2693,7 +2655,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 50.8 83.82 0)
+			(at 38.1 83.82 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2704,7 +2666,7 @@
 			)
 		)
 		(property "Description" "test point"
-			(at 50.8 88.9 0)
+			(at 38.1 88.9 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2738,7 +2700,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "276d3f38-9688-4ada-978c-795f5c8c6873")
-		(property "Reference" "D17"
+		(property "Reference" "D18"
 			(at 154.94 105.0924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2813,100 +2775,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D17")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "Device:LED")
-		(at 241.3 107.95 270)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(fields_autoplaced yes)
-		(uuid "307c23c7-a07e-4f91-bf1d-44f8b31731b2")
-		(property "Reference" "D31"
-			(at 243.84 105.0924 90)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "5400K"
-			(at 243.84 107.6324 90)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" "LED_SMD:LED_Foshan-NTD3528_3.5x2.8mm"
-			(at 241.3 107.95 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Datasheet" ""
-			(at 241.3 107.95 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Description" "Light emitting diode"
-			(at 241.3 107.95 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Sim.Pins" "1=K 2=A"
-			(at 241.3 107.95 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(pin "1"
-			(uuid "d494b937-5895-4406-a17c-798a12955645")
-		)
-		(pin "2"
-			(uuid "db91730d-a194-43c7-91b1-71cb1c560cca")
-		)
-		(instances
-			(project "aureveil-light-light_board"
-				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D31")
+					(reference "D18")
 					(unit 1)
 				)
 			)
@@ -3017,7 +2886,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "367f25ba-2f46-4e92-9aa9-923cb2edc83b")
-		(property "Reference" "D20"
+		(property "Reference" "D19"
 			(at 167.64 79.6924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3092,7 +2961,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D20")
+					(reference "D19")
 					(unit 1)
 				)
 			)
@@ -3100,7 +2969,7 @@
 	)
 	(symbol
 		(lib_id "Connector:TestPoint")
-		(at 50.8 114.3 90)
+		(at 38.1 114.3 90)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -3111,7 +2980,7 @@
 		(fields_autoplaced yes)
 		(uuid "37211151-5acb-4aed-bde7-94f33e19b03e")
 		(property "Reference" "TP6"
-			(at 47.498 109.22 90)
+			(at 34.798 109.22 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -3120,8 +2989,8 @@
 				)
 			)
 		)
-		(property "Value" "CI+"
-			(at 47.498 111.76 90)
+		(property "Value" "C+"
+			(at 34.798 111.76 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -3131,7 +3000,7 @@
 			)
 		)
 		(property "Footprint" "Connector_Wire:SolderWirePad_1x01_SMD_1x2mm"
-			(at 50.8 109.22 0)
+			(at 38.1 109.22 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3142,7 +3011,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 50.8 109.22 0)
+			(at 38.1 109.22 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3153,7 +3022,7 @@
 			)
 		)
 		(property "Description" "test point"
-			(at 50.8 114.3 0)
+			(at 38.1 114.3 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3187,7 +3056,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "40445159-2480-415b-953a-1b84b1828e6a")
-		(property "Reference" "D27"
+		(property "Reference" "D28"
 			(at 218.44 105.0924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3262,7 +3131,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D27")
+					(reference "D28")
 					(unit 1)
 				)
 			)
@@ -3559,7 +3428,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "56a55a34-4797-4db4-ab78-a5e351c5821a")
-		(property "Reference" "D22"
+		(property "Reference" "D21"
 			(at 180.34 79.6924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3634,7 +3503,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D22")
+					(reference "D21")
 					(unit 1)
 				)
 			)
@@ -3652,7 +3521,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "58e71fe1-1b00-4cfc-aaca-e19fa8cdf299")
-		(property "Reference" "D26"
+		(property "Reference" "D25"
 			(at 205.74 79.6924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3727,7 +3596,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D26")
+					(reference "D25")
 					(unit 1)
 				)
 			)
@@ -3828,7 +3697,7 @@
 	)
 	(symbol
 		(lib_id "Connector:TestPoint")
-		(at 50.8 101.6 90)
+		(at 38.1 127 90)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -3839,7 +3708,7 @@
 		(fields_autoplaced yes)
 		(uuid "60d118ee-befc-4a72-847e-29bac0fcbc7b")
 		(property "Reference" "TP5"
-			(at 47.498 96.52 90)
+			(at 34.798 121.92 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -3848,8 +3717,8 @@
 				)
 			)
 		)
-		(property "Value" "CI-"
-			(at 47.498 99.06 90)
+		(property "Value" "CB-"
+			(at 34.798 124.46 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -3859,7 +3728,7 @@
 			)
 		)
 		(property "Footprint" "Connector_Wire:SolderWirePad_1x01_SMD_1x2mm"
-			(at 50.8 96.52 0)
+			(at 38.1 121.92 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3870,7 +3739,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 50.8 96.52 0)
+			(at 38.1 121.92 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3881,7 +3750,7 @@
 			)
 		)
 		(property "Description" "test point"
-			(at 50.8 101.6 0)
+			(at 38.1 127 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3915,7 +3784,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "80aa7fc3-fb84-4c60-b1ca-3616eb4bf4de")
-		(property "Reference" "D30"
+		(property "Reference" "D29"
 			(at 231.14 79.6924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3990,7 +3859,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D30")
+					(reference "D29")
 					(unit 1)
 				)
 			)
@@ -4008,7 +3877,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "86f15dbc-c069-4359-a524-cc3764e20dac")
-		(property "Reference" "D29"
+		(property "Reference" "D30"
 			(at 231.14 105.0924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4083,7 +3952,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D29")
+					(reference "D30")
 					(unit 1)
 				)
 			)
@@ -4101,7 +3970,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "87a2caa8-8c1a-4fc0-9d25-d2bd62051e38")
-		(property "Reference" "D21"
+		(property "Reference" "D22"
 			(at 180.34 105.0924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4176,7 +4045,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D21")
+					(reference "D22")
 					(unit 1)
 				)
 			)
@@ -4277,7 +4146,7 @@
 	)
 	(symbol
 		(lib_id "Connector:TestPoint")
-		(at 50.8 76.2 90)
+		(at 38.1 63.5 90)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -4288,7 +4157,7 @@
 		(fields_autoplaced yes)
 		(uuid "8c4e24a1-ea52-4670-a863-41477dd6819c")
 		(property "Reference" "TP1"
-			(at 47.498 71.12 90)
+			(at 34.798 58.42 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4297,8 +4166,8 @@
 				)
 			)
 		)
-		(property "Value" "WI-"
-			(at 47.498 73.66 90)
+		(property "Value" "WB+"
+			(at 34.798 60.96 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4308,7 +4177,7 @@
 			)
 		)
 		(property "Footprint" "Connector_Wire:SolderWirePad_1x01_SMD_1x2mm"
-			(at 50.8 71.12 0)
+			(at 38.1 58.42 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4319,7 +4188,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 50.8 71.12 0)
+			(at 38.1 58.42 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4330,7 +4199,7 @@
 			)
 		)
 		(property "Description" "test point"
-			(at 50.8 76.2 0)
+			(at 38.1 63.5 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4643,7 +4512,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "b2d7cde3-4954-463d-aecc-f17a52f16891")
-		(property "Reference" "D24"
+		(property "Reference" "D23"
 			(at 193.04 79.6924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4718,7 +4587,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D24")
+					(reference "D23")
 					(unit 1)
 				)
 			)
@@ -4829,7 +4698,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "b8ffb466-cb9f-4cb0-9967-f9e9060745da")
-		(property "Reference" "D23"
+		(property "Reference" "D24"
 			(at 193.04 105.0924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4904,7 +4773,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D23")
+					(reference "D24")
 					(unit 1)
 				)
 			)
@@ -4998,99 +4867,6 @@
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D7")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "Device:LED")
-		(at 241.3 82.55 270)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(fields_autoplaced yes)
-		(uuid "c881d069-8325-4ffe-b13f-fd6d808e5369")
-		(property "Reference" "D32"
-			(at 243.84 79.6924 90)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "2700K"
-			(at 243.84 82.2324 90)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" "LED_SMD:LED_Foshan-NTD3528_3.5x2.8mm"
-			(at 241.3 82.55 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Datasheet" ""
-			(at 241.3 82.55 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Description" "Light emitting diode"
-			(at 241.3 82.55 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Sim.Pins" "1=K 2=A"
-			(at 241.3 82.55 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(pin "1"
-			(uuid "84b72a67-9f3c-434f-ae0c-5382d5f77b2c")
-		)
-		(pin "2"
-			(uuid "34bc7a7a-9010-45fd-9016-d1a8e67bfe62")
-		)
-		(instances
-			(project "aureveil-light-light_board"
-				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D32")
 					(unit 1)
 				)
 			)
@@ -5212,7 +4988,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "WO-"
+		(property "Value" "W-"
 			(at 246.38 77.4699 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5280,7 +5056,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "e096d486-33e6-4b58-ba04-68de0883c65b")
-		(property "Reference" "D19"
+		(property "Reference" "D20"
 			(at 167.64 105.0924 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5355,7 +5131,7 @@
 		(instances
 			(project "aureveil-light-light_board"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
-					(reference "D19")
+					(reference "D20")
 					(unit 1)
 				)
 			)
@@ -5384,7 +5160,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "CO-"
+		(property "Value" "C-"
 			(at 246.38 102.8699 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5442,7 +5218,7 @@
 	)
 	(symbol
 		(lib_id "Connector:TestPoint")
-		(at 241.3 114.3 270)
+		(at 241.3 127 270)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -5453,7 +5229,7 @@
 		(fields_autoplaced yes)
 		(uuid "f2ed9b2d-1f42-4c49-a6d1-91afe678fbb2")
 		(property "Reference" "TP8"
-			(at 246.38 113.0299 90)
+			(at 246.38 125.7299 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5463,8 +5239,8 @@
 				(justify left)
 			)
 		)
-		(property "Value" "CO+"
-			(at 246.38 115.5699 90)
+		(property "Value" "CB-"
+			(at 246.38 128.2699 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5475,7 +5251,7 @@
 			)
 		)
 		(property "Footprint" "Connector_Wire:SolderWirePad_1x01_SMD_1x2mm"
-			(at 241.3 119.38 0)
+			(at 241.3 132.08 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5486,7 +5262,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 241.3 119.38 0)
+			(at 241.3 132.08 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5497,7 +5273,7 @@
 			)
 		)
 		(property "Description" "test point"
-			(at 241.3 114.3 0)
+			(at 241.3 127 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5521,7 +5297,7 @@
 	)
 	(symbol
 		(lib_id "Connector:TestPoint")
-		(at 241.3 88.9 270)
+		(at 241.3 63.5 270)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -5532,7 +5308,7 @@
 		(fields_autoplaced yes)
 		(uuid "fc952694-e51e-4eee-bbc0-c294578f1eaa")
 		(property "Reference" "TP4"
-			(at 246.38 87.6299 90)
+			(at 246.38 62.2299 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5542,8 +5318,8 @@
 				(justify left)
 			)
 		)
-		(property "Value" "WO+"
-			(at 246.38 90.1699 90)
+		(property "Value" "WB+"
+			(at 246.38 64.7699 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5554,7 +5330,7 @@
 			)
 		)
 		(property "Footprint" "Connector_Wire:SolderWirePad_1x01_SMD_1x2mm"
-			(at 241.3 93.98 0)
+			(at 241.3 68.58 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5565,7 +5341,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 241.3 93.98 0)
+			(at 241.3 68.58 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5576,7 +5352,7 @@
 			)
 		)
 		(property "Description" "test point"
-			(at 241.3 88.9 0)
+			(at 241.3 63.5 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
