@@ -1,0 +1,14 @@
+(version 1)
+
+# Allow the unassigned antenna copper to meet its pads and /ANT feed shapes.
+(rule "AE1 antenna copper connections"
+    (layer "F.Cu")
+    (condition "A.memberOfFootprint('AE1') && A.Shape == 'Rectangle' && A.NetName == '' && ((B.memberOfFootprint('AE1') && B.Type == 'Pad') || (B.NetName == '/ANT' && (B.Shape == 'Rectangle' || B.Shape == 'Polygon')))")
+    (constraint clearance)
+    (severity ignore))
+
+# JLCPCB's routed-edge minimum for the two edge-facing SW2 pads.
+(rule "SW2 ground pads to routed board edge"
+    (layer "F.Cu")
+    (condition "A.memberOfFootprint('SW2') && A.Type == 'Pad' && (A.Pad_Number == '7' || A.Pad_Number == '8') && B.Layer == 'Edge.Cuts'")
+    (constraint edge_clearance (min 0.20mm)))
