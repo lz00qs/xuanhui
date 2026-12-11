@@ -14808,7 +14808,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "100nF 50V"
+		(property "Value" "100nF"
 			(at 330.2 231.394 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -19683,10 +19683,10 @@
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
-		(in_bom yes)
+		(in_bom no)
 		(on_board yes)
 		(in_pos_files yes)
-		(dnp no)
+		(dnp yes)
 		(uuid "a27d53f4-5d19-43eb-986f-aa0561aa009a")
 		(property "Reference" "R3"
 			(at 100.076 71.628 90)
@@ -22088,10 +22088,10 @@
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
-		(in_bom no)
+		(in_bom yes)
 		(on_board yes)
 		(in_pos_files yes)
-		(dnp yes)
+		(dnp no)
 		(uuid "d2f351bb-f902-4bc6-97db-d804be74f2ca")
 		(property "Reference" "R4"
 			(at 100.076 76.708 90)
