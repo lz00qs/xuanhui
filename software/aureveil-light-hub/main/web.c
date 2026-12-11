@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hub.h"
+#include "pd.h"
+#include "power.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
@@ -81,6 +83,124 @@ static esp_err_t status_get(httpd_req_t *r)
         image_state == ESP_OTA_IMG_VALID);
     cJSON_AddStringToObject(o, "target", target ? target->label : "");
     cJSON_AddNumberToObject(o, "capacity", target ? target->size : 0);
+    return json_reply(r, o);
+}
+
+static void pd_number(cJSON *o, const char *key, uint32_t value)
+{
+    if (value) cJSON_AddNumberToObject(o, key, value);
+    else cJSON_AddNullToObject(o, key);
+}
+
+static void power_fields(cJSON *root)
+{
+    power_report_t p;
+    power_snapshot(&p);
+    int64_t age = esp_timer_get_time() / 1000 - p.updated_ms;
+    const power_limit_t *l = &p.limit;
+    bool fresh = p.feedback_valid && age >= 0 && age < PD_STALE_MS;
+    if (fresh) cJSON_AddBoolToObject(root, "load_enabled",
+                                    p.feedback.en && (p.feedback.warm || p.feedback.cool));
+    else cJSON_AddNullToObject(root, "load_enabled");
+    cJSON *o = cJSON_AddObjectToObject(root, "power");
+    if (!o) return;
+    cJSON_AddStringToObject(o, "state", fresh || p.state == POWER_BOARD_FAULT ?
+                            power_state_name(p.state) : "unavailable");
+    cJSON_AddStringToObject(o, "reason", fresh ? power_reason_name(l->reason) : "unavailable");
+    cJSON_AddStringToObject(o, "pd_state", pd_state_name(p.pd_state));
+    cJSON_AddStringToObject(o, "confidence", !fresh || !l->model.verified ? "none" :
+                            p.pd_state == PD_AMBIGUOUS ? "conservative_floor" : "inferred");
+    cJSON_AddBoolToObject(o, "calibrated", l->model.verified);
+    cJSON_AddNumberToObject(o, "age_ms", age);
+    cJSON_AddBoolToObject(o, "requested_on", p.request.on);
+    pd_number(o, "brightness_pct", p.request.brightness_pct);
+    pd_number(o, "cct_k", p.request.cct_k);
+    cJSON_AddNumberToObject(o, "requested_warm", p.request.warm);
+    cJSON_AddNumberToObject(o, "requested_cool", p.request.cool);
+    pd_number(o, "safe_mv", l->model.safe_mv);
+    pd_number(o, "cap_ma", l->cap_ma);
+    cJSON_AddNumberToObject(o, "input_budget_mw", l->input_mw);
+    cJSON_AddNumberToObject(o, "led_budget_mw", l->led_mw);
+    if (l->model.verified) cJSON_AddNumberToObject(o, "need_mw", l->need_mw);
+    else cJSON_AddNullToObject(o, "need_mw");
+    cJSON_AddNumberToObject(o, "scale_ppm", l->scale_ppm);
+    cJSON_AddNumberToObject(o, "allowed_warm", l->warm);
+    cJSON_AddNumberToObject(o, "allowed_cool", l->cool);
+    cJSON_AddNumberToObject(o, "commanded_warm", p.warm);
+    cJSON_AddNumberToObject(o, "commanded_cool", p.cool);
+    cJSON_AddNumberToObject(o, "commanded_mw", p.commanded_mw);
+    if (fresh) {
+        cJSON_AddBoolToObject(o, "en", p.feedback.en);
+        cJSON_AddNumberToObject(o, "warm_count", p.feedback.warm);
+        cJSON_AddNumberToObject(o, "cool_count", p.feedback.cool);
+    } else {
+        cJSON_AddNullToObject(o, "en");
+        cJSON_AddNullToObject(o, "warm_count");
+        cJSON_AddNullToObject(o, "cool_count");
+    }
+    // Keep synthetic results visibly separate from live power and readback.
+    cJSON *test = cJSON_AddObjectToObject(o, "selftest");
+    if (test) {
+        power_limit_t v;
+        cJSON_AddBoolToObject(test, "passed", power_selftest(&v));
+        cJSON_AddNumberToObject(test, "led_budget_mw", v.led_mw);
+        cJSON_AddNumberToObject(test, "scale_ppm", v.scale_ppm);
+        cJSON_AddNumberToObject(test, "warm_count", v.warm);
+        cJSON_AddNumberToObject(test, "cool_count", v.cool);
+    }
+}
+
+static esp_err_t pd_get(httpd_req_t *r)
+{
+    if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+    pd_report_t report;
+    pd_snapshot(&report);
+    const pd_status_t *s = &report.status;
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return web_error(r, "503 Service Unavailable", "内存不足");
+    cJSON_AddStringToObject(o, "boot", boot_id);
+    cJSON_AddStringToObject(o, "state", pd_state_name(s->state));
+    cJSON_AddStringToObject(o, "error", esp_err_to_name(report.error));
+    cJSON_AddNumberToObject(o, "io_errors", report.io_errors);
+    cJSON_AddNumberToObject(o, "writes", report.writes);
+    pd_number(o, "last_attempt_mv", report.last_attempt_mv);
+    pd_number(o, "requested_mv", s->requested_mv);
+    pd_number(o, "available_ma", s->available_ma);
+    pd_number(o, "inferred_mv", s->inferred_mv);
+    pd_number(o, "nominal_floor_mv", s->floor_mv);
+    cJSON_AddNullToObject(o, "measured_vbus_mv");
+    cJSON_AddNullToObject(o, "rdo_ma");
+    power_fields(o);
+    if (s->raw.address) {
+        char hex[2 * PD_CAP_BYTES + 1];
+        hex_encode(s->raw.caps, sizeof(s->raw.caps), hex);
+        cJSON_AddNumberToObject(o, "age_ms", esp_timer_get_time() / 1000 - s->sampled_ms);
+        cJSON_AddNumberToObject(o, "address", s->raw.address);
+        cJSON_AddNumberToObject(o, "reg09", s->raw.protocol);
+        cJSON_AddNumberToObject(o, "reg50", s->raw.current_50ma);
+        cJSON_AddStringToObject(o, "reg60_8f", hex);
+    }
+    const pd_caps_t *caps = &s->caps;
+    pd_number(o, "selected_position", caps->best);
+    if (caps->best) {
+        pd_pdo_t best = caps->objects[caps->best - 1];
+        cJSON_AddNumberToObject(o, "selected_mv", best.mv);
+        cJSON_AddBoolToObject(o, "rated_30w", pd_mw(best) >= PD_GOAL_MW);
+    }
+    if (caps->count) cJSON_AddBoolToObject(o, "outside_spr_guarantee", caps->outside_spr_guarantee);
+    cJSON *list = cJSON_AddArrayToObject(o, "objects");
+    for (unsigned i = 0; i < caps->count; ++i) {
+        pd_pdo_t p = caps->objects[i];
+        cJSON *item = cJSON_CreateObject();
+        cJSON_AddNumberToObject(item, "position", i + 1);
+        cJSON_AddStringToObject(item, "filter", pd_filter_name(p.filter));
+        if (p.mv) {
+            cJSON_AddNumberToObject(item, "mv", p.mv);
+            cJSON_AddNumberToObject(item, "ma", p.ma);
+            cJSON_AddNumberToObject(item, "mw", pd_mw(p));
+        }
+        cJSON_AddItemToArray(list, item);
+    }
     return json_reply(r, o);
 }
 
@@ -194,6 +314,7 @@ static esp_err_t post(httpd_req_t *r)
 static esp_err_t get(httpd_req_t *r)
 {
     if (!strcmp(r->uri, "/api/status")) return status_get(r);
+    if (!strcmp(r->uri, "/api/pd")) return pd_get(r);
     if (!strcmp(r->uri, "/api/scan")) return scan_get(r);
     for (size_t i = 0; i < sizeof(web_assets)/sizeof(web_assets[0]); ++i) {
         const web_asset_t *asset = &web_assets[i];

@@ -1,6 +1,9 @@
-idf_component_register(SRCS "main.c" "network.c" "web.c" "ota.c"
+idf_component_register(SRCS "main.c" "board.c" "network.c" "web.c" "ota.c"
+                            "ch224q.c" "pd_policy.c" "pd.c"
+                            "power_policy.c" "power_control.c" "power_selftest.c" "power.c"
     PRIV_REQUIRES app_update esp_http_server esp_wifi esp_netif esp_event nvs_flash
-                  esp_timer mbedtls espressif__cjson espressif__mdns)
+                  esp_driver_gpio esp_driver_ledc esp_driver_i2c esp_timer mbedtls
+                  espressif__cjson espressif__mdns)
 
 file(GLOB_RECURSE web_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/*")
 set(asset_header "${CMAKE_CURRENT_BINARY_DIR}/web_assets.h")
