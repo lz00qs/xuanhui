@@ -1,0 +1,35 @@
+# Hub 外壳 · 底盖螺柱
+
+[方案对照与打印设置](../README.md) · [SOLIDWORKS 装配体](solidworks/hub-base-posts.SLDASM)
+
+| 打印内容 | A1 mini · 0.4 mm 透明 PETG | 通用模型 |
+| --- | --- | --- |
+| USB-C 端试装件与模拟板 | [试装工程](3mf/hub-base-posts-m2-test-A1mini-0.4.3mf) | [试装件 3MF](3mf/hub-base-posts-m2-test.3mf) |
+| 上盖与底盖 | [整套工程](3mf/hub-base-posts-A1mini-0.4.3mf) | [整套 3MF](3mf/hub-base-posts-petg.3mf) |
+
+**从顶面拧入底盖**，螺丝头在上盖。外形 89.1 × 27.6 × 13.2 mm，侧壁和底板厚 2.0 mm，顶板厚 1.8 mm，板底净空 1.6 mm。上下盖请选用本目录中的配套零件。
+
+![底盖螺柱装配预览](hub-base-posts.png)
+
+| 零件 | 可编辑模型 | 交换文件 | 打印网格 |
+| --- | --- | --- | --- |
+| 底盖 | [SLDPRT](solidworks/hub-base-posts-base.SLDPRT) | [STEP](step/hub-base-posts-base.step) | [STL](stl/hub-base-posts-base.stl) |
+| 上盖 | [SLDPRT](solidworks/hub-base-posts-lid.SLDPRT) | [STEP](step/hub-base-posts-lid.step) | [STL](stl/hub-base-posts-lid.stl) |
+
+## 结构与装配
+
+两盖贴床边均为 0.6 mm × 45° 倒角，接缝边均为 0.4 mm × 45° 倒角。整套和试装工程都使用 0.20 mm 层高、0.05 mm 象脚补偿，关闭支撑。
+
+底盖四个螺柱与相邻两面侧壁齐平，内角用 R2.4 mm 圆弧过渡。沿平行于 PCB 边沿的两个向内方向，从 Ø1.8 mm 孔壁到角座外侧各有 2.6 mm 材料。SW2 仅在上盖让位。
+
+![底盖内侧的四个齐边角座和 USB-C 缺口](hub-base-posts-inside.png)
+
+1. 准备 4 颗 M2×8 圆柱头内六角螺钉，按头径 3.9 mm、头高 2 mm 复核。上盖通孔 Ø2.4 mm，沉孔 Ø4.6 mm、深 4 mm，带两层 0.2 mm 桥接台阶。底盖 Ø1.8 mm 盲孔深 2.8 mm，孔底封厚 0.8 mm，直接拧入 PETG。
+2. 断电后检查板底焊点和引脚高度。将 PCB 元件面朝上放在底盖四个角座上，USB-C 对准缺口。对准 SW2 和两个接口合盖，用 1.5 mm 内六角扳手从顶面对角逐步手拧到贴合。
+3. 螺钉头顶低于顶面 2 mm，壳体接缝约 0.2 mm。8 mm 杆长扣除上盖承压面下方的 4 mm 和 PCB 的 1.6 mm，标称旋入 2.4 mm，距孔底 0.4 mm。**请勿用 M2×10**，会超出盲孔深度 1.6 mm。
+
+## 验证记录
+
+Bambu Studio 2.9.2 试切，整套约 50 分钟、15.39 g，试装件约 11 分钟、2.34 g。上盖沉孔的两层桥接台阶位于第 21、22 层。示例切片第 15 层（Z = 3.0 mm），沿四个底孔中心向壳内平行于长边取截面，每处都穿过 6 道挤出线。上盖靠 SW2 的过孔避让边和靠 PH 接口的沉孔侧壁局部仍只有 2 道线，这两处不承担螺纹咬合。螺纹咬合深度为 2.4 mm，抗滑牙能力需试打确认。
+
+底盖外底面中心为原点，上盖绕 X 轴翻转 180° 后沿 Z 平移 13.2 mm。原始 PCB STEP 平移 (−147.89, 103.87, 3.645) mm。上下盖与 PCB 逐个实体做静态检查，未发现体积干涉。SW2 与上盖最近约 0.42 mm。按 13 × 7 mm USB-C 包胶和 12 × 6.2 mm 灯线插头截面检查，最小间隙分别约 0.40 和 0.25 mm。另用 Ø3.9 × 2 mm 杯头和 Ø2 × 8 mm 螺杆包络复核了四处孔位。
