@@ -154,7 +154,8 @@ const char *power_reason_name(power_reason_t r)
 {
     static const char *const names[] = {
         "ok", "off", "no_pd", "stale", "over_3a", "no_voltage_floor", "uncalibrated",
-        "invalid", "no_budget", "power_limit", "phase_limit", "min_pulse",
+        "invalid", "no_budget", "power_limit", "phase_limit", "min_pulse", "fixture_count_cap",
+        "sample_source_required", "sample_stabilizing", "sample_count_cap",
     };
     return (unsigned)r < sizeof(names) / sizeof(names[0]) ? names[r] : "invalid";
 }

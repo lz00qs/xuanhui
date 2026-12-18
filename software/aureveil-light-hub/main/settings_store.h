@@ -1,0 +1,13 @@
+#pragma once
+
+#include "esp_err.h"
+#include <stddef.h>
+#include "nvs.h"
+#include "settings_policy.h"
+
+typedef enum { PREF_MISSING, PREF_VALID, PREF_INVALID } pref_source_t;
+
+esp_err_t settings_open(preference_t *out, pref_source_t *source);
+esp_err_t settings_write(preference_t value);
+esp_err_t settings_network_commit(nvs_handle_t net, const void *candidate, size_t size);
+esp_err_t settings_erase(void);

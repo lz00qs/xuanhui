@@ -2,6 +2,7 @@
 #include "hub.h"
 #include "pd.h"
 #include "power.h"
+#include "settings.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
@@ -37,9 +38,18 @@ void app_main(void)
     if (board_err != ESP_OK)
         ESP_LOGE("hub", "Board startup failed, lighting disabled: %s", esp_err_to_name(board_err));
 
-    ESP_ERROR_CHECK(nvs_flash_init());
+    esp_err_t flash;
+    while ((flash = nvs_flash_init()) != ESP_OK) {
+        ESP_LOGE("hub", "NVS init failed (%s), preserving contents", esp_err_to_name(flash));
+        vTaskDelay(pdMS_TO_TICKS(2000));
+    }
+    settings_init();
     network_start();
     // Event loop is ready. A missing adapter or CH224Q never blocks maintenance.
+    if (board_err == ESP_OK) {
+        board_err = settings_start();
+        if (board_err != ESP_OK) ESP_LOGE("hub", "Settings worker unavailable");
+    }
     if (board_err == ESP_OK) {
         board_err = power_start();
         if (board_err != ESP_OK) ESP_LOGE("hub", "Power self-test or task startup failed");

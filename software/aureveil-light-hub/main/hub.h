@@ -25,6 +25,8 @@ typedef struct {
 } network_status_t;
 
 void network_start(void);
+void network_forget(void);
+void web_forget_session(void);
 void network_status(network_status_t *out);
 bool network_admin(admin_key_t *out);
 bool network_submit(const hub_config_t *candidate, bool was_configured);

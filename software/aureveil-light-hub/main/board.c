@@ -58,6 +58,10 @@ static esp_err_t safe_gpio(void)
         en_configured = en == ESP_OK;
     }
     // Attempt all three pins even if one failed.
+#ifdef HUB_8S_OUTPUT
+    esp_err_t pull = gpio_pullup_dis(BOOST_EN);
+    if (en == ESP_OK) en = pull;
+#endif
     esp_err_t warm = dim_low(WARM_DIM);
     esp_err_t cool = dim_low(COOL_DIM);
     if (en != ESP_OK) return en;
@@ -147,6 +151,10 @@ esp_err_t board_release_en(void)
 {
     // Duty changes latch on the next PWM cycle. Do not re-enable into a stale pulse.
     if (output != OFF || !pwm_zero()) return ESP_ERR_INVALID_STATE;
+#ifdef HUB_8S_OUTPUT
+    // R1 is absent on the test fixture. Q1 must still be able to clamp EN.
+    if (gpio_pullup_en(BOOST_EN) != ESP_OK) return fail_closed(ESP_FAIL);
+#endif
     esp_err_t err = gpio_set_level(BOOST_EN, 1);  // High impedance in open-drain mode.
     if (err != ESP_OK) return fail_closed(err);
     output = EN_RELEASED;
@@ -171,6 +179,9 @@ esp_err_t board_off(void)
     if (err != ESP_OK) return err;
     err = gpio_set_level(BOOST_EN, 0);
     if (err != ESP_OK) return fail_closed(err);
+#ifdef HUB_8S_OUTPUT
+    if (gpio_pullup_dis(BOOST_EN) != ESP_OK) return fail_closed(ESP_FAIL);
+#endif
     if (gpio_get_level(BOOST_EN)) return fail_closed(ESP_ERR_INVALID_STATE);
     output = OFF;
     return ESP_OK;
@@ -178,7 +189,15 @@ esp_err_t board_off(void)
 
 esp_err_t board_set_pwm(uint32_t warm, uint32_t cool)
 {
-    if (warm > BOARD_PWM_MAX || cool > BOARD_PWM_MAX || warm + cool > BOARD_PWM_MAX + 1)
+#ifdef HUB_8S_OUTPUT
+    // Even a partial latch must respect the total fixture ceiling.
+    const uint32_t ceiling = BENCH_MAX_TOTAL;
+    if ((warm && warm < BENCH_MIN_COUNTS) || (cool && cool < BENCH_MIN_COUNTS))
+        return ESP_ERR_INVALID_ARG;
+#else
+    const uint32_t ceiling = BOARD_PWM_MAX + 1;
+#endif
+    if (warm > BOARD_PWM_MAX || cool > BOARD_PWM_MAX || warm + cool > ceiling)
         return ESP_ERR_INVALID_ARG;
     if (warm || cool) {
         if (output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
@@ -188,11 +207,19 @@ esp_err_t board_set_pwm(uint32_t warm, uint32_t cool)
         }
         // LEDC channels can latch on different cycles. Shrink the old pair
         // before a crossfade grows the opposite channel.
-        if (warm + ledc_get_duty(PWM_MODE, COOL_CHANNEL) > BOARD_PWM_MAX + 1 ||
-            cool + ledc_get_duty(PWM_MODE, WARM_CHANNEL) > BOARD_PWM_MAX + 1)
+        if (warm + ledc_get_duty(PWM_MODE, COOL_CHANNEL) > ceiling ||
+            cool + ledc_get_duty(PWM_MODE, WARM_CHANNEL) > ceiling)
             return ESP_ERR_INVALID_STATE;
     }
     return write_pwm(warm, cool);
+}
+
+unsigned board_keys(void)
+{
+    unsigned mask = 0;
+    for (size_t i = 0; i < BUTTON_COUNT; ++i)
+        if (!gpio_get_level(buttons[i].pin)) mask |= 1U << i;
+    return mask;
 }
 
 void board_scan_buttons(int64_t now_us)

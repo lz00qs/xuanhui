@@ -14,6 +14,9 @@ static bool plain_gpio[11];
 static uint32_t pending[2], duty[2];
 static uint32_t phase;
 static int writes, logs;
+#ifdef HUB_8S_OUTPUT
+static bool pulling;
+#endif
 static char last_log[100];
 
 static bool fail_once(const char *site)
@@ -31,6 +34,24 @@ void capture_log(const char *format, ...)
     va_end(args);
     ++logs;
 }
+
+#ifdef HUB_8S_OUTPUT
+esp_err_t gpio_pullup_en(int pin)
+{
+    assert(pin == 6 && od && !level[6] && allow_release);
+    if (fail_once("pullup")) return ESP_FAIL;
+    pulling = true;
+    return ESP_OK;
+}
+
+esp_err_t gpio_pullup_dis(int pin)
+{
+    assert(pin == 6 && !level[6]);
+    if (pulling && fail_once("pulldown")) return ESP_FAIL;
+    pulling = false;
+    return ESP_OK;
+}
+#endif
 
 esp_err_t gpio_set_level(int pin, uint32_t value)
 {
@@ -232,6 +253,42 @@ int main(int argc, char **argv)
     assert(board_release_en() == ESP_ERR_INVALID_STATE);
     assert(board_set_pwm(0, 0) == ESP_ERR_INVALID_STATE);
     esp_err_t err = board_init();
+#ifdef HUB_8S_OUTPUT
+    assert(err == ESP_OK && !pulling);
+    check_buttons();
+    assert(board_keys() == 0);
+    level[1] = 0;
+    assert(board_keys() == SW2_MIDDLE);
+    level[9] = 0;
+    assert(board_keys() == (SW2_MIDDLE | BOARD_BOOT));
+    level[1] = level[9] = 1;
+    level[2] = 0;
+    assert(board_keys() == SW2_LEFT);
+    level[2] = 1;
+    level[0] = 0;
+    assert(board_keys() == SW2_RIGHT);
+    level[0] = 1;
+    allow_release = true;
+    err = board_release_en();
+    if (err == ESP_OK) {
+        assert(pulling && level[6]);
+        assert(board_set_pwm(1, 0) == ESP_ERR_INVALID_ARG);
+        assert(board_set_pwm(0, BENCH_MAX_TOTAL + 1) == ESP_ERR_INVALID_ARG);
+        assert(board_set_pwm(410, BENCH_MAX_TOTAL - 409) == ESP_ERR_INVALID_ARG);
+        assert(board_set_pwm(162, 163) == ESP_ERR_INVALID_ARG);
+        assert(board_set_pwm(163, 163) == ESP_OK);
+        assert(board_set_pwm(0, BENCH_MAX_TOTAL) == ESP_ERR_INVALID_STATE);
+        assert(board_set_pwm(0, 0) == ESP_OK);
+        assert(board_set_pwm(0, BENCH_MAX_TOTAL) == ESP_OK);
+        err = board_off();
+    }
+    assert(!pulling && !level[6] && !duty[0] && !duty[1]);
+    if (strcmp(fault, "fixture")) {
+        assert(injected && err != ESP_OK);
+        check_safe_gpio();
+    } else assert(err == ESP_OK);
+    return 0;
+#endif
     if (!strcmp(fault, "normal")) {
         assert(err == ESP_OK && inputs && !plain_gpio[7] && !plain_gpio[10]);
         assert(board_init() == ESP_ERR_INVALID_STATE);

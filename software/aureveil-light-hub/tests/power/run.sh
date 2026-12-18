@@ -8,5 +8,5 @@ if [ "${SANITIZE:-0}" = 1 ]; then
     set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 fi
 "${CC:-cc}" "$@" ../../main/pd_policy.c ../../main/power_policy.c \
-    ../../main/power_control.c ../../main/power_selftest.c test_power.c -o "$bin"
+    ../../main/power_control.c ../../main/light.c ../../main/power_selftest.c test_power.c -lm -o "$bin"
 "$bin"

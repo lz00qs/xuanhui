@@ -1,4 +1,6 @@
 /build/
+/build-load/
+/build-sw2/
 /sdkconfig
 /sdkconfig.old
 /managed_components/

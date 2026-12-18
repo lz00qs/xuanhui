@@ -16,6 +16,8 @@ import time
 ROOT = Path(__file__).resolve().parent
 DEVICE = ROOT / ".ota-device.json"
 IMAGE = ROOT / "build/aureveil-light-hub.bin"
+LOAD_IMAGE = ROOT / "build-load/aureveil-light-hub.bin"
+SW2_IMAGE = ROOT / "build-sw2/aureveil-light-hub.bin"
 SERVICE = "com.aureveil.light-hub.ota"
 NETWORK_ERRORS = (OSError, http.client.HTTPException)
 
@@ -36,6 +38,8 @@ def api(ip, path, body=None, token="", timeout=8):
         if response.status == 401:
             raise RuntimeError("登录失败或会话过期。管理密码已变更时请重新运行 --setup IP。")
         if response.status != 200:
+            if path == "bench" and response.status in (400, 409):
+                raise RuntimeError(f"测试请求被拒绝，{data[:200].decode('utf-8', errors='replace')}")
             raise RuntimeError(f"{path} 请求失败，HTTP {response.status}")
         return json.loads(data)
     finally:
@@ -67,14 +71,21 @@ def keychain(mac, setup):
     return result.stdout.decode().removesuffix("\n")
 
 
-def build():
+def build(load_bench=False, sw2=False):
+    args = ["-B", "build-load", "-DHUB_LOAD_BENCH=ON"] if load_bench else []
+    if sw2:
+        args = ["-B", "build-sw2", "-DHUB_SW2_SAMPLE=ON"]
     if shutil.which("idf.py"):
-        command = ["idf.py", "build"]
+        command = ["idf.py", *args, "build"]
     else:
         command = ["/bin/zsh", "-c",
-                   'source "$HOME/.espressif/tools/activate_idf_v6.1.sh" >/dev/null; idf.py build']
+                   'source "$HOME/.espressif/tools/activate_idf_v6.1.sh" >/dev/null; idf.py "$@" build',
+                   "ota", *args]
     subprocess.run(command, check=True, cwd=ROOT)
-    image = IMAGE.read_bytes()
+    image = (SW2_IMAGE if sw2 else LOAD_IMAGE if load_bench else IMAGE).read_bytes()
+    version = image[48:80].split(b"\0", 1)[0]
+    if version.startswith(b"load-bench-") != load_bench or version.startswith(b"sw2-8s-") != sw2:
+        raise RuntimeError("镜像与指定的测试模式不符，已停止上传。")
     if (len(image) < 320 or image[0] != 0xE9 or image[12:14] != b"\x05\x00"
             or image[32:36] != b"\x32\x54\xcd\xab"
             or image[80:112].split(b"\0", 1)[0] != b"aureveil-light-hub"
@@ -106,13 +117,15 @@ def main():
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--setup", metavar="IP", help="绑定设备并在 macOS 钥匙串中保存或更新管理密码")
     action.add_argument("--check", action="store_true", help="仅检查设备和钥匙串登录，不烧录")
+    action.add_argument("--load-bench", action="store_true", help="仅限 8 串样板，构建并上传单次带载试验版")
+    action.add_argument("--sw2", action="store_true", help="原 8 串样板和指定充电器，SW2 本地低功率控制")
     action.add_argument("--ip", help="同一台 Hub 更换 IP 后验证并更新本机记录，不烧录")
     args = parser.parse_args()
     if not args.setup and not DEVICE.exists():
         parser.error("请先运行 ./ota.py --setup 设备IP")
     saved = {} if args.setup else json.loads(DEVICE.read_text())
     ip = str(ipaddress.IPv4Address(args.setup or args.ip or saved["ip"]))
-    image = None if args.setup or args.check or args.ip else build()
+    image = None if args.setup or args.check or args.ip else build(args.load_bench, args.sw2)
     try:
         before = api(ip, "status")
     except NETWORK_ERRORS as error:

@@ -16,3 +16,5 @@ esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level);
 esp_err_t gpio_set_direction(gpio_num_t pin, int mode);
 esp_err_t gpio_set_pull_mode(gpio_num_t pin, int pull);
 int gpio_get_level(gpio_num_t pin);
+esp_err_t gpio_pullup_en(gpio_num_t pin);
+esp_err_t gpio_pullup_dis(gpio_num_t pin);

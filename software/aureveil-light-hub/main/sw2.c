@@ -1,0 +1,134 @@
+#include "sw2.h"
+
+void sw2_cancel(sw2_t *s)
+{
+    s->report.active = 0;
+    s->report.adjusting = false;
+    s->report.blocked = true;
+    s->initialized = false;
+    s->raw = s->stable = 0;
+}
+
+static void brightness(sw2_t *s, light_target_t *t, unsigned amount)
+{
+    int dir = s->report.active == SW2_RIGHT ? 1 : -1;
+    int pct = t->brightness_pct + dir * (int)amount;
+    if (pct < 1) pct = 1;
+    if (pct > 100) pct = 100;
+    light_adjust(t, LIGHT_BRIGHTNESS, pct);
+    s->at_limit = dir > 0 ? pct == 100 : pct == 1;
+}
+
+static void temperature(sw2_t *s, light_target_t *t, int64_t now)
+{
+    sw2_report_t *r = &s->report;
+    int64_t elapsed = now - s->pressed_ms - SW2_LONG_MS;
+    if (elapsed < 0 || s->at_limit) return;
+    if (!r->adjusting) {
+        int dir = r->last_direction > 0 ? -1 : 1;
+        if ((dir > 0 && t->cct_k == LIGHT_COOL_K) || (dir < 0 && t->cct_k == LIGHT_WARM_K))
+            dir = -dir;
+        r->last_direction = dir;
+        r->adjusting = true;
+        ++r->holds;
+        s->applied_k = 0;
+    }
+    // Absolute time, fractional K retained. The first kelvin at 600 ms
+    // distinguishes even a threshold-length hold from a short press.
+    int64_t count = elapsed * SW2_K_PER_SEC / 1000;
+    if (!count) count = 1;
+    if (count <= s->applied_k) return;
+    int64_t k = t->cct_k + r->last_direction * (count - s->applied_k);
+    s->applied_k = count;
+    if (k < LIGHT_WARM_K) k = LIGHT_WARM_K;
+    if (k > LIGHT_COOL_K) k = LIGHT_COOL_K;
+    light_adjust(t, LIGHT_CCT, k);
+    s->at_limit = k == LIGHT_WARM_K || k == LIGHT_COOL_K;
+}
+
+static int64_t edge(const sw2_t *s, unsigned key)
+{
+    return s->edge_ms[key == SW2_LEFT ? 0 : key == SW2_MIDDLE ? 1 : 2];
+}
+
+static void update(sw2_t *s, light_target_t *t, unsigned keys, int64_t now)
+{
+    sw2_report_t *r = &s->report;
+    if (!s->initialized || now < s->last_ms) {
+        sw2_cancel(s);
+        s->initialized = true;
+        s->up_since = now;
+    }
+    s->last_ms = now;
+    if (r->blocked) {
+        // Require an observed all-up interval at boot, after an external
+        // shutdown and after conflicts. A held key cannot become a new press.
+        if (keys) s->up_since = -1;
+        else if (s->up_since < 0) s->up_since = now;
+        else if (now - s->up_since >= SW2_DEBOUNCE_MS) r->blocked = false;
+        return;
+    }
+    unsigned pressed = 0;
+    for (int i = 0; i < 3; ++i) {
+        unsigned bit = 1U << i;
+        if ((keys ^ s->raw) & bit) s->edge_ms[i] = now;
+        if (((keys ^ s->stable) & bit) && now - s->edge_ms[i] >= SW2_DEBOUNCE_MS) {
+            s->stable ^= bit;
+            pressed |= keys & bit;
+        }
+    }
+    s->raw = keys;
+    if (!r->active && pressed) {
+        if (pressed & (pressed - 1)) {
+            ++r->conflicts;
+            sw2_cancel(s);
+            return;
+        }
+        r->active = pressed;
+        s->at_limit = false;
+        s->pressed_ms = edge(s, pressed);
+        if (pressed != SW2_MIDDLE) {
+            if (pressed == SW2_LEFT) ++r->left;
+            else ++r->right;
+            brightness(s, t, SW2_TAP_PCT);
+            s->next_repeat_ms = s->pressed_ms + SW2_REPEAT_MS;
+            r->adjusting = true;
+        }
+    }
+    if (!r->active) return;
+    if (!(keys & r->active)) {
+        // The very first up sample freezes progression. Only classification
+        // and ownership transfer wait for confirmation. No repeat catch-up.
+        int64_t up = edge(s, r->active);
+        if (r->active == SW2_MIDDLE && !r->adjusting && up - s->pressed_ms >= SW2_LONG_MS)
+            temperature(s, t, s->pressed_ms + SW2_LONG_MS);
+        if (s->stable & r->active) return;
+        r->held_ms = up - s->pressed_ms;
+        r->release_ms = now - up;
+        if (r->release_ms > r->worst_release_ms) r->worst_release_ms = r->release_ms;
+        if (r->active == SW2_MIDDLE && !r->adjusting) {
+            light_change(t, LIGHT_TOGGLE, 0);
+            ++r->taps;
+        }
+        r->active = 0;
+        r->adjusting = false;
+        if (keys || s->stable) sw2_cancel(s);
+        return;
+    }
+    if (r->active == SW2_MIDDLE) {
+        temperature(s, t, now);
+    } else if (!s->at_limit && now >= s->next_repeat_ms) {
+        int64_t due = 1 + (now - s->next_repeat_ms) / SW2_STEP_MS;
+        s->next_repeat_ms += due * SW2_STEP_MS;
+        unsigned before = t->brightness_pct;
+        brightness(s, t, due > 100 ? 100 : (unsigned)due);
+        r->repeats += before > t->brightness_pct ? before - t->brightness_pct :
+                      t->brightness_pct - before;
+    }
+}
+
+void sw2_scan(sw2_t *s, light_target_t *t, unsigned keys, int64_t now)
+{
+    update(s, t, keys & SW2_MASK, now);
+    s->report.intent = *t;
+}

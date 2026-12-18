@@ -1,5 +1,6 @@
 #include <string.h>
 #include "hub.h"
+#include "settings_policy.h"
 #include "esp_app_desc.h"
 #include "esp_app_format.h"
 #include "esp_ota_ops.h"
@@ -14,7 +15,7 @@ static void reboot(void *arg)
     esp_restart();
 }
 
-esp_err_t ota_upload(httpd_req_t *req)
+static esp_err_t receive_update(httpd_req_t *req)
 {
     const esp_partition_t *target = esp_ota_get_next_update_partition(NULL);
     size_t remaining = req->content_len;
@@ -70,4 +71,14 @@ esp_err_t ota_upload(httpd_req_t *req)
     esp_err_t sent = httpd_resp_sendstr(req, "{\"accepted\":true}");
     if (esp_timer_start_once(reboot_timer, 900000) != ESP_OK) esp_restart();
     return sent;
+}
+
+esp_err_t ota_upload(httpd_req_t *req)
+{
+    if (!hub_claim(HUB_UPDATING))
+        return web_error(req, "409 Conflict", "设备正在更新或恢复出厂");
+    esp_err_t err = receive_update(req);
+    // Even an interrupted HTTP reply must not unlock a selected boot slot.
+    if (!restarting) hub_ota_failed();
+    return err;
 }

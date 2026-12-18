@@ -4,18 +4,35 @@
 #include "hub.h"
 #include "pd.h"
 #include "power.h"
+#include "settings.h"
+#include "light_api.h"
+#include "freertos/FreeRTOS.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
-#include "mbedtls/constant_time.h"
+#include "web_session.h"
 #include "psa/crypto.h"
 #include "web_assets.h"
+#ifdef HUB_LOAD_BENCH
+#include "bench.h"
+static bool update_accepted;
+#endif
 
-static char session_key[49], boot_id[17];
-static int64_t expires_at, next_login;
+static web_session_t session;
+static char boot_id[17];
+static int64_t next_login;
+static portMUX_TYPE session_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void web_forget_session(void)
+{
+    portENTER_CRITICAL(&session_lock);
+    session = (web_session_t){0};
+    portEXIT_CRITICAL(&session_lock);
+}
+
 esp_err_t web_error(httpd_req_t *r, const char *code, const char *msg)
 {
     httpd_resp_set_status(r, code);
@@ -27,10 +44,13 @@ esp_err_t web_error(httpd_req_t *r, const char *code, const char *msg)
 
 static bool authorized(httpd_req_t *r)
 {
-    char token[sizeof(session_key)];
-    return expires_at > esp_timer_get_time() &&
-        httpd_req_get_hdr_value_str(r, "X-Hub-Session", token, sizeof(token)) == ESP_OK &&
-        strlen(token) == sizeof(token)-1 && !mbedtls_ct_memcmp(token, session_key, sizeof(token));
+    char token[sizeof(session.key)];
+    if (httpd_req_get_hdr_value_str(r, "X-Hub-Session", token, sizeof(token)) != ESP_OK) return false;
+    portENTER_CRITICAL(&session_lock);
+    bool ok = hub_operation() != HUB_RESETTING &&
+              session_accepts(&session, token, esp_timer_get_time());
+    portEXIT_CRITICAL(&session_lock);
+    return ok;
 }
 
 static esp_err_t json_reply(httpd_req_t *r, cJSON *object)
@@ -92,16 +112,83 @@ static void pd_number(cJSON *o, const char *key, uint32_t value)
     else cJSON_AddNullToObject(o, key);
 }
 
+static void sw2_fields(cJSON *root, const sw2_report_t *s)
+{
+    cJSON *o = cJSON_AddObjectToObject(root, "sw2");
+    if (!o) return;
+    cJSON_AddBoolToObject(o, "on", s->intent.on);
+    cJSON_AddNumberToObject(o, "pct", s->intent.brightness_pct);
+    cJSON_AddNumberToObject(o, "k", s->intent.cct_k);
+    cJSON_AddNumberToObject(o, "key", s->active);
+    cJSON_AddBoolToObject(o, "blocked", s->blocked);
+    cJSON_AddBoolToObject(o, "adjusting", s->adjusting);
+    cJSON_AddNumberToObject(o, "direction", s->last_direction);
+    cJSON_AddNumberToObject(o, "taps", s->taps);
+    cJSON_AddNumberToObject(o, "holds", s->holds);
+    cJSON_AddNumberToObject(o, "left", s->left);
+    cJSON_AddNumberToObject(o, "right", s->right);
+    cJSON_AddNumberToObject(o, "repeats", s->repeats);
+    cJSON_AddNumberToObject(o, "conflicts", s->conflicts);
+    cJSON_AddNumberToObject(o, "held_ms", s->held_ms);
+    cJSON_AddNumberToObject(o, "release_ms", s->release_ms);
+    cJSON_AddNumberToObject(o, "worst_release_ms", s->worst_release_ms);
+}
+
+static void settings_fields(cJSON *root, const reset_report_t *r)
+{
+    settings_report_t s;
+    settings_snapshot(&s);
+    cJSON *o = cJSON_AddObjectToObject(root, "memory");
+    if (o) {
+        cJSON_AddStringToObject(o, "boot_record", s.source == PREF_VALID ? "valid" :
+                                s.source == PREF_MISSING ? "missing" : "invalid");
+        cJSON_AddBoolToObject(o, "pending", s.pending);
+        cJSON_AddNumberToObject(o, "writes", s.writes);
+        cJSON_AddNumberToObject(o, "failures", s.failures);
+        cJSON_AddNumberToObject(o, "pct", s.stored.pct);
+        cJSON_AddNumberToObject(o, "k", s.stored.k);
+        cJSON_AddNumberToObject(o, "direction", s.stored.direction);
+    }
+    o = cJSON_AddObjectToObject(root, "sw1");
+    if (o) {
+        cJSON_AddNumberToObject(o, "phase", r->phase);
+        cJSON_AddStringToObject(o, "result", reset_event_name(r->result));
+        cJSON_AddNumberToObject(o, "held_ms", r->held_ms);
+        cJSON_AddBoolToObject(o, "rehearsal", r->rehearsal);
+        cJSON_AddNumberToObject(o, "single", r->single);
+        cJSON_AddNumberToObject(o, "double", r->twice);
+        cJSON_AddNumberToObject(o, "cancelled", r->cancelled);
+        cJSON_AddNumberToObject(o, "simulated", r->simulated);
+    }
+}
+
 static void power_fields(cJSON *root)
 {
     power_report_t p;
     power_snapshot(&p);
+    sw2_fields(root, &p.sw2);
+    settings_fields(root, &p.reset);
     int64_t age = esp_timer_get_time() / 1000 - p.updated_ms;
     const power_limit_t *l = &p.limit;
     bool fresh = p.feedback_valid && age >= 0 && age < PD_STALE_MS;
     if (fresh) cJSON_AddBoolToObject(root, "load_enabled",
                                     p.feedback.en && (p.feedback.warm || p.feedback.cool));
     else cJSON_AddNullToObject(root, "load_enabled");
+    cJSON *light = cJSON_AddObjectToObject(root, "light");
+    if (light) {
+        const light_frame_t *f = &p.light;
+        cJSON_AddBoolToObject(light, "selftest", light_selftest());
+        cJSON_AddBoolToObject(light, "target_on", f->target.on);
+        cJSON_AddNumberToObject(light, "target_pct", f->target.brightness_pct);
+        cJSON_AddNumberToObject(light, "target_k", f->target.cct_k);
+        cJSON_AddNumberToObject(light, "level_pct", f->level_pct);
+        cJSON_AddNumberToObject(light, "frame_k", f->cct_k);
+        cJSON_AddNumberToObject(light, "raw_warm", f->warm);
+        cJSON_AddNumberToObject(light, "raw_cool", f->cool);
+        cJSON_AddBoolToObject(light, "fading", f->fading);
+        cJSON_AddBoolToObject(light, "waiting", f->waiting);
+        cJSON_AddNullToObject(light, "measured_k");
+    }
     cJSON *o = cJSON_AddObjectToObject(root, "power");
     if (!o) return;
     cJSON_AddStringToObject(o, "state", fresh || p.state == POWER_BOARD_FAULT ?
@@ -128,7 +215,9 @@ static void power_fields(cJSON *root)
     cJSON_AddNumberToObject(o, "allowed_cool", l->cool);
     cJSON_AddNumberToObject(o, "commanded_warm", p.warm);
     cJSON_AddNumberToObject(o, "commanded_cool", p.cool);
-    cJSON_AddNumberToObject(o, "commanded_mw", p.commanded_mw);
+    if (l->model.verified || !(p.warm || p.cool))
+        cJSON_AddNumberToObject(o, "commanded_mw", p.commanded_mw);
+    else cJSON_AddNullToObject(o, "commanded_mw");
     if (fresh) {
         cJSON_AddBoolToObject(o, "en", p.feedback.en);
         cJSON_AddNumberToObject(o, "warm_count", p.feedback.warm);
@@ -149,6 +238,63 @@ static void power_fields(cJSON *root)
         cJSON_AddNumberToObject(test, "cool_count", v.cool);
     }
 }
+
+#ifdef HUB_LOAD_BENCH
+static void bench_fields(cJSON *root)
+{
+    bench_report_t b;
+    bench_snapshot(&b);
+    cJSON *o = cJSON_AddObjectToObject(root, "bench");
+    if (!o) return;
+    int64_t now = esp_timer_get_time() / 1000;
+    cJSON_AddStringToObject(o, "state", bench_state_name(b.state));
+    cJSON_AddStringToObject(o, "mode", bench_mode_name(b.mode));
+    cJSON_AddStringToObject(o, "result", b.result ? b.result : "unavailable");
+    cJSON_AddBoolToObject(o, "ready", b.ready);
+    cJSON_AddBoolToObject(o, "reset_inhibited", b.reset_inhibited);
+    cJSON_AddNumberToObject(o, "cancel_keys", b.cancel_keys);
+    cJSON_AddNumberToObject(o, "arm_left_ms", b.arm_until > now ? b.arm_until - now : 0);
+    cJSON_AddNumberToObject(o, "starts", b.starts);
+    cJSON_AddBoolToObject(o, "saw_en", b.saw_en);
+    cJSON_AddNumberToObject(o, "en_ms", b.en_ms);
+    cJSON_AddNumberToObject(o, "pwm_ms", b.pwm_ms);
+    cJSON_AddNumberToObject(o, "seen_warm", b.seen_warm);
+    cJSON_AddNumberToObject(o, "seen_cool", b.seen_cool);
+    cJSON_AddNumberToObject(o, "peak_total", b.peak_total);
+    cJSON_AddNumberToObject(o, "changes", b.changes);
+    cJSON_AddBoolToObject(o, "both_seen", b.both_seen);
+    cJSON_AddBoolToObject(o, "zero_tail", b.zero_tail);
+    pd_number(o, "operator_standby_mv", b.standby_mv);
+    cJSON *completed = cJSON_AddArrayToObject(o, "completed");
+    for (unsigned i = BENCH_BOOST; i < BENCH_MODE_COUNT; ++i)
+        if (b.completed & (1U << i)) cJSON_AddItemToArray(completed, cJSON_CreateString(bench_mode_name(i)));
+}
+
+static esp_err_t bench_post(httpd_req_t *r, cJSON *body)
+{
+    if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+    const char *boot = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "boot"));
+    const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "mode"));
+    if (!boot || strcmp(boot, boot_id) || !mode || update_accepted)
+        return web_error(r, "409 Conflict", "请重新核对本次启动");
+    bench_command_t cmd = {0};
+    for (unsigned i = BENCH_STOP; i < BENCH_MODE_COUNT; ++i)
+        if (!strcmp(mode, bench_mode_name(i))) cmd.mode = i;
+    if (cmd.mode != BENCH_STOP) {
+        double mv = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(body, "standby_mv"));
+        if (!cmd.mode || !(mv >= 19000 && mv <= 21000) || mv != (int)mv)
+            return web_error(r, "400 Bad Request", "需要固定试验模式和本次待机实测值");
+        cmd.standby_mv = (uint16_t)mv;
+        esp_ota_img_states_t state;
+        if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK ||
+            state != ESP_OTA_IMG_VALID) return web_error(r, "409 Conflict", "镜像尚未确认");
+    }
+    if (!bench_submit(cmd))
+        return web_error(r, "409 Conflict", "请检查供电、按键、冷却时间和前置试验");
+    httpd_resp_set_type(r, "application/json");
+    return httpd_resp_sendstr(r, "{\"queued\":true}");
+}
+#endif
 
 static esp_err_t pd_get(httpd_req_t *r)
 {
@@ -171,6 +317,9 @@ static esp_err_t pd_get(httpd_req_t *r)
     cJSON_AddNullToObject(o, "measured_vbus_mv");
     cJSON_AddNullToObject(o, "rdo_ma");
     power_fields(o);
+#ifdef HUB_LOAD_BENCH
+    bench_fields(o);
+#endif
     if (s->raw.address) {
         char hex[2 * PD_CAP_BYTES + 1];
         hex_encode(s->raw.caps, sizeof(s->raw.caps), hex);
@@ -202,6 +351,23 @@ static esp_err_t pd_get(httpd_req_t *r)
         cJSON_AddItemToArray(list, item);
     }
     return json_reply(r, o);
+}
+
+static esp_err_t light_request(httpd_req_t *r, const char *body)
+{
+    // Recheck after receiving a POST body. A slow client cannot extend a session.
+    if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+    light_patch_t patch;
+    if (body && !light_parse(body, r->content_len, &patch))
+        return web_error(r, "400 Bad Request", "请检查开关、亮度和色温参数");
+    light_view_t view;
+    if (!power_light_view(body ? &patch : NULL, &view))
+#ifdef HUB_SW2_SAMPLE
+        return web_error(r, "409 Conflict", "请使用 SW2 在样板上开灯，或检查灯控状态");
+#else
+        return web_error(r, "409 Conflict", "灯控暂不可用或正在试验");
+#endif
+    return json_reply(r, light_response(&view, boot_id, esp_timer_get_time() / 1000));
 }
 
 static esp_err_t scan_get(httpd_req_t *r)
@@ -247,10 +413,15 @@ static esp_err_t login(httpd_req_t *r, const char *password)
     }
     uint8_t random[24];
     esp_fill_random(random, sizeof(random));
-    hex_encode(random, sizeof(random), session_key);
-    expires_at = esp_timer_get_time() + 3600000000LL;
+    char issued[sizeof(session.key)];
+    hex_encode(random, sizeof(random), issued);
+    portENTER_CRITICAL(&session_lock);
+    bool valid = hub_operation() != HUB_RESETTING;
+    if (valid) session_issue(&session, issued, esp_timer_get_time());
+    portEXIT_CRITICAL(&session_lock);
+    if (!valid) return web_error(r, "409 Conflict", "正在恢复出厂");
     cJSON *o = cJSON_CreateObject();
-    cJSON_AddStringToObject(o, "token", session_key);
+    cJSON_AddStringToObject(o, "token", issued);
     return json_reply(r, o);
 }
 
@@ -280,17 +451,44 @@ static esp_err_t configure(httpd_req_t *r, cJSON *body)
 
 static esp_err_t post(httpd_req_t *r)
 {
+    if (hub_operation() != HUB_NORMAL)
+        return web_error(r, "409 Conflict", "正在恢复出厂或更新固件");
+    bool light = !strcmp(r->uri, "/api/light");
+    if (light && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
     // Custom header requires a same-origin request from browsers (no CORS opt-in).
     char header[8];
     if (httpd_req_get_hdr_value_str(r, "X-Hub-Request", header, sizeof(header)) != ESP_OK ||
         strcmp(header, "1")) return web_error(r, "403 Forbidden", "请求来源无效");
     if (!strcmp(r->uri, "/api/ota") || !strcmp(r->uri, "/api/logout")) {
         if (!authorized(r)) return web_error(r, "401 Unauthorized", "请重新登录");
-        if (!strcmp(r->uri, "/api/ota")) return ota_upload(r);
-        expires_at = 0;
+        if (!strcmp(r->uri, "/api/ota")) {
+#ifdef HUB_SW2_SAMPLE
+            power_report_t p;
+            power_snapshot(&p);
+            if (p.sw2.intent.on || p.released || p.feedback.en || p.feedback.warm || p.feedback.cool)
+                return web_error(r, "409 Conflict", "请先关灯并等待升压关断");
+#endif
+#ifdef HUB_LOAD_BENCH
+            bench_report_t b;
+            bench_snapshot(&b);
+            if (b.state != BENCH_IDLE && b.state != BENCH_FAULT)
+                return web_error(r, "409 Conflict", "请先停止试验");
+            bench_submit((bench_command_t){.mode = BENCH_STOP});
+            esp_err_t err = ota_upload(r);
+            if (err == ESP_OK) update_accepted = true;
+            return err;
+#else
+            return ota_upload(r);
+#endif
+        }
+        web_forget_session();
         return httpd_resp_sendstr(r, "{}");
     }
     char buf[1024];
+    // Returning ESP_FAIL here resets TCP with unread data and can discard
+    // the 413 response. Use the same bounded drain as other HTTP errors.
+    if (light && r->content_len > LIGHT_BODY_MAX)
+        return web_error(r, "413 Content Too Large", "灯光请求过长");
     if (!r->content_len || r->content_len >= sizeof(buf))
         return web_error(r, "400 Bad Request", "请求长度无效");
     size_t off = 0;
@@ -300,12 +498,16 @@ static esp_err_t post(httpd_req_t *r)
         off += n;
     }
     buf[off] = 0;
+    if (light) return light_request(r, buf);
     cJSON *body = cJSON_ParseWithOpts(buf, NULL, true);
     if (!body) return web_error(r, "400 Bad Request", "请求内容无效");
     esp_err_t result;
     if (!strcmp(r->uri, "/api/login"))
         result = login(r, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
     else if (!strcmp(r->uri, "/api/setup")) result = configure(r, body);
+#ifdef HUB_LOAD_BENCH
+    else if (!strcmp(r->uri, "/api/bench")) result = bench_post(r, body);
+#endif
     else result = web_error(r, "404 Not Found", "未知接口");
     cJSON_Delete(body);
     return result;
@@ -313,7 +515,10 @@ static esp_err_t post(httpd_req_t *r)
 
 static esp_err_t get(httpd_req_t *r)
 {
+    if (hub_operation() == HUB_RESETTING)
+        return web_error(r, "503 Service Unavailable", "正在恢复出厂");
     if (!strcmp(r->uri, "/api/status")) return status_get(r);
+    if (!strcmp(r->uri, "/api/light")) return light_request(r, NULL);
     if (!strcmp(r->uri, "/api/pd")) return pd_get(r);
     if (!strcmp(r->uri, "/api/scan")) return scan_get(r);
     for (size_t i = 0; i < sizeof(web_assets)/sizeof(web_assets[0]); ++i) {

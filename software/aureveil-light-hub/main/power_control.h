@@ -1,7 +1,9 @@
 #pragma once
 
 #include "board.h"
-#include "power_policy.h"
+#include "light.h"
+#include "sw2.h"
+#include "settings_policy.h"
 
 enum {
     POWER_TICK_MS = 10, POWER_STABLE_MS = 400, POWER_SLEW_COUNTS = 128,
@@ -14,6 +16,9 @@ typedef enum {
 } power_state_t;
 
 typedef struct {
+    sw2_report_t sw2;
+    reset_report_t reset;
+    light_frame_t light;
     power_request_t request;
     power_limit_t limit;
     power_state_t state;
@@ -26,6 +31,7 @@ typedef struct {
 } power_report_t;
 
 typedef struct {
+    light_control_t light;
     power_report_t report;
     int64_t stable_after, released_at, retry_after;
     uint16_t rise_ceiling;
@@ -35,5 +41,12 @@ typedef struct {
 // One step, one writer. The caller provides a fresh PD snapshot each time.
 void power_step(power_control_t *ctl, const power_config_t *cfg, const pd_status_t *pd,
                 power_request_t request, int64_t now_ms);
+void power_light_step(power_control_t *ctl, const power_config_t *cfg, const pd_status_t *pd,
+                      light_target_t target, int64_t now_ms);
+void power_hint_step(power_control_t *ctl, const power_config_t *cfg, const pd_status_t *pd,
+                     light_target_t intent, bool pulse, int64_t now_ms);
+#ifdef HUB_8S_OUTPUT
+bool power_bench_output(power_report_t *report, power_request_t request);
+#endif
 bool power_off_confirmed(const power_report_t *r, int64_t request_sample_ms);
 const char *power_state_name(power_state_t state);

@@ -26,5 +26,23 @@ esp_err_t board_set_pwm(uint32_t warm, uint32_t cool);
 esp_err_t board_release_en(void);
 esp_err_t board_read_en(bool *high);
 
-// Called by the button task with monotonic time. No light control in stage 1.
+// Active-high sample in product order. The separate scan only logs edges.
+enum { SW2_LEFT = 1, SW2_MIDDLE = 2, SW2_RIGHT = 4, SW2_MASK = 7, BOARD_BOOT = 8 };
+unsigned board_keys(void);
 void board_scan_buttons(int64_t now_us);
+
+#if defined(HUB_LOAD_BENCH) || defined(HUB_SW2_SAMPLE)
+#define HUB_8S_OUTPUT 1
+// Combined duty of both phase-separated channels. Never apply the 50%
+// sample ceiling to the one-shot 10% bench image or to production.
+enum { BENCH_MIN_COUNTS = 163 };
+#ifdef HUB_SW2_SAMPLE
+enum { BENCH_MAX_TOTAL = (BOARD_PWM_MAX + 1) / 2 };
+#else
+enum { BENCH_MAX_TOTAL = 819 };
+#endif
+#endif
+#ifdef HUB_LOAD_BENCH
+typedef unsigned bench_keys_t;
+enum { KEYS_UP = 0, KEY_MIDDLE = SW2_MIDDLE, KEY_OTHER = BOARD_BOOT };
+#endif
