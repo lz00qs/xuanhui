@@ -193,7 +193,7 @@ uint16_t pd_step(pd_machine_t *m, const pd_sample_t *sample, int64_t now)
         }
         s->state = s->available_ma > PD_LIMIT_MA ? PD_OVER_LIMIT : PD_FALLBACK;
     } else if (s->attempts) s->state = PD_WRITE_ERROR;
-    if (now < m->retry_ms || s->attempts >= MAX_WRITES) return 0;
+    if (m->pause_requests || now < m->retry_ms || s->attempts >= MAX_WRITES) return 0;
     s->state = PD_REQUESTING;
     ++s->attempts;
     m->retry_ms = now + (1000 << s->attempts);

@@ -23,6 +23,7 @@ static esp_netif_t *sta;
 static nvs_handle_t storage;
 static hub_config_t saved;
 static network_status_t status;
+static bool closing_setup_ap;
 static const EventBits_t GOT_IP = BIT0, DISCONNECTED = BIT1;
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -102,6 +103,7 @@ static void network_worker(void *arg)
             if (committed) {
                 saved = candidate;
                 status.configured = true;
+                closing_setup_ap = !view.configured;
             } else {
                 strlcpy(status.error, connected ? "保存配置失败，请重试。" :
                     "无法连接到此网络，请核对 Wi-Fi 密码、信号及路由器设置。", sizeof(status.error));
@@ -118,6 +120,9 @@ static void network_worker(void *arg)
             // Let the phone's one-second status poll receive the new LAN address.
             vTaskDelay(pdMS_TO_TICKS(2000));
             if (hub_operation() != HUB_RESETTING) ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+            xSemaphoreTake(lock, portMAX_DELAY);
+            closing_setup_ap = false;
+            xSemaphoreGive(lock);
         } else if (!committed) {
             esp_wifi_disconnect();
         }
@@ -164,6 +169,14 @@ bool network_submit(const hub_config_t *candidate, bool was_configured)
     }
     xSemaphoreGive(lock);
     return ok;
+}
+
+bool network_claim_ota(void)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool claimed = !status.connecting && !closing_setup_ap && hub_claim(HUB_UPDATING);
+    xSemaphoreGive(lock);
+    return claimed;
 }
 
 void network_start(void)

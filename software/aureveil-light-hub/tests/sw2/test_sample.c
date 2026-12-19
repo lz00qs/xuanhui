@@ -8,10 +8,12 @@ static sw2_sample_t sample;
 static power_control_t ctl;
 static sw2_t key;
 static light_target_t target;
+static lamp_input_t input;
 static pd_status_t pd;
 static board_feedback_t pins;
 static int64_t now, deadline, enabled;
 static bool freeze, fail_watch, fail_feedback;
+static bool updating;
 static unsigned total(void) { return pins.warm + pins.cool; }
 
 bool sample_guard_start(void)
@@ -45,7 +47,8 @@ esp_err_t board_off(void) { pins = (board_feedback_t){0}; return ESP_OK; }
 esp_err_t board_set_pdm(pdm_plan_t p)
 {
     assert(pins.en && deadline > now && now - enabled >= 500 && pdm_valid(p));
-    assert(pdm_peak(p, true) + pins.cool <= 8192 && pdm_peak(p, false) + pins.warm <= 8192);
+    assert(pdm_peak(p, true) + pins.cool <= ctl.report.sample_pwm_cap);
+    assert(pdm_peak(p, false) + pins.warm <= ctl.report.sample_pwm_cap);
     pins.pdm.plan = p;
     pins.warm = p.weak_warm ? BENCH_MIN_COUNTS : p.total - BENCH_MIN_COUNTS;
     pins.cool = p.total - pins.warm;
@@ -54,7 +57,8 @@ esp_err_t board_set_pdm(pdm_plan_t p)
 esp_err_t board_set_pwm(uint32_t w, uint32_t c)
 {
     assert(pins.en && deadline > now && now - enabled >= 500);
-    assert(w + c <= 8192 && w + pins.cool <= 8192 && pins.warm + c <= 8192);
+    unsigned cap = ctl.report.sample_pwm_cap;
+    assert(w + c <= cap && w + pins.cool <= cap && pins.warm + c <= cap);
     assert((!w || w >= BENCH_MIN_COUNTS) && (!c || c >= BENCH_MIN_COUNTS));
     pins.pdm.plan = (pdm_plan_t){0};
     pins.warm = w;
@@ -66,8 +70,11 @@ static void tick(unsigned keys, unsigned elapsed)
 {
     now += elapsed;
     if (!freeze) pd.sampled_ms = now;
+    if (updating) sw2_cancel(&key);
     sw2_scan(&key, &target, keys, now);
-    if (!sw2_sample_step(&sample, &ctl, &pd, target, keys & BOARD_BOOT, now)) {
+    sw2_sample_mode_t mode = keys & BOARD_BOOT ? SAMPLE_STOP :
+                             updating ? SAMPLE_OTA_PAUSE : SAMPLE_NORMAL;
+    if (!sw2_sample_step(&sample, &ctl, &pd, target, input, mode, now)) {
         light_change(&target, LIGHT_POWER, 0);
         sw2_cancel(&key);
     }
@@ -87,12 +94,13 @@ static void tap(unsigned keys)
 static void init(void)
 {
     now = deadline = 0;
-    freeze = fail_watch = fail_feedback = false;
+    freeze = fail_watch = fail_feedback = updating = false;
     sample = (sw2_sample_t){0};
     ctl = (power_control_t){0};
     pins = (board_feedback_t){0};
     key = (sw2_t){0};
     target = (light_target_t){.brightness_pct = 57, .cct_k = 4060};
+    input = (lamp_input_t){.full_mw = 25000, .idle_mw = 1000};
     pd = (pd_status_t){.state = PD_AMBIGUOUS, .available_ma = 3000,
         .requested_mv = 20000, .floor_mv = 5000,
         .raw = {.address=0x22, .protocol=0x88, .current_50ma=60,
@@ -112,6 +120,48 @@ static void start(void)
     assert(!total());
     run(0, 600);
     assert(total() && pins.warm && pins.cool);
+}
+
+static void ota_pause(void)
+{
+    start();
+    unsigned before = total();
+    updating = true;
+    run(0, 150);
+    assert(target.on && pins.en && total() && total() < before);
+    assert(!power_output_off(&ctl.report));
+    run(0, 250);
+    assert(target.on && power_output_off(&ctl.report) && !deadline);
+    tap(SW2_LEFT);
+    assert(target.on && target.brightness_pct == 57 && !pins.en);
+    updating = false;
+    run(0, 1000);
+    assert(target.on && pins.en && total() == before);
+
+    for (unsigned fault = 0; fault < 3; ++fault) {
+        start();
+        updating = true;
+        run(0, fault == 0 ? 100 : 400);
+        if (fault == 2) run(BOARD_BOOT, 10);
+        else {
+            pd.state = PD_IO_ERROR;
+            run(0, 10);
+            pd.state = PD_AMBIGUOUS;
+        }
+        updating = false;
+        run(0, 3000);
+        assert(!target.on && power_output_off(&ctl.report));
+    }
+    init();
+    pd.raw.caps[18] ^= 1;
+    tap(SW2_MIDDLE);
+    assert(target.on && !pins.en);
+    updating = true;
+    run(0, 2000);
+    updating = false;
+    run(0, 1000);
+    assert(!target.on && power_output_off(&ctl.report));
+    puts("PASS OTA fade and physical off, resume, key quarantine, supply loss and SW1 prevent relight");
 }
 
 // The live 65 W adapter offers 20 V / 3.25 A. The 3 A selector chooses
@@ -149,7 +199,6 @@ static void source_threshold(void)
         {"a1212c910100b34006007f8da735", 20000, 1800, 35800}, // PDO 1790 mA
         {"a1212c9101002cd102004e6b3948", 9000, 3000, 27000},
     };
-    assert(SW2_MIN_SOURCE_MW == 36000);
     for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         init();
         pd = negotiate(cases[i].hex, cases[i].mv, cases[i].ma);
@@ -158,7 +207,7 @@ static void source_threshold(void)
             assert(pd.state == PD_AMBIGUOUS);
         }
         if (i == 1) pd.raw.address = 0x23;
-        bool allowed = cases[i].mw >= 36000;
+        bool allowed = cases[i].mv >= 12000;
         run(0, 1500);
         assert(!ctl.report.sample_source_ready && !pins.en);
         run(0, 10);
@@ -169,21 +218,35 @@ static void source_threshold(void)
         assert(target.on == allowed && pins.en == allowed && !!total() == allowed);
         if (!allowed) assert(ctl.report.limit.reason == POWER_SAMPLE_SOURCE);
     }
-    // A change to another eligible source still requires a fresh local start.
-    start();
+    // A recognized lower fixed PDO unloads first, then resumes under the new cap.
+    init();
+    input = (lamp_input_t){.full_mw = 48000, .idle_mw = 2000};
+    target.brightness_pct = 100;
+    run(0, 10);
+    tap(SW2_MIDDLE);
+    run(0, 1100);
+    assert(total() == 8192);
     pd_status_t old = pd;
     assert(ctl.report.sample_offer_mw == 60000);
     pd = negotiate(adapter_65w, 15000, 3000);
     run(0, 10);
-    assert(!target.on && !pins.en && !total());
-    run(0, 1700);
-    assert(ctl.report.sample_source_ready && !pins.en);
-    tap(SW2_MIDDLE);
-    run(0, 1000);
-    assert(pins.en && total());
+    assert(target.on && !pins.en && !total());
+    run(0, 2800);
+    unsigned cap = UINT64_C(38500) * 8192 / 46000;
+    assert(ctl.report.sample_source_ready && target.brightness_pct == 100 && target.on && pins.en);
+    assert(ctl.report.sample_budget_mw == 40500 && ctl.report.sample_pwm_cap == cap);
+    assert(total() == cap || total() + 1 == cap);
+    assert(ctl.report.limit.reason == POWER_LAMP_INPUT_LIMITED);
+    for (unsigned color = 2700; color <= 5000; color += 100) {
+        target.cct_k = color;
+        run(0, 250);
+        assert(pins.en && total() <= cap);
+    }
     pd = negotiate(cases[9].hex, 9000, 3000);
     run(0, 10);
-    assert(!pins.en && !total() && !target.on);
+    assert(!pins.en && !total());
+    run(0, 5100);
+    assert(!target.on);
     pd = old;
     pd.state = PD_UNPROVEN; // Same-current source without a changed message ID
     run(0, 2000);
@@ -191,7 +254,12 @@ static void source_threshold(void)
     tap(SW2_MIDDLE);
     run(0, 1000);
     assert(pins.en && total());
-    puts("PASS 36 W inclusive at 12/15/20 V, 65 W adapter -> 45 W, rounded current, loss and recovery");
+    init();
+    input = (lamp_input_t){0};
+    tap(SW2_MIDDLE);
+    run(0, 1200);
+    assert(!pins.en && !target.on && ctl.report.limit.reason == POWER_LAMP_INPUT_UNSET);
+    puts("PASS configured lamp, sub-36 W fixed offers, maintenance rail, and downgrade to calculated cap");
 }
 
 static void invalid_sources(void)
@@ -460,6 +528,7 @@ static void density_trips(void)
 
 int main(void)
 {
+    ota_pause();
     source_threshold();
     invalid_sources();
     smooth_hold(SW2_LEFT);

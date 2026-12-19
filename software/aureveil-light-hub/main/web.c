@@ -81,6 +81,19 @@ static bool derive_password(const char *password, const uint8_t salt[16], uint8_
     return ok;
 }
 
+#ifdef HUB_SW2_SAMPLE
+static cJSON *lamp_power_json(lamp_input_t input)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (!o || !cJSON_AddNumberToObject(o, "full_mw", input.full_mw) ||
+        !cJSON_AddNumberToObject(o, "idle_mw", input.idle_mw)) {
+        cJSON_Delete(o);
+        return NULL;
+    }
+    return o;
+}
+#endif
+
 static esp_err_t status_get(httpd_req_t *r)
 {
     network_status_t net;
@@ -91,7 +104,14 @@ static esp_err_t status_get(httpd_req_t *r)
     hex_encode(app->app_elf_sha256, sizeof(app->app_elf_sha256), hash);
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "configured", net.configured);
-    cJSON_AddBoolToObject(o, "authenticated", authorized(r));
+    bool authenticated = authorized(r);
+    cJSON_AddBoolToObject(o, "authenticated", authenticated);
+#ifdef HUB_SW2_SAMPLE
+    if (authenticated) {
+        cJSON *lamp = lamp_power_json(settings_lamp_input());
+        if (lamp && !cJSON_AddItemToObject(o, "lamp_power", lamp)) cJSON_Delete(lamp);
+    }
+#endif
     cJSON_AddBoolToObject(o, "connecting", net.connecting);
     cJSON_AddStringToObject(o, "error", net.error);
     cJSON_AddStringToObject(o, "ip", net.ip);
@@ -224,8 +244,9 @@ static void power_fields(cJSON *root)
     pd_number(o, "min_warm_count", p.min_warm);
     pd_number(o, "min_cool_count", p.min_cool);
     cJSON_AddNumberToObject(o, "peak_total_count", p.peak_total);
-    cJSON_AddNumberToObject(o, "sample_min_mw", SW2_MIN_SOURCE_MW);
     pd_number(o, "sample_offer_mw", fresh ? p.sample_offer_mw : 0);
+    pd_number(o, "sample_budget_mw", fresh ? p.sample_budget_mw : 0);
+    cJSON_AddNumberToObject(o, "sample_pwm_cap", fresh ? p.sample_pwm_cap : 0);
     cJSON_AddBoolToObject(o, "sample_source_ready", fresh && p.sample_source_ready &&
                           p.state != POWER_BOARD_FAULT);
     const pdm_report_t *d = &p.feedback.pdm;
@@ -474,12 +495,39 @@ static esp_err_t configure(httpd_req_t *r, cJSON *body)
     return httpd_resp_sendstr(r, "{}");
 }
 
+#ifdef HUB_SW2_SAMPLE
+static esp_err_t lamp_power_post(httpd_req_t *r, cJSON *body)
+{
+    double full = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(body, "full_mw"));
+    double idle = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(body, "idle_mw"));
+    if (!(full >= 0 && full <= LAMP_INPUT_MAX_MW && idle >= 0 && idle <= full) ||
+        full != (uint32_t)full || idle != (uint32_t)idle)
+        return web_error(r, "400 Bad Request", "请输入有效的满亮功率和待机功率");
+    lamp_input_t input = {.full_mw = (uint32_t)full, .idle_mw = (uint32_t)idle};
+    if (!lamp_input_valid(input))
+        return web_error(r, "400 Bad Request", "待机功率须小于满亮功率");
+    lamp_input_t old = settings_lamp_input();
+    if (input.full_mw != old.full_mw || input.idle_mw != old.idle_mw) {
+        if (!light_set_power(false) || power_wait_idle(0) != ESP_OK)
+            return web_error(r, "409 Conflict", "灯还未完全关闭，请待输出归零后再保存");
+        esp_err_t err = settings_set_lamp_input(input);
+        if (err == ESP_ERR_INVALID_STATE) return web_error(r, "409 Conflict", "设备正在恢复出厂或更新");
+        if (err != ESP_OK) return web_error(r, "500 Internal Server Error", "灯具功率保存失败");
+    }
+    return json_reply(r, lamp_power_json(input));
+}
+#endif
+
 static esp_err_t post(httpd_req_t *r)
 {
     if (hub_operation() != HUB_NORMAL)
         return web_error(r, "409 Conflict", "正在恢复出厂或更新固件");
     bool light = !strcmp(r->uri, "/api/light");
     if (light && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+#ifdef HUB_SW2_SAMPLE
+    bool lamp_power = !strcmp(r->uri, "/api/lamp-power");
+    if (lamp_power && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+#endif
     // Custom header requires a same-origin request from browsers (no CORS opt-in).
     char header[8];
     if (httpd_req_get_hdr_value_str(r, "X-Hub-Request", header, sizeof(header)) != ESP_OK ||
@@ -487,12 +535,6 @@ static esp_err_t post(httpd_req_t *r)
     if (!strcmp(r->uri, "/api/ota") || !strcmp(r->uri, "/api/logout")) {
         if (!authorized(r)) return web_error(r, "401 Unauthorized", "请重新登录");
         if (!strcmp(r->uri, "/api/ota")) {
-#ifdef HUB_SW2_SAMPLE
-            power_report_t p;
-            power_snapshot(&p);
-            if (p.sw2.intent.on || p.released || p.feedback.en || p.feedback.warm || p.feedback.cool)
-                return web_error(r, "409 Conflict", "请先关灯并等待升压关断");
-#endif
 #ifdef HUB_LOAD_BENCH
             bench_report_t b;
             bench_snapshot(&b);
@@ -530,6 +572,9 @@ static esp_err_t post(httpd_req_t *r)
     if (!strcmp(r->uri, "/api/login"))
         result = login(r, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
     else if (!strcmp(r->uri, "/api/setup")) result = configure(r, body);
+#ifdef HUB_SW2_SAMPLE
+    else if (lamp_power) result = lamp_power_post(r, body);
+#endif
 #ifdef HUB_LOAD_BENCH
     else if (!strcmp(r->uri, "/api/bench")) result = bench_post(r, body);
 #endif

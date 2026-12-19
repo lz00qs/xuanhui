@@ -28,8 +28,11 @@ typedef struct {
     uint32_t commanded_mw;
     int64_t updated_ms, pd_sample_ms;
     pd_state_t pd_state;
+    unsigned ota_generation;      // Nonzero only for a tick under the update lock.
 #ifdef HUB_SW2_SAMPLE
     uint32_t sample_offer_mw; // Nominal requested profile, never measured power.
+    uint32_t sample_budget_mw;
+    uint16_t sample_pwm_cap;
     bool sample_source_ready;
     // Verified register samples since boot. No inferred optical or power data.
     unsigned latch_checks, latch_max_ms;
@@ -56,4 +59,5 @@ void power_hint_step(power_control_t *ctl, const power_config_t *cfg, const pd_s
 bool power_bench_output(power_report_t *report, power_request_t request);
 #endif
 bool power_off_confirmed(const power_report_t *r, int64_t request_sample_ms);
+bool power_output_off(const power_report_t *r);
 const char *power_state_name(power_state_t state);

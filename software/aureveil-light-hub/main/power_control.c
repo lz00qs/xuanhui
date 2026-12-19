@@ -21,8 +21,13 @@ bool power_off_confirmed(const power_report_t *r, int64_t sample_ms)
     // Match the *current* negotiation. A zero command may still be awaiting
     // a timer boundary, so require actual register readback as well.
     return r->pd_state == PD_REQUESTING && r->pd_sample_ms == sample_ms &&
-           r->state == POWER_IDLE && r->feedback_valid && !r->released &&
-           !r->feedback.en && !r->feedback.warm && !r->feedback.cool;
+           power_output_off(r);
+}
+
+bool power_output_off(const power_report_t *r)
+{
+    return r->state == POWER_IDLE && r->feedback_valid && !r->released &&
+           !r->warm && !r->cool && !r->feedback.en && !r->feedback.warm && !r->feedback.cool;
 }
 
 static void lost_en(power_control_t *c, int64_t now)
@@ -214,9 +219,15 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     if (!r->released || !r->feedback_valid || !r->feedback.en) return false;
     unsigned sum = req.warm + req.cool;
     if (sum > POWER_PERIOD || (!req.on && sum)) return false;
-    unsigned den = sum > BENCH_MAX_TOTAL ? sum : BENCH_MAX_TOTAL;
-    unsigned w = req.warm * BENCH_MAX_TOTAL / den;
-    unsigned b = req.cool * BENCH_MAX_TOTAL / den;
+#ifdef HUB_SW2_SAMPLE
+    unsigned cap = r->sample_pwm_cap;
+#else
+    unsigned cap = BENCH_MAX_TOTAL;
+#endif
+    if (!cap || cap > BENCH_MAX_TOTAL) return false;
+    unsigned den = sum > cap ? sum : cap;
+    unsigned w = req.warm * cap / den;
+    unsigned b = req.cool * cap / den;
 #ifdef HUB_SW2_SAMPLE
     pdm_plan_t plan = pdm_plan(w, b);
     pdm_plan_t prior = r->feedback.pdm.plan;
@@ -225,13 +236,14 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     if (plan.density) {
         r->request = req;
         r->limit = (power_limit_t){.reason = POWER_FIXTURE, .warm = w, .cool = b,
-                                   .scale_ppm = POWER_PPM};
-        if (pdm_peak(plan, true) + old_c > BENCH_MAX_TOTAL ||
-            pdm_peak(plan, false) + old_w > BENCH_MAX_TOTAL) {
+                                   .scale_ppm = (uint64_t)POWER_PPM * cap / den};
+        if (pdm_peak(plan, true) + old_c > cap || pdm_peak(plan, false) + old_w > cap) {
             // Reduce an old high-duty frame before granting a density plan.
-            unsigned room = BENCH_MAX_TOTAL - PDM_MAX_TOTAL;
+            unsigned room = cap > PDM_MAX_TOTAL ? cap - PDM_MAX_TOTAL : 0;
             w = old_w > room ? room : old_w;
             b = old_c > room ? room : old_c;
+            if (w < BENCH_MIN_COUNTS) w = 0;
+            if (b < BENCH_MIN_COUNTS) b = 0;
             if (board_set_pwm(w, b) != ESP_OK) return false;
             r->state = POWER_RAMP;
         } else {
@@ -250,15 +262,15 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     if (b < BENCH_MIN_COUNTS) b = 0;
     r->request = req;
     r->limit = (power_limit_t){.reason = POWER_FIXTURE, .warm = w, .cool = b,
-        .scale_ppm = (w || b) ? (uint64_t)POWER_PPM * BENCH_MAX_TOTAL / den : 0};
+        .scale_ppm = (w || b) ? (uint64_t)POWER_PPM * cap / den : 0};
     // Latches can straddle a PWM boundary. Use the space freed by the
     // *previous* reduction each tick. Freezing the rising channel until
     // the target stops changing causes a deep dip during a long CCT sweep.
-    if (w + old_c > BENCH_MAX_TOTAL) w = BENCH_MAX_TOTAL - old_c;
-    if (b + old_w > BENCH_MAX_TOTAL) b = BENCH_MAX_TOTAL - old_w;
+    if (w + old_c > cap) w = old_c < cap ? cap - old_c : 0;
+    if (b + old_w > cap) b = old_w < cap ? cap - old_w : 0;
     if (w < BENCH_MIN_COUNTS) w = 0;
     if (b < BENCH_MIN_COUNTS) b = 0;
-    if (w + b > BENCH_MAX_TOTAL || w > r->limit.warm || b > r->limit.cool) return false;
+    if (w + b > cap || w > r->limit.warm || b > r->limit.cool) return false;
     if ((w != r->warm || b != r->cool) && board_set_pwm(w, b) != ESP_OK) return false;
     r->warm = w;
     r->cool = b;

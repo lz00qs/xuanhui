@@ -164,15 +164,54 @@ async function showSetup() {
 function firmwareReadout() {
     return `<div class="group"><p class="label">当前运行固件</p><div class="readout"><span class="mono">${enc(state.version)} (ESP32-C3 Aureveil Light Hub)</span><small>${state.ip?"已连接 "+enc(state.ssid)+" · "+enc(state.ip):"等待局域网连接"}</small></div></div>`;
 }
+function showLampPower() {
+    const config=state.lamp_power;
+    render("ota",heading("灯具功率")+
+        `<form><div class="field"><label for="lamp-full">满亮输入功率（W）</label>`+
+        `<div class="fieldbox"><input id="lamp-full" type="number" min="0.1" max="1000" step="0.1" required value="${config.full_mw?config.full_mw/1000:""}"></div>`+
+        `<small>填 USB 端满亮输入功率，取纯暖、混光、纯冷中的较大值。</small></div>`+
+        `<div class="field"><label for="lamp-idle">待机输入功率（W）</label>`+
+        `<div class="fieldbox"><input id="lamp-idle" type="number" min="0" max="1000" step="0.1" required value="${config.full_mw?config.idle_mw/1000:""}"></div>`+
+        `<small>填同一套连接在关灯时的功率。保存时会先关灯。</small></div>`+
+        `<button class="primary">保存</button></form>`+btn("back","返回设备状态","ghost"));
+    const form=card.querySelector("form");
+    document.querySelector("#back").onclick=showFirmware;
+    form.onsubmit=async event=>{
+        event.preventDefault();
+        const submit=form.querySelector("button");
+        const full=Math.round(form.querySelector("#lamp-full").valueAsNumber*1000);
+        const idle=Math.round(form.querySelector("#lamp-idle").valueAsNumber*1000);
+        if (!form.reportValidity()) return;
+        if (idle>=full) return message("待机功率须小于满亮功率");
+        submit.disabled=true;
+        document.querySelector("#back").disabled=true;
+        try {
+            state.lamp_power=await api("lamp-power",{full_mw:full,idle_mw:idle});
+            showFirmware();
+            message("灯具功率已保存，按 SW2 开灯", "good");
+        } catch(e) {
+            if (e.status===401) {clearSession();showLogin();}
+            message(e.message);
+        } finally {
+            if (form.isConnected) {
+                submit.disabled=false;
+                document.querySelector("#back").disabled=false;
+            }
+        }
+    };
+}
 function showFirmware() {
     const selected=!!file;
     render("ota",heading("固件与设备状态","dot",true)+firmwareReadout()+
         `<div class="group"><button class="filebox" type="button" id="picker">${icon(selected?"file":"upload")}<span class="copy"><strong>${enc(file?.name || "未选择 .bin 固件文件")}</strong><small>${selected?(file.size/1024).toFixed(1)+" KiB · ESP32-C3 固件镜像":"支持 ESP32-C3 本地 .bin 固件（最大 "+Math.floor(state.capacity/1024)+" KiB）"}</small></span></button><small>${selected?"目标分区："+enc(state.target):"选择文件后将展示文件名，确认后即可安装并重启"}</small><input type="file" id="file" accept=".bin" hidden></div>`+
-        (selected?notice("warn","更新期间请保持 Hub 供电","请核对文件名，确认后设备将写入备用分区并重启。"):"")+
-        `<div class="actions">${btn("choose",selected?"更换 .bin 文件":"选择 .bin 文件")}${btn("install","安装并重启",selected?"primary":"")}</div>`+btn("edit","修改 Wi-Fi 配置","ghost"));
+        (selected?notice("warn","更新期间请保持 Hub 供电","设备会先关灯，再写入备用分区并重启。"):"")+
+        `<div class="actions">${btn("choose",selected?"更换 .bin 文件":"选择 .bin 文件")}${btn("install","安装并重启",selected?"primary":"")}</div>`+
+        (state.lamp_power?btn("lamp-power",state.lamp_power.full_mw?`灯具功率 · ${state.lamp_power.full_mw/1000} W`:"设置灯具功率","ghost"):"")+
+        btn("edit","修改 Wi-Fi 配置","ghost"));
     const input=document.querySelector("#file");
     document.querySelector("#choose").onclick=document.querySelector("#picker").onclick=()=>input.click();
     document.querySelector("#edit").onclick=showSetup;
+    if (state.lamp_power) document.querySelector("#lamp-power").onclick=showLampPower;
     document.querySelector("#install").disabled=!selected;
     document.querySelector("#install").onclick=upload;
     input.onchange=async()=>{
@@ -197,7 +236,8 @@ function phase(title, dot, step, detail, kind, label, bar=true) {
 }
 function upload() {
     const selected=file;
-    const pending={image:imageHash,boot:state.boot,slot:state.target,previous:state.version};
+    const pending={image:imageHash,boot:state.boot,slot:state.target,previous:state.version,
+        previousImage:state.image,previousSlot:state.slot};
     const xhr=new XMLHttpRequest();
     xhr.open("POST","/api/ota");xhr.timeout=180000;
     xhr.setRequestHeader("X-Hub-Request","1");xhr.setRequestHeader("X-Hub-Session",token);
@@ -227,7 +267,11 @@ async function verifyBoot(pending) {
         if(state.boot===pending.boot) continue;
         if (!state.valid) continue;
         sessionStorage.removeItem("hub-update");
-        if(state.image!==pending.image || state.slot!==pending.slot) return showFailure("设备已重新上线，当前运行的镜像与本次目标不符。");
+        if(state.image!==pending.image || state.slot!==pending.slot) {
+            clearSession();
+            return showFailure(state.image===pending.previousImage && state.slot===pending.previousSlot
+                ? "设备已回退到更新前的固件。" : "设备已重新上线，当前运行的镜像与本次目标不符。");
+        }
         clearSession();
         render("ota",heading("固件更新成功","dot-success")+firmwareReadout()+
             notice("good","设备已重新上线并验证运行固件",pending.previous+" → "+state.version+" · 分区 "+state.slot+" 已激活")+

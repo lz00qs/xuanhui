@@ -14,7 +14,7 @@ static esp_err_t finish_reset(void)
 {
     // Keep this allowlist independent of board calibration and OTA metadata.
     // Future BLE code must place application bindings under the reserved key.
-    const char *const keys[] = {"network", "lighting", "ble_bonds"};
+    const char *const keys[] = {"network", "lighting", "ble_bonds", "lamp_input"};
     for (unsigned i = 0; i < sizeof(keys)/sizeof(keys[0]); ++i) {
         esp_err_t err = remove_key(keys[i]);
         if (err != ESP_OK) return err;
@@ -56,14 +56,45 @@ esp_err_t settings_open(preference_t *out, pref_source_t *source)
     return ESP_OK;
 }
 
-esp_err_t settings_write(preference_t value)
+static esp_err_t write_preference(preference_t value, hub_operation_t owner)
 {
     uint64_t raw = pref_encode(value);
-    if (!raw || hub_operation() != HUB_NORMAL) return ESP_ERR_INVALID_STATE;
+    if (!raw || hub_operation() != owner) return ESP_ERR_INVALID_STATE;
     esp_err_t err = nvs_set_u64(storage, "lighting", raw);
     if (err == ESP_ERR_NVS_TYPE_MISMATCH) {
         err = remove_key("lighting");
         if (err == ESP_OK) err = nvs_set_u64(storage, "lighting", raw);
+    }
+    return err == ESP_OK ? nvs_commit(storage) : err;
+}
+
+esp_err_t settings_write(preference_t value)
+{
+    return write_preference(value, HUB_NORMAL);
+}
+
+esp_err_t settings_write_ota(preference_t value)
+{
+    return write_preference(value, HUB_UPDATING);
+}
+
+lamp_input_t settings_read_lamp_input(void)
+{
+    uint64_t raw = 0;
+    if (nvs_get_u64(storage, "lamp_input", &raw) != ESP_OK) return (lamp_input_t){0};
+    lamp_input_t input = {.full_mw = raw >> 32, .idle_mw = (uint32_t)raw};
+    return lamp_input_valid(input) ? input : (lamp_input_t){0};
+}
+
+esp_err_t settings_write_lamp_input(lamp_input_t input)
+{
+    if (!lamp_input_valid(input)) return ESP_ERR_INVALID_ARG;
+    if (hub_operation() != HUB_NORMAL) return ESP_ERR_INVALID_STATE;
+    uint64_t raw = ((uint64_t)input.full_mw << 32) | input.idle_mw;
+    esp_err_t err = nvs_set_u64(storage, "lamp_input", raw);
+    if (err == ESP_ERR_NVS_TYPE_MISMATCH) {
+        err = remove_key("lamp_input");
+        if (err == ESP_OK) err = nvs_set_u64(storage, "lamp_input", raw);
     }
     return err == ESP_OK ? nvs_commit(storage) : err;
 }

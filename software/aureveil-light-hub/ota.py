@@ -118,7 +118,7 @@ def main():
     action.add_argument("--setup", metavar="IP", help="绑定设备并在 macOS 钥匙串中保存或更新管理密码")
     action.add_argument("--check", action="store_true", help="仅检查设备和钥匙串登录，不烧录")
     action.add_argument("--load-bench", action="store_true", help="仅限 8 串样板，构建并上传单次带载试验版")
-    action.add_argument("--sw2", action="store_true", help="原 8 串样板，SW2 本地控制，PD 固定档至少 36 W、最多 3 A")
+    action.add_argument("--sw2", action="store_true", help="8 串样板，SW2 本地控制，Web 设置灯具输入功率")
     action.add_argument("--ip", help="同一台 Hub 更换 IP 后验证并更新本机记录，不烧录")
     args = parser.parse_args()
     if not args.setup and not DEVICE.exists():

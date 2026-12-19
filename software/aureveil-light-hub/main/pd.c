@@ -4,11 +4,13 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 ESP_EVENT_DEFINE_BASE(HUB_PD_EVENTS);
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static pd_report_t latest;
+static SemaphoreHandle_t request_lock;
 
 static int64_t now_ms(void)
 {
@@ -53,6 +55,8 @@ static void pd_task(void *arg)
     for (;;) {
         pd_sample_t sample;
         esp_err_t err = ch224q_sample(&sample);
+        xSemaphoreTake(request_lock, portMAX_DELAY);
+        m.pause_requests = hub_operation() != HUB_NORMAL;
         uint16_t request = pd_step(&m, err == ESP_OK ? &sample : NULL, now_ms());
         if (request) {
             // Hold PD_REQUESTING until the sole output writer has observed
@@ -65,6 +69,7 @@ static void pd_task(void *arg)
                 report.status = (pd_status_t){.state = PD_BOARD_ERROR};
                 report.error = off;
                 publish(&report);
+                xSemaphoreGive(request_lock);
                 vTaskDelete(NULL);
                 return;
             }
@@ -80,13 +85,26 @@ static void pd_task(void *arg)
         report.status = m.status;
         report.error = err;
         publish(&report);
+        xSemaphoreGive(request_lock);
         // Only this worker waits for I2C. On failure back off to 3.2 s between probes.
         vTaskDelay(pdMS_TO_TICKS(PD_POLL_MS << failures));
     }
 }
 
+esp_err_t pd_wait_request_idle(void)
+{
+    // After OTA has closed admission, let an already-started write finish.
+    // PD sampling continues throughout the upload, including external drops.
+    if (!request_lock) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(request_lock, pdMS_TO_TICKS(300)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    xSemaphoreGive(request_lock);
+    return ESP_OK;
+}
+
 esp_err_t pd_start(void)
 {
+    request_lock = xSemaphoreCreateMutex();
+    if (!request_lock) return ESP_ERR_NO_MEM;
     // HTTPD runs PBKDF2 at priority 5 on this single-core target. It must not
     // starve sampling past PD_STALE_MS and cause each login to renegotiate.
     return xTaskCreate(pd_task, "hub_pd", 4096, NULL, 6, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

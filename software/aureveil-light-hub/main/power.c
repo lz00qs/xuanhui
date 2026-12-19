@@ -249,7 +249,9 @@ static void power_task(void *arg)
 #endif
         handle_boot(&reset, (keys & BOARD_BOOT) != 0, allowed, rehearsal, now);
         ctl.report.reset = reset.report;
-        bool busy = hub_operation() != HUB_NORMAL;
+        hub_operation_t operation = hub_operation();
+        bool busy = operation != HUB_NORMAL;
+        ctl.report.ota_generation = operation == HUB_UPDATING ? hub_ota_generation() : 0;
         portENTER_CRITICAL(&lock);
         light_target_t before = desired;
 #ifdef HUB_LOAD_BENCH
@@ -280,10 +282,15 @@ static void power_task(void *arg)
         ctl.report.limit = power_limit(&config, &pd.status, (power_request_t){0}, now);
         bench_step(&bench, &ctl.report, &pd.status, cmd, keys, now);
 #elif defined(HUB_SW2_SAMPLE)
-        bool keep = sw2_sample_step(&sample, &ctl, &pd.status, target,
-                                    busy || (keys & BOARD_BOOT), now);
+        sw2_sample_mode_t mode = (keys & BOARD_BOOT) || operation == HUB_RESETTING ? SAMPLE_STOP :
+                                 operation == HUB_UPDATING ? SAMPLE_OTA_PAUSE : SAMPLE_NORMAL;
+        bool keep = sw2_sample_step(&sample, &ctl, &pd.status, target, settings_lamp_input(),
+                                    mode, now);
 #else
-        if (busy) {
+        if (operation == HUB_UPDATING) {
+            target.on = false;
+            power_light_step(&ctl, &config, &pd.status, target, now);
+        } else if (busy) {
             power_step(&ctl, &config, &pd.status, (power_request_t){0}, now);
             ctl.light = (light_control_t){0};
         } else if (reset.report.phase == RESET_HELD && reset.report.held_ms >= SW1_PREPARE_MS &&
@@ -334,6 +341,21 @@ static void power_task(void *arg)
         // No catch-up burst of PWM writes if a tick was missed.
         vTaskDelay(pdMS_TO_TICKS(POWER_TICK_MS));
     }
+}
+
+esp_err_t power_wait_idle(unsigned ota_generation)
+{
+    int64_t deadline = esp_timer_get_time() + (LIGHT_OFF_MS + 300) * 1000;
+    while (esp_timer_get_time() < deadline) {
+        power_report_t report;
+        power_snapshot(&report);
+        if (report.state == POWER_BOARD_FAULT) return ESP_ERR_INVALID_STATE;
+        int64_t age = esp_timer_get_time() / 1000 - report.updated_ms;
+        if (report.updated_ms > 0 && age >= 0 && age < 100 &&
+            report.ota_generation == ota_generation && power_output_off(&report)) return ESP_OK;
+        vTaskDelay(1);
+    }
+    return ESP_ERR_TIMEOUT;
 }
 
 esp_err_t power_wait_off(int64_t request_sample_ms)

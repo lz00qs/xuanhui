@@ -7,8 +7,15 @@ typedef struct {
     pref_source_t source;
     bool pending;
     unsigned writes, failures;
+    unsigned ota_generation;
+    esp_err_t ota_result;
 } settings_report_t;
 
-void settings_init(void);
+esp_err_t settings_init(void);
 void settings_snapshot(settings_report_t *out);
 esp_err_t settings_start(void);
+esp_err_t settings_wait_ota(unsigned generation);
+#ifdef HUB_SW2_SAMPLE
+lamp_input_t settings_lamp_input(void);
+esp_err_t settings_set_lamp_input(lamp_input_t input);
+#endif

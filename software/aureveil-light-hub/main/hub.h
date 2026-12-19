@@ -30,6 +30,7 @@ void web_forget_session(void);
 void network_status(network_status_t *out);
 bool network_admin(admin_key_t *out);
 bool network_submit(const hub_config_t *candidate, bool was_configured);
+bool network_claim_ota(void);
 void web_start(void);
 esp_err_t web_error(httpd_req_t *req, const char *status, const char *message);
 esp_err_t ota_upload(httpd_req_t *req);

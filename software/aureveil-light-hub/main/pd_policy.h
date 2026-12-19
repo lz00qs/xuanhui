@@ -53,6 +53,7 @@ typedef struct {
     pd_sample_t previous;
     int64_t stable_since, sent_ms, retry_ms;
     uint8_t previous_id, previous_current, samples;
+    bool pause_requests;
 } pd_machine_t;
 
 bool pd_decode(const uint8_t *data, size_t length, pd_caps_t *out);

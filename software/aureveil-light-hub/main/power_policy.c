@@ -3,6 +3,19 @@
 static uint32_t smaller(uint32_t a, uint32_t b) { return a < b ? a : b; }
 static uint32_t larger(uint32_t a, uint32_t b) { return a > b ? a : b; }
 
+bool lamp_input_valid(lamp_input_t input)
+{
+    return input.full_mw <= LAMP_INPUT_MAX_MW &&
+           (input.full_mw ? input.idle_mw < input.full_mw : !input.idle_mw);
+}
+
+uint16_t lamp_pwm_cap(lamp_input_t input, uint32_t budget_mw)
+{
+    if (!lamp_input_valid(input) || !input.full_mw || budget_mw <= input.idle_mw) return 0;
+    if (budget_mw >= input.full_mw) return POWER_PERIOD;
+    return (uint64_t)(budget_mw - input.idle_mw) * POWER_PERIOD / (input.full_mw - input.idle_mw);
+}
+
 static bool calibrated(const power_profile_t *p)
 {
     return p->verified && p->safe_mv && p->safe_mv <= p->nominal_mv &&
@@ -156,6 +169,7 @@ const char *power_reason_name(power_reason_t r)
         "ok", "off", "no_pd", "stale", "over_3a", "no_voltage_floor", "uncalibrated",
         "invalid", "no_budget", "power_limit", "phase_limit", "min_pulse", "fixture_count_cap",
         "sample_source_required", "sample_stabilizing", "sample_count_cap",
+        "lamp_input_unset", "lamp_input_limit",
     };
     return (unsigned)r < sizeof(names) / sizeof(names[0]) ? names[r] : "invalid";
 }

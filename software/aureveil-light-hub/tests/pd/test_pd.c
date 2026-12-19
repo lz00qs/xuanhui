@@ -233,5 +233,14 @@ int main(void)
 {
     decoding();
     sessions();
+    pd_sample_t sample = frame("a1212c9101002cc103007ff9044d", 60);
+    pd_machine_t machine = {.pause_requests = true};
+    for (int t = 100; t <= 1000; t += 100) assert(!pd_step(&machine, &sample, t));
+    assert(!machine.status.attempts);
+    assert(!pd_step(&machine, NULL, 1100) && machine.status.state == PD_IO_ERROR);
+    machine.pause_requests = false;
+    assert(!pd_step(&machine, &sample, 1200) && !pd_step(&machine, &sample, 1300));
+    assert(pd_step(&machine, &sample, 1400) == 12000 && machine.status.attempts == 1);
+    puts("PASS OTA pauses requests without stopping sampling or spending retries");
     return 0;
 }

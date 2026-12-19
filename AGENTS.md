@@ -1,5 +1,9 @@
 # Aureveil Light 仓库约定
 
+## 固件测试
+
+优先自动完成编译、主机回归、OTA、状态回读和结果核对。需要现场接线、按键或外接仪表时，尽量合并操作，让脚本接手后续流程。记录实际覆盖的工况和缺少的测量数据。
+
 ## Git 提交信息
 
 本仓库所有新提交都必须遵循 [Conventional Commits 1.0.0（约定式提交）](https://www.conventionalcommits.org/zh-hans/v1.0.0/)，适用于硬件、软件、文档和项目配置。

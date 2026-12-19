@@ -15,4 +15,5 @@ typedef struct {
 } pd_report_t;
 
 esp_err_t pd_start(void);
+esp_err_t pd_wait_request_idle(void);
 void pd_snapshot(pd_report_t *out);

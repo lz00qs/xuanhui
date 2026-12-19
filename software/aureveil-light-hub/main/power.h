@@ -16,4 +16,5 @@ typedef struct {
 
 bool power_light_view(const light_patch_t *patch, light_view_t *out);
 bool power_selftest(power_limit_t *result);
+esp_err_t power_wait_idle(unsigned ota_generation);
 esp_err_t power_wait_off(int64_t request_sample_ms);

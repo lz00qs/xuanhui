@@ -7,7 +7,7 @@ _Static_assert(SW2_CURVE_BASE_COUNTS >= 2 * BENCH_MIN_COUNTS &&
 
 enum {
     SOURCE_STABLE_MS = 1500, SAMPLE_MAX_AGE_MS = 300, SAMPLE_MAX_TICK_MS = 80,
-    BOOST_SETTLE_MS = 500, REFRESH_MS = 100,
+    BOOST_SETTLE_MS = 500, REFRESH_MS = 100, PD_RESUME_MS = 5000,
 };
 
 // Prototype admission only. The acknowledged fixed request and 0x50 do
@@ -62,14 +62,18 @@ static bool shutdown_output(power_control_t *ctl, light_target_t t, int64_t now,
 // minimum pulse of headroom. Recheck the reduction early, never bypass it.
 bool sw2_sample_latch_pending(const power_report_t *p)
 {
-    return p->state == POWER_RAMP && p->limit.reason == POWER_SAMPLE_ACTIVE &&
+    return p->state == POWER_RAMP &&
+           (p->limit.reason == POWER_SAMPLE_ACTIVE || p->limit.reason == POWER_LAMP_INPUT_LIMITED) &&
            (!p->warm || !p->cool) && (p->warm < p->limit.warm || p->cool < p->limit.cool);
 }
 
 bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *pd,
-                     light_target_t target, bool stop, int64_t now)
+                     light_target_t target, lamp_input_t input, sw2_sample_mode_t mode, int64_t now)
 {
     power_report_t *p = &ctl->report;
+    bool paused = s->ota_paused;
+    s->ota_paused = mode == SAMPLE_OTA_PAUSE;
+    bool stop = mode == SAMPLE_STOP || (s->ota_paused && !paused && !p->released && target.on);
     bool late = now < p->updated_ms || now - p->updated_ms > SAMPLE_MAX_TICK_MS;
     bool latch_check = sw2_sample_latch_pending(p);
     int64_t elapsed = now - p->updated_ms;
@@ -77,6 +81,11 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
     p->pd_sample_ms = pd->sampled_ms;
     p->pd_state = pd->state;
     p->sample_offer_mw = requested_offer_mw(pd, now);
+    // The low rails remain available for maintenance. This sample's boost
+    // output was designed around the 12, 15 and 20 V fixed input rails.
+    p->sample_budget_mw = pd->requested_mv >= 12000 ?
+                         p->sample_offer_mw * (100 - POWER_HEADROOM_PCT) / 100 : 0;
+    p->sample_pwm_cap = lamp_pwm_cap(input, p->sample_budget_mw);
     p->sample_source_ready = false;
     p->feedback_valid = board_feedback(&p->feedback) == ESP_OK;
     p->limit = (power_limit_t){.reason = POWER_OFF};
@@ -87,10 +96,18 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
         plan.total == expected.total && pdm_pair(plan, p->feedback.warm, p->feedback.cool) :
         !expected.density && p->feedback.warm == p->warm && p->feedback.cool == p->cool;
     if (!p->feedback_valid || p->state == POWER_BOARD_FAULT || !matches ||
-        (!p->released && p->feedback.en))
+        (!p->released && p->feedback.en)) {
+        s->resume_until = 0;
         return shutdown_output(ctl, target, now, true);
+    }
 
-    bool valid = p->sample_offer_mw >= SW2_MIN_SOURCE_MW;
+    bool valid = p->sample_pwm_cap >= BENCH_MIN_COUNTS;
+    bool lamp_changed = input.full_mw != s->lamp_input.full_mw || input.idle_mw != s->lamp_input.idle_mw;
+    s->lamp_input = input;
+    bool renegotiating = pd->state == PD_REQUESTING || (p->sample_offer_mw &&
+        (s->requested_mv != pd->requested_mv || s->source.current_50ma != pd->raw.current_50ma));
+    if (stop || late || paused || s->ota_paused || lamp_changed || !target.on) s->resume_until = 0;
+    else if (p->released && renegotiating && !s->resume_until) s->resume_until = now + PD_RESUME_MS;
     bool changed = !valid || !s->tracking || late || s->evidence != pd->state ||
                    s->requested_mv != pd->requested_mv ||
                    memcmp(&pd->raw, &s->source, sizeof(s->source));
@@ -101,12 +118,17 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
         s->requested_mv = pd->requested_mv;
         s->evidence = pd->state;
     }
-    bool tripped = p->released && (changed || !p->feedback.en);
+    bool tripped = (p->released && (changed || lamp_changed || !p->feedback.en)) ||
+                   (paused && target.on && changed);
     if (!valid || stop || tripped) {
-        if (!valid || tripped) p->limit.reason = POWER_SAMPLE_SOURCE;
+        if (!input.full_mw) p->limit.reason = POWER_LAMP_INPUT_UNSET;
+        else if (!valid || tripped) p->limit.reason = POWER_SAMPLE_SOURCE;
         bool ok = shutdown_output(ctl, target, now, false);
-        return ok && !target.on && !tripped && !stop;
+        return ok && ((!target.on && !tripped && !stop) || s->resume_until > now);
     }
+    // Suspend the output target without discarding a lit user's intent.
+    // A PD change, EN fault or BOOT press still clears that intent above.
+    if (s->ota_paused) target.on = false;
     p->sample_source_ready = now - s->stable_since >= SOURCE_STABLE_MS;
     if (latch_check) {
         ++p->latch_checks;
@@ -120,12 +142,17 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
         frame(ctl, target, false, now);
         p->state = POWER_IDLE;
         if (!target.on) return true;
+        if (s->resume_until && s->resume_until <= now) {
+            s->resume_until = 0;
+            return false;
+        }
         if (!p->sample_source_ready) {
             p->limit.reason = POWER_SAMPLE_STABLE;
             p->state = POWER_WAIT;
             return true;
         }
         if (!sample_guard_start()) return shutdown_output(ctl, target, now, true);
+        s->resume_until = 0;
         p->released = true;
         if (board_release_en() != ESP_OK) return shutdown_output(ctl, target, now, true);
         s->enabled_at = s->guard_ms = now;
@@ -148,6 +175,7 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
     // before pulling EN low. Trips above cut both immediately.
     power_request_t req = frame(ctl, target, true, now);
     if (!power_bench_output(p, req)) return shutdown_output(ctl, target, now, true);
-    p->limit.reason = POWER_SAMPLE_ACTIVE;
+    p->limit.reason = req.warm + req.cool > p->sample_pwm_cap ?
+                      POWER_LAMP_INPUT_LIMITED : POWER_SAMPLE_ACTIVE;
     return true;
 }

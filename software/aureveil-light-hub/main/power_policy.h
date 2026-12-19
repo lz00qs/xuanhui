@@ -4,8 +4,15 @@
 
 enum {
     POWER_PERIOD = 8192, POWER_PPM = 1000000, POWER_HEADROOM_PCT = 10,
-    POWER_PROFILE_COUNT = 5,
+    POWER_PROFILE_COUNT = 5, LAMP_INPUT_MAX_MW = 1000000,
 };
+
+typedef struct {
+    uint32_t full_mw, idle_mw; // Declared USB input at full output and standby.
+} lamp_input_t;
+
+bool lamp_input_valid(lamp_input_t input);
+uint16_t lamp_pwm_cap(lamp_input_t input, uint32_t budget_mw);
 
 // The original user intent survives limiting. Linear requests are post-mix,
 // in fractions of a period (0..8192). Only the SW2 sample permits DC duty.
@@ -34,6 +41,7 @@ typedef enum {
     POWER_NO_FLOOR, POWER_UNCALIBRATED, POWER_INVALID, POWER_NO_BUDGET,
     POWER_LIMITED, POWER_PHASE_LIMIT, POWER_MIN_PULSE,
     POWER_FIXTURE, POWER_SAMPLE_SOURCE, POWER_SAMPLE_STABLE, POWER_SAMPLE_ACTIVE,
+    POWER_LAMP_INPUT_UNSET, POWER_LAMP_INPUT_LIMITED,
 } power_reason_t;
 
 typedef struct {

@@ -9,6 +9,7 @@ typedef struct {
     bool network, lighting, ble, calibration, other;
     uint64_t value;
     uint8_t marker;
+    uint64_t lamp_input;
 } flash_t;
 
 static flash_t flash, durable;
@@ -40,6 +41,10 @@ esp_err_t nvs_set_u8(nvs_handle_t h, const char *key, uint8_t v)
 }
 esp_err_t nvs_get_u64(nvs_handle_t h, const char *key, uint64_t *v)
 {
+    if (!strcmp(key, "lamp_input")) {
+        *v = flash.lamp_input;
+        return *v ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
+    }
     assert(h == 7 && !strcmp(key,"lighting"));
     if (wrong_type) return ESP_ERR_NVS_TYPE_MISMATCH;
     *v = flash.value;
@@ -47,6 +52,12 @@ esp_err_t nvs_get_u64(nvs_handle_t h, const char *key, uint64_t *v)
 }
 esp_err_t nvs_set_u64(nvs_handle_t h, const char *key, uint64_t v)
 {
+    if (!strcmp(key, "lamp_input")) {
+        if (fail()) return ESP_FAIL;
+        flash.lamp_input = v;
+        changed();
+        return ESP_OK;
+    }
     assert(h == 7 && !strcmp(key,"lighting"));
     if (wrong_type) return ESP_ERR_NVS_TYPE_MISMATCH;
     if (fail()) return ESP_FAIL;
@@ -61,7 +72,7 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
     if (fail()) return ESP_FAIL;
     bool existed = false;
     if (!strcmp(key,"reset_pending")) {
-        assert(!durable.network && !durable.lighting && !durable.ble);
+        assert(!durable.network && !durable.lighting && !durable.ble && !durable.lamp_input);
         existed = flash.marker;
         flash.marker = 0;
     } else if (!strcmp(key,"network")) {
@@ -75,6 +86,10 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
         assert(durable.marker);
         existed = flash.ble;
         flash.ble = false;
+    } else if (!strcmp(key,"lamp_input")) {
+        assert(durable.marker);
+        existed = flash.lamp_input != 0;
+        flash.lamp_input = 0;
     } else assert(0);
     changed();
     return existed ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
@@ -105,6 +120,12 @@ static void preferences(void)
     flash.network = true;
     assert(settings_open(&out, &source) == ESP_OK && source == PREF_MISSING);
     assert(out.pct == 50 && out.k == 4000 && !out.direction && flash.network);
+    assert(!settings_read_lamp_input().full_mw);
+    assert(settings_write_lamp_input((lamp_input_t){.full_mw = 48000, .idle_mw = 48000}) != ESP_OK);
+    assert(settings_write_lamp_input((lamp_input_t){.full_mw = 48000, .idle_mw = 2000}) == ESP_OK);
+    flash = durable;
+    lamp_input_t input = settings_read_lamp_input();
+    assert(input.full_mw == 48000 && input.idle_mw == 2000);
     for (int dir = -1; dir <= 1; ++dir) {
         for (int pct = 1; pct <= 100; ++pct) {
             preference_t p = {pct, pct & 1 ? 2700 : 5000, dir};
@@ -213,11 +234,12 @@ static void recovery(void)
 {
     for (int immediate = 0; immediate <= 1; ++immediate) {
         eager = immediate;
-        for (unsigned f = 1; f <= 9; ++f) {
-            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0};
+        for (unsigned f = 1; f <= 10; ++f) {
+            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,
+                                        (UINT64_C(48000) << 32) | 2000};
             cut = f;
             step = 0;
-            assert((settings_erase() == ESP_OK) == (f == 9));
+            assert((settings_erase() == ESP_OK) == (f == 10));
             flash = durable;
             bool started = flash.marker || !flash.network;
             cut = 0;
@@ -225,7 +247,7 @@ static void recovery(void)
             pref_source_t src;
             assert(settings_open(&p,&src) == ESP_OK);
             if (started) {
-                assert(!flash.network && !flash.lighting && !flash.ble && !flash.marker);
+                assert(!flash.network && !flash.lighting && !flash.ble && !flash.marker && !flash.lamp_input);
                 assert(src == PREF_MISSING && pref_encode(p) == pref_encode(def));
             } else assert(flash.network && flash.lighting && flash.ble);
             assert(flash.calibration && flash.other);
@@ -248,9 +270,12 @@ static void recovery(void)
             assert(!flash.lighting && flash.network && !flash.marker);
         }
     }
-    puts("PASS 18 NVS cut points, selective recovery, setup, reboot, first hold 4000 -> 4500 K");
+    puts("PASS 20 NVS cut points, lamp-input erase, setup, reboot, first hold 4000 -> 4500 K");
+    assert(settings_write_ota(chosen) == ESP_ERR_INVALID_STATE);
     assert(hub_claim(HUB_UPDATING) && !hub_claim(HUB_RESETTING));
     assert(settings_write(chosen) != ESP_OK && hub_ota_generation() == 1);
+    assert(settings_write_ota(chosen) == ESP_OK && durable.lighting && durable.value == pref_encode(chosen));
+    assert(settings_network_commit(7, "late", 4) != ESP_OK);
     hub_ota_failed();
     assert(hub_claim(HUB_RESETTING) && !hub_claim(HUB_UPDATING));
     assert(!hub_claim(HUB_RESETTING) && settings_write(chosen) != ESP_OK);
@@ -258,7 +283,7 @@ static void recovery(void)
     assert(settings_network_commit(7, "late", 4) != ESP_OK && !durable.network);
     hub_ota_failed();
     assert(hub_operation() == HUB_RESETTING);
-    puts("PASS exclusive OTA/reset owner, pending preference discarded, late Wi-Fi commit blocked");
+    puts("PASS exclusive OTA/reset owner, OTA-only preference flush, late Wi-Fi commit blocked");
 }
 
 int main(void)
