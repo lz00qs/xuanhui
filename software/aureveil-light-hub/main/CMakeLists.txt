@@ -10,7 +10,7 @@ if(HUB_LOAD_BENCH)
     target_sources(${COMPONENT_LIB} PRIVATE "bench.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE HUB_LOAD_BENCH=1)
 elseif(HUB_SW2_SAMPLE)
-    target_sources(${COMPONENT_LIB} PRIVATE "sw2_sample.c")
+    target_sources(${COMPONENT_LIB} PRIVATE "sw2_sample.c" "pdm_ledc.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE HUB_SW2_SAMPLE=1)
 endif()
 

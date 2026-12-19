@@ -1,6 +1,9 @@
 #include "power_control.h"
+#ifdef HUB_SW2_SAMPLE
+#include "pdm.h"
+#endif
 
-_Static_assert(POWER_PERIOD == BOARD_PWM_MAX + 1, "LEDC period mismatch");
+_Static_assert(POWER_PERIOD == BOARD_PWM_PERIOD, "LEDC period mismatch");
 
 static void stop(power_control_t *c, power_state_t state)
 {
@@ -204,7 +207,7 @@ void power_hint_step(power_control_t *c, const power_config_t *cfg, const pd_sta
 }
 
 #ifdef HUB_8S_OUTPUT
-// Both 8S builds use this same count limit and partial-latch check.
+// Both 8S builds check partial latches against their respective caps.
 // No fabricated mW estimates or calibrated profiles.
 bool power_bench_output(power_report_t *r, power_request_t req)
 {
@@ -214,6 +217,35 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     unsigned den = sum > BENCH_MAX_TOTAL ? sum : BENCH_MAX_TOTAL;
     unsigned w = req.warm * BENCH_MAX_TOTAL / den;
     unsigned b = req.cool * BENCH_MAX_TOTAL / den;
+#ifdef HUB_SW2_SAMPLE
+    pdm_plan_t plan = pdm_plan(w, b);
+    pdm_plan_t prior = r->feedback.pdm.plan;
+    unsigned old_w = prior.density ? pdm_peak(prior, true) : r->warm;
+    unsigned old_c = prior.density ? pdm_peak(prior, false) : r->cool;
+    if (plan.density) {
+        r->request = req;
+        r->limit = (power_limit_t){.reason = POWER_FIXTURE, .warm = w, .cool = b,
+                                   .scale_ppm = POWER_PPM};
+        if (pdm_peak(plan, true) + old_c > BENCH_MAX_TOTAL ||
+            pdm_peak(plan, false) + old_w > BENCH_MAX_TOTAL) {
+            // Reduce an old high-duty frame before granting a density plan.
+            unsigned room = BENCH_MAX_TOTAL - PDM_MAX_TOTAL;
+            w = old_w > room ? room : old_w;
+            b = old_c > room ? room : old_c;
+            if (board_set_pwm(w, b) != ESP_OK) return false;
+            r->state = POWER_RAMP;
+        } else {
+            if ((w != r->warm || b != r->cool) && board_set_pdm(plan) != ESP_OK)
+                return false;
+            r->state = r->light.fading ? POWER_RAMP : POWER_RUNNING;
+        }
+        r->warm = w;
+        r->cool = b;
+        return true;
+    }
+#else
+    unsigned old_w = r->warm, old_c = r->cool;
+#endif
     if (w < BENCH_MIN_COUNTS) w = 0;
     if (b < BENCH_MIN_COUNTS) b = 0;
     r->request = req;
@@ -222,8 +254,8 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     // Latches can straddle a PWM boundary. Use the space freed by the
     // *previous* reduction each tick. Freezing the rising channel until
     // the target stops changing causes a deep dip during a long CCT sweep.
-    if (w + r->cool > BENCH_MAX_TOTAL) w = BENCH_MAX_TOTAL - r->cool;
-    if (b + r->warm > BENCH_MAX_TOTAL) b = BENCH_MAX_TOTAL - r->warm;
+    if (w + old_c > BENCH_MAX_TOTAL) w = BENCH_MAX_TOTAL - old_c;
+    if (b + old_w > BENCH_MAX_TOTAL) b = BENCH_MAX_TOTAL - old_w;
     if (w < BENCH_MIN_COUNTS) w = 0;
     if (b < BENCH_MIN_COUNTS) b = 0;
     if (w + b > BENCH_MAX_TOTAL || w > r->limit.warm || b > r->limit.cool) return false;

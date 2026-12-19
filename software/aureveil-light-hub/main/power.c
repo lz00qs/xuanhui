@@ -55,6 +55,13 @@ enum { SAMPLE_GUARD_US = 350000 };
 bool sample_guard_start(void) { return esp_timer_start_once(guard, SAMPLE_GUARD_US) == ESP_OK; }
 bool sample_guard_refresh(void) { return esp_timer_restart(guard, SAMPLE_GUARD_US) == ESP_OK; }
 bool sample_guard_stop(void) { return esp_timer_stop(guard) == ESP_OK; }
+
+// Only wake the writer. The next iteration still reads back both channels,
+// checks EN, PD and keys, and uses the latest target rather than a queued one.
+static void latch_wake(void *task)
+{
+    xTaskNotifyGive((TaskHandle_t)task);
+}
 #endif
 
 #ifdef HUB_LOAD_BENCH
@@ -213,6 +220,11 @@ static void power_task(void *arg)
     bench_t bench = {0};
 #elif defined(HUB_SW2_SAMPLE)
     sw2_sample_t sample = {0};
+    esp_timer_handle_t latch = NULL;
+    const esp_timer_create_args_t args = {
+        .callback = latch_wake, .arg = xTaskGetCurrentTaskHandle(), .name = "pwm_latch",
+    };
+    if (esp_timer_create(&args, &latch) != ESP_OK) latch = NULL;
 #endif
     for (;;) {
         pd_report_t pd;
@@ -308,6 +320,17 @@ static void power_task(void *arg)
         portEXIT_CRITICAL(&lock);
         if (previous != POWER_BOARD_FAULT && ctl.report.state == POWER_BOARD_FAULT)
             ESP_LOGE("power", "Output feedback failed, disabled until reboot");
+#ifdef HUB_SW2_SAMPLE
+        // Allow two 2 kHz periods for the smaller duty to latch. If the
+        // optional wakeup is unavailable, keep the ordinary control cadence.
+        if (latch && sw2_sample_latch_pending(&ctl.report)) {
+            ulTaskNotifyTake(pdTRUE, 0);
+            if (esp_timer_start_once(latch, 1000) == ESP_OK) {
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(POWER_TICK_MS) + 1);
+                continue;
+            }
+        }
+#endif
         // No catch-up burst of PWM writes if a tick was missed.
         vTaskDelay(pdMS_TO_TICKS(POWER_TICK_MS));
     }

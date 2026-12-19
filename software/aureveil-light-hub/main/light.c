@@ -1,5 +1,8 @@
 #include <math.h>
 #include "light.h"
+#ifdef HUB_SW2_SAMPLE
+#include "pdm.h"
+#endif
 
 const light_curve_t light_curve = {
     .gamma = 2.2f, .warm_k = LIGHT_WARM_K, .cool_k = LIGHT_COOL_K,
@@ -12,7 +15,10 @@ bool light_change(light_target_t *t, light_op_t op, unsigned value)
     case LIGHT_POWER:
         if (value > 1) return false;
         t->on = value;
-        if (!value) t->follow_cct = t->follow_pct = false;
+        if (!value) {
+            t->follow_cct = t->follow_pct = false;
+            t->brightness_until_ms = 0;
+        }
         break;
     case LIGHT_TOGGLE:
         return light_change(t, LIGHT_POWER, !t->on);
@@ -20,6 +26,7 @@ bool light_change(light_target_t *t, light_op_t op, unsigned value)
         if (value < 1 || value > 100) return false;
         t->brightness_pct = value;
         t->follow_pct = false;
+        t->brightness_until_ms = 0;
         break;
     case LIGHT_CCT:
         if (value < LIGHT_WARM_K || value > LIGHT_COOL_K) return false;
@@ -50,8 +57,26 @@ static unsigned floor_counts(float k, unsigned w, unsigned c)
     return w + c;
 }
 
+// The 8S prototype needs a substantial minimum pulse on both lit channels.
+// A hard clamp strands the mix at that minimum for up to seconds. Compress
+// just the end regions, leaving the centre and pure endpoints unchanged.
+static float sample_cool_counts(float share, unsigned sum, unsigned minimum)
+{
+    float half = 0.5f * sum;
+    float width = fminf(half, 2.0f * minimum);
+    float weak = fminf(share, 1.0f - share) * sum;
+    if (weak >= width) return share * sum;
+    float u = weak / width;
+    // Join the unmodified region with slope 1. At low levels the regions
+    // meet at the midpoint, so spread the few remaining counts more evenly.
+    float span = width - minimum;
+    float bend = 0.5f * span / minimum;
+    weak = minimum + span * u * (1.0f - bend * (1.0f - u * u));
+    return share < 0.5f ? weak : sum - weak;
+}
+
 static power_request_t mix(const light_curve_t *d, float pct, float k, unsigned wmin,
-                           unsigned cmin, unsigned ceiling)
+                           unsigned cmin, light_range_t range)
 {
     power_request_t r = {0};
     if (!(pct > 0 && pct <= 100 && k >= LIGHT_WARM_K && k <= LIGHT_COOL_K) ||
@@ -66,22 +91,40 @@ static power_request_t mix(const light_curve_t *d, float pct, float k, unsigned 
     float wc = (1 - c) / d->warm_flux, cc = c / d->cool_flux;
     float share = cc / (wc + cc);
     if (!(share >= 0 && share <= 1)) return r;
-    unsigned base = floor_counts(k, wmin, cmin);
-    if (base > POWER_PERIOD) return r;
     unsigned sum;
-    if (ceiling) {
-        // Interpolate in perceptual space between the two reliable pulse
-        // floors and the combined ceiling. Keep the same total at both CCT
-        // endpoints and use the whole slider, including its upper half.
-        if (ceiling > POWER_PERIOD || ceiling < wmin + cmin) return r;
-        float low = powf((float)(wmin + cmin) / ceiling, 1.0f / d->gamma);
+    if (range.ceiling || range.base) {
+        // Preserve the total at every level, including pure colours. Pulse
+        // requirements constrain the split, not the brightness curve.
+        if (range.ceiling > POWER_PERIOD || range.base >= range.ceiling ||
+            range.base < wmin + cmin) return r;
+        float low = powf((float)range.base / range.ceiling, 1.0f / d->gamma);
         float level = low + (1 - low) * pct / 100.0f;
-        sum = (unsigned)(ceiling * powf(level, d->gamma) + 0.5f);
+        sum = (unsigned)(range.ceiling * powf(level, d->gamma) + 0.5f);
     } else {
+        unsigned base = floor_counts(k, wmin, cmin);
+        if (base > POWER_PERIOD) return r;
         float linear = powf(pct / 100.0f, d->gamma);
         sum = base + (unsigned)((POWER_PERIOD - base) * linear + 0.5f);
     }
-    unsigned cold = (unsigned)(sum * share + 0.5f);
+    float counts = sum * share;
+    if (range.ceiling && wmin == cmin && share > 0 && share < 1)
+        counts = sample_cool_counts(share, sum, cmin);
+    unsigned cold = (unsigned)(counts + 0.5f);
+#ifdef HUB_SW2_SAMPLE
+    if (range.ceiling && wmin == BENCH_MIN_COUNTS && cmin == wmin &&
+        sum <= PDM_MAX_TOTAL && sum >= 2 * wmin) {
+        // Restore the uncompressed mix at low levels. Blend back into the
+        // established high-power curve before we run out of latch headroom.
+        float blend = fmaxf(0, 2.0f * sum / PDM_MAX_TOTAL - 1.0f);
+        counts = share * sum + blend * (counts - share * sum);
+        float weak = fminf(counts, sum - counts);
+        if (weak < wmin) {
+            unsigned density = (unsigned)(weak * PDM_SLOTS / wmin + 0.5f);
+            unsigned mean = pdm_mean(density);
+            cold = share < 0.5f ? mean : sum - mean;
+        } else cold = (unsigned)(counts + 0.5f);
+    } else
+#endif
     if (share > 0 && share < 1) {
         // Project onto feasible pulse lengths while keeping the total unchanged.
         if (cold < cmin) cold = cmin;
@@ -97,7 +140,7 @@ static power_request_t mix(const light_curve_t *d, float pct, float k, unsigned 
 
 power_request_t light_mix(const light_curve_t *d, float pct, float k, unsigned wmin, unsigned cmin)
 {
-    return mix(d, pct, k, wmin, cmin, 0);
+    return mix(d, pct, k, wmin, cmin, (light_range_t){0});
 }
 
 bool light_same(light_target_t a, light_target_t b)
@@ -118,20 +161,38 @@ bool light_patch(light_target_t *t, light_patch_t patch)
     return true;
 }
 
+// Follow the moving endpoint in perceptual space. Use the time since the
+// previous frame even on a repeat boundary, so no tick is wasted restarting
+// a ramp. The independent ON fade can still finish while the key is held.
+static float track_brightness(light_control_t *ctx, light_target_t target, int64_t now)
+{
+    float pct = target.brightness_pct;
+    if (target.on && target.follow_pct && target.brightness_until_ms > now &&
+        ctx->frame.target.on && !ctx->frame.waiting && ctx->tracked_ms <= now) {
+        float progress = (float)(now - ctx->tracked_ms) /
+                         (float)(target.brightness_until_ms - ctx->tracked_ms);
+        pct = ctx->tracked_pct + (pct - ctx->tracked_pct) * progress;
+    }
+    ctx->tracked_ms = now;
+    ctx->tracked_pct = pct;
+    return pct;
+}
+
 power_request_t light_tick(light_control_t *ctx, light_target_t target, int64_t now,
                            bool ready, unsigned wmin, unsigned cmin, unsigned applied)
 {
     light_frame_t *f = &ctx->frame;
     if (!ready || now < ctx->start_ms) {
         // Never spend the fade time waiting for PD, EN feedback or boost settling.
-        *ctx = (light_control_t){.ceiling = ctx->ceiling,
+        *ctx = (light_control_t){.range = ctx->range,
                                  .frame = {.target = target, .cct_k = target.cct_k,
                                            .waiting = target.on}};
         return (power_request_t){0};
     }
     if (!f->cct_k) f->cct_k = target.cct_k;
-    // Direct input supplies monotonic steps. Never restart a 180 ms
-    // interpolation on every scan or leave queued colour after release.
+    float pct = track_brightness(ctx, target, now);
+    // Never restart a 180 ms interpolation on every scan or leave queued
+    // colour after release.
     if (target.on && f->target.on && !f->waiting) {
         if (target.follow_cct) {
             f->target.cct_k = target.cct_k;
@@ -146,7 +207,7 @@ power_request_t light_tick(light_control_t *ctx, light_target_t target, int64_t 
         ctx->from_k = f->cct_k;
         // A reversal under a power ceiling starts at the emitted level, so
         // fading out does not stay on a clipped plateau.
-        if (!ctx->ceiling && applied < (unsigned)f->warm + f->cool) {
+        if (!ctx->range.ceiling && applied < (unsigned)f->warm + f->cool) {
             unsigned base = floor_counts(f->cct_k, wmin, cmin);
             if (!applied) ctx->from_level = 0;
             else if (applied > base && base < POWER_PERIOD)
@@ -162,13 +223,13 @@ power_request_t light_tick(light_control_t *ctx, light_target_t target, int64_t 
     }
     float t = ctx->duration_ms ? (float)(now - ctx->start_ms) / ctx->duration_ms : 1;
     if (t > 1) t = 1;
-    f->fading = t < 1;
-    float end = target.on ? target.brightness_pct : 0;
+    f->fading = t < 1 || (target.on && pct != target.brightness_pct);
+    float end = target.on ? pct : 0;
     f->level_pct = t == 1 ? end : ctx->from_level + (end - ctx->from_level) * t;
     // Turning off preserves the current mix even if memory is edited mid-fade.
     float end_k = target.on ? target.cct_k : ctx->from_k;
     f->cct_k = t == 1 ? end_k : ctx->from_k + (end_k - ctx->from_k) * t;
-    power_request_t r = mix(&light_curve, f->level_pct, f->cct_k, wmin, cmin, ctx->ceiling);
+    power_request_t r = mix(&light_curve, f->level_pct, f->cct_k, wmin, cmin, ctx->range);
     f->target = target;
     f->warm = r.warm;
     f->cool = r.cool;

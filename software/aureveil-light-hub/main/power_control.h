@@ -24,10 +24,15 @@ typedef struct {
     power_state_t state;
     board_feedback_t feedback;     // Sampled before this cycle's commands.
     bool feedback_valid, released;
-    uint16_t warm, cool;           // Last successfully issued commands.
+    uint16_t warm, cool;           // Last command. For PDM, rounded period averages.
     uint32_t commanded_mw;
     int64_t updated_ms, pd_sample_ms;
     pd_state_t pd_state;
+#ifdef HUB_SW2_SAMPLE
+    // Verified register samples since boot. No inferred optical or power data.
+    unsigned latch_checks, latch_max_ms;
+    unsigned min_warm, min_cool, peak_total;
+#endif
 } power_report_t;
 
 typedef struct {

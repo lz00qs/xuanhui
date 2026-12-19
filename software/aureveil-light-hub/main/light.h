@@ -13,7 +13,8 @@ enum {
 typedef struct {
     bool on;
     uint16_t brightness_pct, cct_k;
-    bool follow_cct, follow_pct; // Continuous input already provides the ramp.
+    bool follow_cct, follow_pct; // Track continuous input without restarting the main fade.
+    int64_t brightness_until_ms; // Transient interpolation deadline, not a saved preference.
 } light_target_t;
 
 // Zero means omitted for the two strictly positive parameters.
@@ -54,13 +55,20 @@ bool light_set_brightness(unsigned percent);
 bool light_set_cct(unsigned kelvin);
 void light_snapshot(light_snapshot_t *out);
 
+// Combined post-gamma counts. A zero range selects the standard curve.
+typedef struct {
+    unsigned base, ceiling;
+} light_range_t;
+
 // Deterministic core shared by production, host tests and the timed fixture.
 typedef struct {
     light_frame_t frame;
     float from_level, from_k;
     int64_t start_ms;
     unsigned duration_ms;
-    unsigned ceiling; // Optional 8S count range. Zero uses the normal full-period curve.
+    float tracked_pct;
+    int64_t tracked_ms;
+    light_range_t range;
 } light_control_t;
 
 typedef enum { LIGHT_POWER, LIGHT_TOGGLE, LIGHT_BRIGHTNESS, LIGHT_CCT } light_op_t;

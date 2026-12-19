@@ -8,7 +8,7 @@ enum {
 };
 
 // The original user intent survives limiting. Linear requests are post-mix,
-// in fractions of a period (0..8192). A write is limited to 0..8191.
+// in fractions of a period (0..8192). Only the SW2 sample permits DC duty.
 typedef struct {
     bool on;
     uint16_t brightness_pct, cct_k;

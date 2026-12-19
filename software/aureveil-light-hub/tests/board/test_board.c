@@ -6,6 +6,32 @@
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "esp_log.h"
+#include <stdlib.h>
+#ifdef HUB_SW2_SAMPLE
+#include "pdm.h"
+#include "esp_intr_alloc.h"
+#include "soc/interrupts.h"
+#include "soc/ledc_struct.h"
+#include "soc/gpio_struct.h"
+gpio_dev_t GPIO;
+ledc_dev_t LEDC;
+static unsigned dim_inputs;
+esp_err_t gpio_input_enable(gpio_num_t pin)
+{
+    assert(pin == 7 || pin == 10);
+    dim_inputs |= 1U << pin;
+    return ESP_OK;
+}
+static void (*carrier)(void *);
+
+esp_err_t esp_intr_alloc(int source, int flags, void (*fn)(void *), void *arg, void *handle)
+{
+    assert(source == ETS_LEDC_INTR_SOURCE && flags == (ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_LEVEL1));
+    assert(fn && !carrier && !handle && !arg);
+    carrier = fn;
+    return ESP_OK;
+}
+#endif
 
 static const char *fault;
 static bool injected, od, inputs, timer_ready, allow_release, q1_low;
@@ -145,7 +171,12 @@ uint32_t ledc_get_duty(int mode, int ch)
 
 esp_err_t ledc_set_duty(int mode, int ch, uint32_t value)
 {
-    assert(mode == LEDC_LOW_SPEED_MODE && (ch == 0 || ch == 1) && value <= 8191);
+    assert(mode == LEDC_LOW_SPEED_MODE && (ch == 0 || ch == 1));
+#ifdef HUB_SW2_SAMPLE
+    assert(value <= 8192);
+#else
+    assert(value <= 8191);
+#endif
     assert(!value || (level[6] && !q1_low));
     ++writes;
     if (ch == 1 && fail_once("set_duty")) return ESP_FAIL;
@@ -244,6 +275,91 @@ static void check_output(void)
     assert(board_set_pwm(1, 1) == ESP_ERR_INVALID_STATE);
 }
 
+#ifdef HUB_SW2_SAMPLE
+static void period(bool corrupt)
+{
+    assert(LEDC.int_ena.lstimer0_ovf);
+    for (int i = 0; i < 2; ++i) {
+        assert(LEDC.channel_group[0].channel[i].conf1.duty_start &&
+               LEDC.channel_group[0].channel[i].conf0.low_speed_update);
+        unsigned raw = LEDC.channel_group[0].channel[i].duty.val;
+        unsigned hpoint = LEDC.channel_group[0].channel[i].hpoint.hpoint;
+        assert(LEDC.channel_group[0].channel[i].conf0.sig_out_en == !!raw);
+        // Every cool slot must retain a falling comparison at zero. This
+        // catches both 82 -> 0 skips and strong-channel width changes.
+        if (i == 1) assert((hpoint + (raw >> 4)) % BOARD_PWM_PERIOD == 0);
+        if (!raw) assert(!hpoint);
+        LEDC.channel_group[0].channel[i].duty_rd.duty_read = corrupt ? 0 : raw;
+        duty[i] = raw >> 4;
+    }
+    carrier(NULL);
+}
+
+static void check_density(void)
+{
+    board_feedback_t f;
+    assert(dim_inputs == ((1U << 7) | (1U << 10)));
+    pdm_plan_t plan = {.total = 342, .density = 1};
+    assert(board_set_pdm(plan) == ESP_ERR_INVALID_STATE);
+    allow_release = true;
+    assert(board_release_en() == ESP_OK);
+    assert(board_set_pdm((pdm_plan_t){.total = 83, .density = 1}) == ESP_ERR_INVALID_ARG);
+    assert(board_set_pdm((pdm_plan_t){.total = 4097, .density = 1}) == ESP_ERR_INVALID_ARG);
+    assert(board_set_pdm((pdm_plan_t){.total = 342, .density = 16}) == ESP_ERR_INVALID_ARG);
+    assert(board_set_pwm(8192, 0) == ESP_OK);
+    assert(board_set_pdm(plan) == ESP_ERR_INVALID_STATE);
+    assert(board_set_pwm(0, 0) == ESP_OK);
+    assert(board_set_pdm(plan) == ESP_OK);
+    if (!strcmp(fault, "pad_cool") || !strcmp(fault, "pad_warm")) {
+        // Keep both DUTY_R values correct and inject an actual high in the
+        // inter-pulse gap. The pad monitor must independently mute both.
+        LEDC.timer_group[0].timer[0].value.timer_cnt = 600;
+        GPIO.in.data = 1U << (!strcmp(fault, "pad_cool") ? 7 : 10);
+        period(false);
+        assert(!LEDC.int_ena.lstimer0_ovf && !LEDC.channel_group[0].channel[0].conf0.sig_out_en &&
+               !LEDC.channel_group[0].channel[1].conf0.sig_out_en);
+        assert(board_feedback(&f) == ESP_ERR_INVALID_STATE);
+        assert(!f.pdm.mismatches && f.pdm.pad_faults == 1 && f.pdm.fault_mask == GPIO.in.data);
+        check_safe_gpio();
+        return;
+    }
+    if (!strcmp(fault, "stalled") || !strcmp(fault, "mismatch")) {
+        if (!strcmp(fault, "mismatch")) { period(true); period(true); }
+        assert(board_feedback(&f) == ESP_ERR_INVALID_STATE && !LEDC.int_ena.lstimer0_ovf);
+        check_safe_gpio();
+        return;
+    }
+    LEDC.timer_group[0].timer[0].value.timer_cnt = 500;
+    for (unsigned side = 0; side < 2; ++side) {
+        plan.weak_warm = side;
+        for (unsigned n = 1; n < PDM_SLOTS; ++n) {
+            plan.density = n;
+            assert(board_set_pdm(plan) == ESP_OK);
+            unsigned pulses = 0;
+            for (int i = 0; i < PDM_SLOTS; ++i) {
+                period(false);
+                assert(board_feedback(&f) == ESP_OK && pdm_pair(plan, f.warm, f.cool));
+                pulses += (side ? f.warm : f.cool) != 0;
+                assert(abs((int)(pulses * PDM_SLOTS) - (int)(n * (i + 1))) < PDM_SLOTS);
+            }
+            assert(pulses == n && !f.pdm.mismatches && !f.pdm.late);
+        }
+    }
+    assert(f.pdm.cycles == 480 && f.pdm.pulses == 240 && f.pdm.pad_checks >= 480);
+    LEDC.timer_group[0].timer[0].value.timer_cnt = 8100;
+    period(false);
+    LEDC.timer_group[0].timer[0].value.timer_cnt = 0;
+    period(false);
+    assert(board_feedback(&f) == ESP_OK && f.pdm.late == 1);
+    assert(board_set_pwm(8192, 0) == ESP_ERR_INVALID_STATE);
+    assert(board_set_pwm(215, 127) == ESP_OK && !LEDC.int_ena.lstimer0_ovf);
+    assert(board_feedback(&f) == ESP_OK && !f.pdm.plan.density && f.cool == 127);
+    assert(board_set_pdm(plan) == ESP_OK && board_off() == ESP_OK);
+    assert(!LEDC.int_ena.lstimer0_ovf && !level[6] && !duty[0] && !duty[1]);
+    puts("PASS two channels x 15 densities, late IRQ, handoff, peak guard and shutdown");
+}
+#endif
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -256,6 +372,13 @@ int main(int argc, char **argv)
 #ifdef HUB_8S_OUTPUT
     assert(err == ESP_OK && !pulling);
     check_buttons();
+#ifdef HUB_SW2_SAMPLE
+    if (!strcmp(fault, "density") || !strcmp(fault, "stalled") || !strcmp(fault, "mismatch") ||
+        !strcmp(fault, "pad_cool") || !strcmp(fault, "pad_warm")) {
+        check_density();
+        return 0;
+    }
+#endif
     assert(board_keys() == 0);
     level[1] = 0;
     assert(board_keys() == SW2_MIDDLE);
@@ -275,8 +398,26 @@ int main(int argc, char **argv)
         assert(board_set_pwm(1, 0) == ESP_ERR_INVALID_ARG);
         assert(board_set_pwm(0, BENCH_MAX_TOTAL + 1) == ESP_ERR_INVALID_ARG);
         assert(board_set_pwm(410, BENCH_MAX_TOTAL - 409) == ESP_ERR_INVALID_ARG);
-        assert(board_set_pwm(162, 163) == ESP_ERR_INVALID_ARG);
-        assert(board_set_pwm(163, 163) == ESP_OK);
+#ifdef HUB_SW2_SAMPLE
+        assert(BENCH_MIN_COUNTS == 82 && BENCH_MAX_TOTAL == 8192);
+        board_feedback_t f;
+        assert(board_set_pwm(8193, 0) == ESP_ERR_INVALID_ARG);
+        assert(board_set_pwm(8192, 0) == ESP_OK);
+        assert(board_feedback(&f) == ESP_OK && f.warm == 8192 && !f.cool);
+        assert(board_set_pwm(8110, 82) == ESP_ERR_INVALID_STATE);
+        assert(board_set_pwm(8110, 0) == ESP_OK);
+        assert(board_set_pwm(8110, 82) == ESP_OK);
+        assert(board_set_pwm(0, 8192) == ESP_ERR_INVALID_STATE);
+        assert(board_set_pwm(0, 82) == ESP_OK);
+        assert(board_set_pwm(0, 8192) == ESP_OK && phase == 0);
+        assert(board_feedback(&f) == ESP_OK && !f.warm && f.cool == 8192);
+        assert(board_set_pwm(0, 0) == ESP_OK);
+#else
+        assert(BENCH_MIN_COUNTS == 163 && BENCH_MAX_TOTAL == 819);
+#endif
+        assert(board_set_pwm(BENCH_MIN_COUNTS - 1, BENCH_MIN_COUNTS) == ESP_ERR_INVALID_ARG);
+        assert(board_set_pwm(BENCH_MIN_COUNTS, BENCH_MIN_COUNTS - 1) == ESP_ERR_INVALID_ARG);
+        assert(board_set_pwm(BENCH_MIN_COUNTS, BENCH_MIN_COUNTS) == ESP_OK);
         assert(board_set_pwm(0, BENCH_MAX_TOTAL) == ESP_ERR_INVALID_STATE);
         assert(board_set_pwm(0, 0) == ESP_OK);
         assert(board_set_pwm(0, BENCH_MAX_TOTAL) == ESP_OK);

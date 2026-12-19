@@ -11,6 +11,7 @@ fi
     ../../main/power_control.c ../../main/power_policy.c ../../main/pd_policy.c \
     test_sample.c -lm -o "$bin"
 "$bin"
-"${CC:-cc}" "$@" ../../main/board.c ../board/test_board.c -o "$bin"
-for scenario in fixture pullup pulldown; do "$bin" "$scenario"; done
-echo "PASS 4096 hardware ceiling, EN open drain, pull and fault paths"
+"${CC:-cc}" "$@" -Ifakes ../../main/board.c ../../main/pdm_ledc.c ../board/test_board.c -o "$bin"
+for scenario in fixture pullup pulldown density stalled mismatch pad_cool pad_warm; do "$bin" "$scenario"; done
+echo "PASS constant cool falling edge, gated skips, both stuck-high pads with correct duties"
+echo "PASS 8192 combined ceiling, DC endpoints, EN open drain, pull and fault paths"

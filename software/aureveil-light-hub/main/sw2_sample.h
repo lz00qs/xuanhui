@@ -2,6 +2,10 @@
 
 #include "power_control.h"
 
+// With gamma 2.2 and a full-period ceiling, keep 1% at the same 342 counts.
+// Off is independent and always commands zero to both channels.
+#define SW2_CURVE_BASE_COUNTS 318U
+
 // Only linked for the original 8-board prototype.
 typedef struct {
     bool tracking;
@@ -14,6 +18,7 @@ typedef struct {
 // Never restart after a trip without another physical gesture.
 bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *pd,
                      light_target_t target, bool stop, int64_t now);
+bool sw2_sample_latch_pending(const power_report_t *p);
 bool sample_guard_start(void);
 bool sample_guard_refresh(void);
 bool sample_guard_stop(void);

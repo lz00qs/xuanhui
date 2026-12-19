@@ -12,6 +12,7 @@ typedef struct {
 } gpio_config_t;
 
 esp_err_t gpio_config(const gpio_config_t *config);
+esp_err_t gpio_input_enable(gpio_num_t pin);
 esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level);
 esp_err_t gpio_set_direction(gpio_num_t pin, int mode);
 esp_err_t gpio_set_pull_mode(gpio_num_t pin, int pull);

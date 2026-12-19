@@ -6,16 +6,40 @@
 
 // R4 holds GPIO5 / USB_SEL low. Leave it and USB D-/D+ (18/19) alone.
 #define BOOST_EN GPIO_NUM_6
-#define WARM_DIM GPIO_NUM_10  // U5, 2700 K
-#define COOL_DIM GPIO_NUM_7   // U6, 5000 K
+#define WARM_DIM BOARD_WARM_DIM  // U5, 2700 K
+#define COOL_DIM BOARD_COOL_DIM  // U6, 5000 K
 #define WARM_CHANNEL LEDC_CHANNEL_0
 #define COOL_CHANNEL LEDC_CHANNEL_1
 #define PWM_MODE LEDC_LOW_SPEED_MODE
 #define PWM_TIMER LEDC_TIMER_0
-#define PWM_HZ 2000
 #define DEBOUNCE_US 30000
 
-_Static_assert(BOARD_PWM_MAX == (1U << LEDC_TIMER_13_BIT) - 1U, "PWM count range");
+_Static_assert(BOARD_PWM_PERIOD == (1U << LEDC_TIMER_13_BIT), "PWM count range");
+#ifdef HUB_SW2_SAMPLE
+#include "pdm_ledc.h"
+static pdm_plan_t modulation;
+
+static void end_modulation(void)
+{
+    if (modulation.density) pdm_ledc_stop();
+    modulation = (pdm_plan_t){0};
+}
+
+static unsigned previous_peak(bool warm)
+{
+    return modulation.density ? pdm_peak(modulation, warm) :
+           ledc_get_duty(PWM_MODE, warm ? WARM_CHANNEL : COOL_CHANNEL);
+}
+
+// 8192 represents constant high only when the duty register has a spare bit.
+#ifdef ESP_PLATFORM
+#include "soc/soc_caps.h"
+_Static_assert(LEDC_TIMER_13_BIT < SOC_LEDC_TIMER_BIT_WIDTH, "DC duty needs one extra bit");
+#endif
+#define CHANNEL_LIMIT BOARD_PWM_PERIOD
+#else
+#define CHANNEL_LIMIT BOARD_PWM_MAX
+#endif
 
 typedef struct {
     gpio_num_t pin;
@@ -71,6 +95,9 @@ static esp_err_t safe_gpio(void)
 
 static esp_err_t fail_closed(esp_err_t cause)
 {
+#ifdef HUB_SW2_SAMPLE
+    end_modulation();
+#endif
     output = FAULT;
     esp_err_t err = safe_gpio();
     if (err != ESP_OK) ESP_LOGE("board", "Cannot confirm safe GPIO state: %s", esp_err_to_name(err));
@@ -83,12 +110,12 @@ static esp_err_t init_pwm(void)
         .speed_mode = PWM_MODE,
         .timer_num = PWM_TIMER,
         .duty_resolution = LEDC_TIMER_13_BIT,
-        .freq_hz = PWM_HZ,
+        .freq_hz = BOARD_PWM_HZ,
         .clk_cfg = LEDC_USE_XTAL_CLK,
     };
     esp_err_t err = ledc_timer_config(&timer);
     if (err != ESP_OK) return err;
-    if (ledc_get_freq(PWM_MODE, PWM_TIMER) != PWM_HZ) return ESP_ERR_INVALID_STATE;
+    if (ledc_get_freq(PWM_MODE, PWM_TIMER) != BOARD_PWM_HZ) return ESP_ERR_INVALID_STATE;
 
     ledc_channel_config_t channel = {
         .speed_mode = PWM_MODE, .timer_sel = PWM_TIMER, .duty = 0, .hpoint = 0,
@@ -114,6 +141,13 @@ esp_err_t board_init(void)
     if (err != ESP_OK) return fail_closed(err);
     err = init_pwm();
     if (err != ESP_OK) return fail_closed(err);
+#ifdef HUB_SW2_SAMPLE
+    // Keep the LEDC output route. Enable only the input buffer for pad sampling.
+    err = gpio_input_enable(WARM_DIM);
+    if (err == ESP_OK) err = gpio_input_enable(COOL_DIM);
+    if (err == ESP_OK) err = pdm_ledc_init();
+    if (err != ESP_OK) return fail_closed(err);
+#endif
 
     gpio_config_t inputs = {.mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
     for (size_t i = 0; i < BUTTON_COUNT; ++i) inputs.pin_bit_mask |= 1ULL << buttons[i].pin;
@@ -121,7 +155,7 @@ esp_err_t board_init(void)
     if (err != ESP_OK) return fail_closed(err);
     if (!pwm_zero() || gpio_get_level(BOOST_EN)) return fail_closed(ESP_ERR_INVALID_STATE);
     output = OFF;
-    ESP_LOGI("board", "EN=0, warm=0, cool=0, PWM=%d Hz", PWM_HZ);
+    ESP_LOGI("board", "EN=0, warm=0, cool=0, PWM=%d Hz", BOARD_PWM_HZ);
     return ESP_OK;
 }
 
@@ -137,12 +171,16 @@ esp_err_t board_feedback(board_feedback_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     if (output != OFF && output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
+#ifdef HUB_SW2_SAMPLE
+    if (!pdm_ledc_read(out)) return fail_closed(ESP_ERR_INVALID_STATE);
+    if (out->pdm.plan.density) return board_read_en(&out->en);
+#endif
     out->warm = ledc_get_duty(PWM_MODE, WARM_CHANNEL);
     out->cool = ledc_get_duty(PWM_MODE, COOL_CHANNEL);
-    if (out->warm > BOARD_PWM_MAX || out->cool > BOARD_PWM_MAX ||
-        out->warm + out->cool > BOARD_PWM_MAX + 1 ||
+    if (out->warm > CHANNEL_LIMIT || out->cool > CHANNEL_LIMIT ||
+        out->warm + out->cool > BOARD_PWM_PERIOD ||
         (out->cool && ledc_get_hpoint(PWM_MODE, COOL_CHANNEL) !=
-                      (int)(BOARD_PWM_MAX + 1 - out->cool)))
+                      (int)(BOARD_PWM_PERIOD - out->cool)))
         return fail_closed(ESP_ERR_INVALID_STATE);
     return board_read_en(&out->en);
 }
@@ -164,9 +202,12 @@ esp_err_t board_release_en(void)
 static esp_err_t write_pwm(uint32_t warm, uint32_t cool)
 {
     if (output != OFF && output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
+#ifdef HUB_SW2_SAMPLE
+    end_modulation();
+#endif
     esp_err_t err = ledc_set_duty(PWM_MODE, WARM_CHANNEL, warm);
     // Warm starts at zero. Anchor cool at the far end of the same period.
-    uint32_t phase = cool ? BOARD_PWM_MAX + 1 - cool : 0;
+    uint32_t phase = cool ? BOARD_PWM_PERIOD - cool : 0;
     if (err == ESP_OK) err = ledc_set_duty_with_hpoint(PWM_MODE, COOL_CHANNEL, cool, phase);
     if (err == ESP_OK) err = ledc_update_duty(PWM_MODE, WARM_CHANNEL);
     if (err == ESP_OK) err = ledc_update_duty(PWM_MODE, COOL_CHANNEL);
@@ -187,6 +228,24 @@ esp_err_t board_off(void)
     return ESP_OK;
 }
 
+#ifdef HUB_SW2_SAMPLE
+esp_err_t board_set_pdm(pdm_plan_t plan)
+{
+    if (!pdm_valid(plan)) return ESP_ERR_INVALID_ARG;
+    if (output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
+    if (!gpio_get_level(BOOST_EN)) {
+        esp_err_t err = board_off();
+        return err == ESP_OK ? ESP_ERR_INVALID_STATE : err;
+    }
+    if (pdm_peak(plan, true) + previous_peak(false) > BENCH_MAX_TOTAL ||
+        pdm_peak(plan, false) + previous_peak(true) > BENCH_MAX_TOTAL)
+        return ESP_ERR_INVALID_STATE;
+    pdm_ledc_start(plan);
+    modulation = plan;
+    return ESP_OK;
+}
+#endif
+
 esp_err_t board_set_pwm(uint32_t warm, uint32_t cool)
 {
 #ifdef HUB_8S_OUTPUT
@@ -195,9 +254,9 @@ esp_err_t board_set_pwm(uint32_t warm, uint32_t cool)
     if ((warm && warm < BENCH_MIN_COUNTS) || (cool && cool < BENCH_MIN_COUNTS))
         return ESP_ERR_INVALID_ARG;
 #else
-    const uint32_t ceiling = BOARD_PWM_MAX + 1;
+    const uint32_t ceiling = BOARD_PWM_PERIOD;
 #endif
-    if (warm > BOARD_PWM_MAX || cool > BOARD_PWM_MAX || warm + cool > ceiling)
+    if (warm > CHANNEL_LIMIT || cool > CHANNEL_LIMIT || warm + cool > ceiling)
         return ESP_ERR_INVALID_ARG;
     if (warm || cool) {
         if (output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
@@ -207,8 +266,12 @@ esp_err_t board_set_pwm(uint32_t warm, uint32_t cool)
         }
         // LEDC channels can latch on different cycles. Shrink the old pair
         // before a crossfade grows the opposite channel.
+#ifdef HUB_SW2_SAMPLE
+        if (warm + previous_peak(false) > ceiling || cool + previous_peak(true) > ceiling)
+#else
         if (warm + ledc_get_duty(PWM_MODE, COOL_CHANNEL) > ceiling ||
             cool + ledc_get_duty(PWM_MODE, WARM_CHANNEL) > ceiling)
+#endif
             return ESP_ERR_INVALID_STATE;
     }
     return write_pwm(warm, cool);

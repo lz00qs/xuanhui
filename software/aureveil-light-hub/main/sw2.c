@@ -9,14 +9,26 @@ void sw2_cancel(sw2_t *s)
     s->raw = s->stable = 0;
 }
 
-static void brightness(sw2_t *s, light_target_t *t, unsigned amount)
+static unsigned brightness(sw2_t *s, light_target_t *t, unsigned amount, int64_t now)
 {
     int dir = s->report.active == SW2_RIGHT ? 1 : -1;
     int pct = t->brightness_pct + dir * (int)amount;
     if (pct < 1) pct = 1;
     if (pct > 100) pct = 100;
+    unsigned steps = (pct - t->brightness_pct) * dir;
+    if (!steps) {
+        s->at_limit = true;
+        light_change(t, LIGHT_POWER, 1);
+        return 0;
+    }
     light_adjust(t, LIGHT_BRIGHTNESS, pct);
+    // Reach each integer target by the next repeat, including the first
+    // five points. Shorten a partial step near either end of the range.
+    t->brightness_until_ms = s->next_repeat_ms;
+    if (now + steps * SW2_STEP_MS < t->brightness_until_ms)
+        t->brightness_until_ms = now + steps * SW2_STEP_MS;
     s->at_limit = dir > 0 ? pct == 100 : pct == 1;
+    return steps;
 }
 
 static void temperature(sw2_t *s, light_target_t *t, int64_t now)
@@ -90,8 +102,8 @@ static void update(sw2_t *s, light_target_t *t, unsigned keys, int64_t now)
         if (pressed != SW2_MIDDLE) {
             if (pressed == SW2_LEFT) ++r->left;
             else ++r->right;
-            brightness(s, t, SW2_TAP_PCT);
             s->next_repeat_ms = s->pressed_ms + SW2_REPEAT_MS;
+            brightness(s, t, SW2_TAP_PCT, now);
             r->adjusting = true;
         }
     }
@@ -100,6 +112,13 @@ static void update(sw2_t *s, light_target_t *t, unsigned keys, int64_t now)
         // The very first up sample freezes progression. Only classification
         // and ownership transfer wait for confirmation. No repeat catch-up.
         int64_t up = edge(s, r->active);
+        if (r->active != SW2_MIDDLE && t->follow_pct) {
+            // Finish an accepted tap promptly. Once repeating, settle the
+            // last fraction within debounce, without adding another step.
+            bool repeated = s->next_repeat_ms > s->pressed_ms + SW2_REPEAT_MS;
+            int64_t end = up + (repeated ? SW2_DEBOUNCE_MS : SW2_STEP_MS);
+            if (t->brightness_until_ms > end) t->brightness_until_ms = end;
+        }
         if (r->active == SW2_MIDDLE && !r->adjusting && up - s->pressed_ms >= SW2_LONG_MS)
             temperature(s, t, s->pressed_ms + SW2_LONG_MS);
         if (s->stable & r->active) return;
@@ -120,10 +139,7 @@ static void update(sw2_t *s, light_target_t *t, unsigned keys, int64_t now)
     } else if (!s->at_limit && now >= s->next_repeat_ms) {
         int64_t due = 1 + (now - s->next_repeat_ms) / SW2_STEP_MS;
         s->next_repeat_ms += due * SW2_STEP_MS;
-        unsigned before = t->brightness_pct;
-        brightness(s, t, due > 100 ? 100 : (unsigned)due);
-        r->repeats += before > t->brightness_pct ? before - t->brightness_pct :
-                      t->brightness_pct - before;
+        r->repeats += brightness(s, t, due > 100 ? 100 : (unsigned)due, now);
     }
 }
 

@@ -1,5 +1,9 @@
 #include <string.h>
 #include "sw2_sample.h"
+#include "pdm.h"
+
+_Static_assert(SW2_CURVE_BASE_COUNTS >= 2 * BENCH_MIN_COUNTS &&
+               SW2_CURVE_BASE_COUNTS < BENCH_MAX_TOTAL, "Invalid 8S brightness range");
 
 enum {
     SOURCE_STABLE_MS = 1500, SAMPLE_MAX_AGE_MS = 300, SAMPLE_MAX_TICK_MS = 80,
@@ -25,7 +29,7 @@ static bool source_ok(const pd_status_t *pd, int64_t now)
 static power_request_t frame(power_control_t *ctl, light_target_t target, bool ready, int64_t now)
 {
     power_report_t *p = &ctl->report;
-    ctl->light.ceiling = BENCH_MAX_TOTAL;
+    ctl->light.range = (light_range_t){.base = SW2_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL};
     power_request_t req = light_tick(&ctl->light, target, now, ready, BENCH_MIN_COUNTS,
                                      BENCH_MIN_COUNTS, p->warm + p->cool);
     p->light = ctl->light.frame;
@@ -47,18 +51,33 @@ static bool shutdown_output(power_control_t *ctl, light_target_t t, int64_t now,
     return !fault;
 }
 
+// Entering or leaving a single colour near the cap can require an entire
+// minimum pulse of headroom. Recheck the reduction early, never bypass it.
+bool sw2_sample_latch_pending(const power_report_t *p)
+{
+    return p->state == POWER_RAMP && p->limit.reason == POWER_SAMPLE_ACTIVE &&
+           (!p->warm || !p->cool) && (p->warm < p->limit.warm || p->cool < p->limit.cool);
+}
+
 bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *pd,
                      light_target_t target, bool stop, int64_t now)
 {
     power_report_t *p = &ctl->report;
     bool late = now < p->updated_ms || now - p->updated_ms > SAMPLE_MAX_TICK_MS;
+    bool latch_check = sw2_sample_latch_pending(p);
+    int64_t elapsed = now - p->updated_ms;
     p->updated_ms = now;
     p->pd_sample_ms = pd->sampled_ms;
     p->pd_state = pd->state;
     p->feedback_valid = board_feedback(&p->feedback) == ESP_OK;
     p->limit = (power_limit_t){.reason = POWER_OFF};
-    if (!p->feedback_valid || p->state == POWER_BOARD_FAULT ||
-        p->feedback.warm != p->warm || p->feedback.cool != p->cool ||
+    pdm_plan_t plan = p->feedback.pdm.plan;
+    pdm_plan_t expected = pdm_plan(p->warm, p->cool);
+    bool matches = plan.density ?
+        plan.density == expected.density && plan.weak_warm == expected.weak_warm &&
+        plan.total == expected.total && pdm_pair(plan, p->feedback.warm, p->feedback.cool) :
+        !expected.density && p->feedback.warm == p->warm && p->feedback.cool == p->cool;
+    if (!p->feedback_valid || p->state == POWER_BOARD_FAULT || !matches ||
         (!p->released && p->feedback.en))
         return shutdown_output(ctl, target, now, true);
 
@@ -77,6 +96,14 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
         bool ok = shutdown_output(ctl, target, now, false);
         return ok && !target.on && !tripped && !stop;
     }
+    if (latch_check) {
+        ++p->latch_checks;
+        if (elapsed > p->latch_max_ms) p->latch_max_ms = (unsigned)elapsed;
+    }
+    unsigned w = p->feedback.warm, c = p->feedback.cool;
+    if (w && (!p->min_warm || w < p->min_warm)) p->min_warm = w;
+    if (c && (!p->min_cool || c < p->min_cool)) p->min_cool = c;
+    if (w + c > p->peak_total) p->peak_total = w + c;
     if (!p->released) {
         frame(ctl, target, false, now);
         p->state = POWER_IDLE;

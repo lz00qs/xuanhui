@@ -215,6 +215,24 @@ static void power_fields(cJSON *root)
     cJSON_AddNumberToObject(o, "allowed_cool", l->cool);
     cJSON_AddNumberToObject(o, "commanded_warm", p.warm);
     cJSON_AddNumberToObject(o, "commanded_cool", p.cool);
+#ifdef HUB_SW2_SAMPLE
+    cJSON_AddNumberToObject(o, "latch_checks", p.latch_checks);
+    pd_number(o, "latch_max_ms", p.latch_max_ms);
+    pd_number(o, "min_warm_count", p.min_warm);
+    pd_number(o, "min_cool_count", p.min_cool);
+    cJSON_AddNumberToObject(o, "peak_total_count", p.peak_total);
+    const pdm_report_t *d = &p.feedback.pdm;
+    cJSON_AddNumberToObject(o, "pdm_density", d->plan.density);
+    cJSON_AddStringToObject(o, "pdm_channel", !d->plan.density ? "off" :
+                            d->plan.weak_warm ? "warm" : "cool");
+    cJSON_AddNumberToObject(o, "pdm_cycles", d->cycles);
+    cJSON_AddNumberToObject(o, "pdm_pulses", d->pulses);
+    cJSON_AddNumberToObject(o, "pdm_late", d->late);
+    cJSON_AddNumberToObject(o, "pdm_mismatches", d->mismatches);
+    cJSON_AddNumberToObject(o, "dim_checks", d->pad_checks);
+    cJSON_AddNumberToObject(o, "dim_faults", d->pad_faults);
+    cJSON_AddNumberToObject(o, "dim_fault_mask", d->fault_mask);
+#endif
     if (l->model.verified || !(p.warm || p.cool))
         cJSON_AddNumberToObject(o, "commanded_mw", p.commanded_mw);
     else cJSON_AddNullToObject(o, "commanded_mw");
