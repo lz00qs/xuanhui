@@ -16,6 +16,9 @@
 #include "web_session.h"
 #include "psa/crypto.h"
 #include "web_assets.h"
+#ifdef HUB_SW2_SAMPLE
+#include "sw2_sample.h"
+#endif
 #ifdef HUB_LOAD_BENCH
 #include "bench.h"
 static bool update_accepted;
@@ -221,6 +224,10 @@ static void power_fields(cJSON *root)
     pd_number(o, "min_warm_count", p.min_warm);
     pd_number(o, "min_cool_count", p.min_cool);
     cJSON_AddNumberToObject(o, "peak_total_count", p.peak_total);
+    cJSON_AddNumberToObject(o, "sample_min_mw", SW2_MIN_SOURCE_MW);
+    pd_number(o, "sample_offer_mw", fresh ? p.sample_offer_mw : 0);
+    cJSON_AddBoolToObject(o, "sample_source_ready", fresh && p.sample_source_ready &&
+                          p.state != POWER_BOARD_FAULT);
     const pdm_report_t *d = &p.feedback.pdm;
     cJSON_AddNumberToObject(o, "pdm_density", d->plan.density);
     cJSON_AddStringToObject(o, "pdm_channel", !d->plan.density ? "off" :

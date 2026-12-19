@@ -1,5 +1,8 @@
 #include <string.h>
 #include "light_api.h"
+#ifdef HUB_SW2_SAMPLE
+#include "sw2_sample.h"
+#endif
 
 // Deliberately small JSON subset. Only three literal names and positive
 // decimal integers / booleans. No recursive descent, floats or C-string
@@ -129,6 +132,9 @@ static bool supply_fields(cJSON *root, const light_view_t *v, bool fresh, int64_
            cJSON_AddNullToObject(o, "measured_input_mw") &&
 #ifdef HUB_SW2_SAMPLE
            cJSON_AddBoolToObject(o, "local_start", true) &&
+           cJSON_AddNumberToObject(o, "sample_min_mw", SW2_MIN_SOURCE_MW) &&
+           number(o, "sample_offer_mw", valid && p->sample_offer_mw, p->sample_offer_mw) &&
+           cJSON_AddBoolToObject(o, "sample_source_ready", valid && p->sample_source_ready) &&
            cJSON_AddNumberToObject(o, "pwm_cap_counts", BENCH_MAX_TOTAL) &&
            cJSON_AddNullToObject(o, "input_budget_mw") &&
            cJSON_AddNullToObject(o, "led_budget_mw") &&

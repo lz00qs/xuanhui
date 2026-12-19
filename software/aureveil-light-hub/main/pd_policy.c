@@ -103,7 +103,7 @@ static uint8_t message_id(const pd_sample_t *s)
 }
 
 // PDOs use 10 mA units. The manual does not specify how 0x50 rounds to 50 mA.
-static bool could_match(uint16_t ma, uint16_t reported)
+bool pd_current_matches(uint16_t ma, uint16_t reported)
 {
     return ma + 50 > reported && ma < reported + 50;
 }
@@ -168,7 +168,7 @@ uint16_t pd_step(pd_machine_t *m, const pd_sample_t *sample, int64_t now)
             if (s->available_ma <= PD_LIMIT_MA) s->state = PD_VERIFYING;
             return 0;
         }
-        if (could_match(target.ma, s->available_ma)) {
+        if (pd_current_matches(target.ma, s->available_ma)) {
             // Avoid repeated requests for a plausible rounded result. A partial
             // match alone cannot support a voltage or current budget.
             if (s->available_ma != target.ma) {
@@ -182,7 +182,7 @@ uint16_t pd_step(pd_machine_t *m, const pd_sample_t *sample, int64_t now)
             bool unsafe = s->caps.outside_spr_guarantee;
             for (unsigned i = 0; i < s->caps.count; ++i) {
                 pd_pdo_t p = s->caps.objects[i];
-                if (!p.mv || !could_match(p.ma, s->available_ma)) continue;
+                if (!p.mv || !pd_current_matches(p.ma, s->available_ma)) continue;
                 if (p.filter != PDO_ELIGIBLE || p.ma < s->available_ma) unsafe = true;
                 if (!matches++) lowest = p.mv;
             }

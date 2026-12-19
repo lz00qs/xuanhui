@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "sw2_sample.h"
 #include "pdm.h"
 
@@ -111,6 +112,114 @@ static void start(void)
     assert(!total());
     run(0, 600);
     assert(total() && pins.warm && pins.cool);
+}
+
+// The live 65 W adapter offers 20 V / 3.25 A. The 3 A selector chooses
+// 15 V / 3 A instead. C34 measured about 15 V with the boost off.
+static const char *adapter_65w = "a1672c91010a2cd102002cc103002cb10400454106004122a4c13b935c9d";
+
+static pd_status_t negotiate(const char *hex, unsigned mv, unsigned ma)
+{
+    pd_sample_t raw = {.address = 0x22, .protocol = 0x88, .current_50ma = 20};
+    assert(strlen(hex) % 2 == 0 && strlen(hex) <= 2 * PD_CAP_BYTES);
+    for (unsigned i = 0; hex[2*i]; ++i)
+        assert(sscanf(hex + 2*i, "%2hhx", &raw.caps[i]) == 1);
+    pd_machine_t m = {0};
+    assert(!pd_step(&m, &raw, 100) && !pd_step(&m, &raw, 200));
+    assert(pd_step(&m, &raw, 300) == mv);
+    pd_write_result(&m, true, 300);
+    raw.current_50ma = ma / 50;
+    for (int t = 400; t <= 2200; t += 100) assert(!pd_step(&m, &raw, t));
+    assert(m.status.requested_mv == mv && m.status.available_ma == ma);
+    return m.status;
+}
+
+static void source_threshold(void)
+{
+    // Remaining rows are synthetic SPR capability frames with independent CRCs.
+    const struct { const char *hex; unsigned mv, ma, mw; } cases[] = {
+        {adapter_65w, 15000, 3000, 45000},
+        {"a1212c9101002cc103007ff9044d", 12000, 3000, 36000},
+        {"a1212c910100f0b00400fe6bf43b", 15000, 2400, 36000},
+        {"a1212c910100b4400600c6b570a8", 20000, 1800, 36000},
+        {"a1212c910100e1400600564aa354", 20000, 2250, 45000},
+        {"a1212c910100b64006004d7d7902", 20000, 1800, 36000}, // PDO 1820 mA
+        {"a1212c9101002bc10300c6c1d3d0", 12000, 3000, 35880}, // PDO 2990 mA
+        {"a1212c910100ebb0040060bbecbc", 15000, 2350, 35250},
+        {"a1212c910100b34006007f8da735", 20000, 1800, 35800}, // PDO 1790 mA
+        {"a1212c9101002cd102004e6b3948", 9000, 3000, 27000},
+    };
+    assert(SW2_MIN_SOURCE_MW == 36000);
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        init();
+        pd = negotiate(cases[i].hex, cases[i].mv, cases[i].ma);
+        if (i == 0) {
+            assert(pd.caps.best == 4 && pd.caps.objects[4].filter == PDO_OVER_CURRENT);
+            assert(pd.state == PD_AMBIGUOUS);
+        }
+        if (i == 1) pd.raw.address = 0x23;
+        bool allowed = cases[i].mw >= 36000;
+        run(0, 1500);
+        assert(!ctl.report.sample_source_ready && !pins.en);
+        run(0, 10);
+        assert(ctl.report.sample_offer_mw == cases[i].mw);
+        assert(ctl.report.sample_source_ready == allowed && !pins.en);
+        tap(SW2_MIDDLE);
+        run(0, 1100);
+        assert(target.on == allowed && pins.en == allowed && !!total() == allowed);
+        if (!allowed) assert(ctl.report.limit.reason == POWER_SAMPLE_SOURCE);
+    }
+    // A change to another eligible source still requires a fresh local start.
+    start();
+    pd_status_t old = pd;
+    assert(ctl.report.sample_offer_mw == 60000);
+    pd = negotiate(adapter_65w, 15000, 3000);
+    run(0, 10);
+    assert(!target.on && !pins.en && !total());
+    run(0, 1700);
+    assert(ctl.report.sample_source_ready && !pins.en);
+    tap(SW2_MIDDLE);
+    run(0, 1000);
+    assert(pins.en && total());
+    pd = negotiate(cases[9].hex, 9000, 3000);
+    run(0, 10);
+    assert(!pins.en && !total() && !target.on);
+    pd = old;
+    pd.state = PD_UNPROVEN; // Same-current source without a changed message ID
+    run(0, 2000);
+    assert(ctl.report.sample_source_ready && !pins.en && !target.on);
+    tap(SW2_MIDDLE);
+    run(0, 1000);
+    assert(pins.en && total());
+    puts("PASS 36 W inclusive at 12/15/20 V, 65 W adapter -> 45 W, rounded current, loss and recovery");
+}
+
+static void invalid_sources(void)
+{
+    for (int i = 0; i < 13; ++i) {
+        init();
+        pd = negotiate(adapter_65w, 15000, 3000);
+        switch (i) {
+        case 0: pd.caps.best = 0; break;
+        case 1: pd.caps.best = 7; break;
+        case 2: pd.caps.count = 8; break;
+        case 3: pd.caps.objects[3].filter = PDO_NOT_FIXED; break;
+        case 4: pd.caps.objects[3].ma = 3010; break;
+        case 5: pd.requested_mv = 20000; break;
+        case 6: pd.raw.protocol |= PD_EPR; break;
+        case 7: pd.raw.current_50ma = 61; break;
+        case 8: pd.state = PD_FALLBACK; break;
+        case 9: pd.caps.outside_spr_guarantee = true; break;
+        case 10: pd.available_ma = 2500; pd.raw.current_50ma = 50; break;
+        case 11: pd.inferred_mv = 5000; break;
+        case 12: pd.raw.protocol = 0; break;
+        }
+        run(0, 1600);
+        tap(SW2_MIDDLE);
+        run(0, 1200);
+        assert(!pins.en && !total() && !target.on && !ctl.report.sample_offer_mw);
+    }
+    puts("PASS reject invalid index, non-fixed or mismatched request, overcurrent, fallback and stale protocol");
 }
 
 static void smooth_hold(unsigned side)
@@ -351,6 +460,8 @@ static void density_trips(void)
 
 int main(void)
 {
+    source_threshold();
+    invalid_sources();
     smooth_hold(SW2_LEFT);
     smooth_hold(SW2_RIGHT);
     release_and_reverse();

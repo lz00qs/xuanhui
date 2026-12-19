@@ -29,6 +29,8 @@ typedef struct {
     int64_t updated_ms, pd_sample_ms;
     pd_state_t pd_state;
 #ifdef HUB_SW2_SAMPLE
+    uint32_t sample_offer_mw; // Nominal requested profile, never measured power.
+    bool sample_source_ready;
     // Verified register samples since boot. No inferred optical or power data.
     unsigned latch_checks, latch_max_ms;
     unsigned min_warm, min_cool, peak_total;

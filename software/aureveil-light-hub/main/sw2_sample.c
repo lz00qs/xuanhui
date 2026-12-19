@@ -10,20 +10,27 @@ enum {
     BOOST_SETTLE_MS = 500, REFRESH_MS = 100,
 };
 
-// The six PDO words seen on this bench. A match restricts the prototype to
-// the tested offer. It cannot identify a charger or measure its actual VBUS.
-static bool source_ok(const pd_status_t *pd, int64_t now)
+// Prototype admission only. The acknowledged fixed request and 0x50 do
+// not measure VBUS, especially when multiple voltages share a current.
+static uint32_t requested_offer_mw(const pd_status_t *pd, int64_t now)
 {
-    static const uint8_t offer[] = {
-        0x2c,0x91,0x81,0x08, 0x2c,0xd1,0x02,0x00, 0x2c,0xb1,0x04,0x00,
-        0x2c,0x41,0x06,0x00, 0x3c,0x32,0xdc,0xc0, 0x3c,0x2d,0xa4,0xc1,
-    };
-    return (pd->state == PD_AMBIGUOUS || pd->state == PD_UNPROVEN || pd->state == PD_INFERRED) &&
-           pd->sampled_ms > 0 && pd->sampled_ms <= now && now - pd->sampled_ms < SAMPLE_MAX_AGE_MS &&
-           pd->raw.address == 0x22 && (pd->raw.protocol & PD_PROTOCOL_MASK) == PD_ACTIVE &&
-           pd->requested_mv == 20000 && pd->available_ma == 3000 && pd->raw.current_50ma == 60 &&
-           pd->caps.count == 6 && pd->caps.best == 4 && !pd->caps.outside_spr_guarantee &&
-           !memcmp(pd->raw.caps + 2, offer, sizeof(offer));
+    const pd_caps_t *caps = &pd->caps;
+    if ((pd->state != PD_AMBIGUOUS && pd->state != PD_UNPROVEN && pd->state != PD_INFERRED) ||
+        pd->sampled_ms <= 0 || pd->sampled_ms > now || now - pd->sampled_ms >= SAMPLE_MAX_AGE_MS ||
+        (pd->raw.address != 0x22 && pd->raw.address != 0x23) ||
+        (pd->raw.protocol & PD_PROTOCOL_MASK) != PD_ACTIVE ||
+        !pd->available_ma || pd->available_ma > PD_LIMIT_MA ||
+        pd->raw.current_50ma * 50U != pd->available_ma ||
+        !caps->best || caps->best > caps->count || caps->count > PD_MAX_OBJECTS ||
+        caps->outside_spr_guarantee) return 0;
+
+    pd_pdo_t p = caps->objects[caps->best - 1];
+    if (p.filter != PDO_ELIGIBLE || pd_voltage_code(p.mv) < 0 ||
+        p.mv != pd->requested_mv || (pd->inferred_mv && pd->inferred_mv != p.mv) ||
+        !p.ma || p.ma > PD_LIMIT_MA || !pd_current_matches(p.ma, pd->available_ma)) return 0;
+    // A rounded register value must never promote a sub-threshold PDO.
+    if (pd->available_ma < p.ma) p.ma = pd->available_ma;
+    return pd_mw(p);
 }
 
 static power_request_t frame(power_control_t *ctl, light_target_t target, bool ready, int64_t now)
@@ -69,6 +76,8 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
     p->updated_ms = now;
     p->pd_sample_ms = pd->sampled_ms;
     p->pd_state = pd->state;
+    p->sample_offer_mw = requested_offer_mw(pd, now);
+    p->sample_source_ready = false;
     p->feedback_valid = board_feedback(&p->feedback) == ESP_OK;
     p->limit = (power_limit_t){.reason = POWER_OFF};
     pdm_plan_t plan = p->feedback.pdm.plan;
@@ -81,13 +90,15 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
         (!p->released && p->feedback.en))
         return shutdown_output(ctl, target, now, true);
 
-    bool valid = source_ok(pd, now);
+    bool valid = p->sample_offer_mw >= SW2_MIN_SOURCE_MW;
     bool changed = !valid || !s->tracking || late || s->evidence != pd->state ||
+                   s->requested_mv != pd->requested_mv ||
                    memcmp(&pd->raw, &s->source, sizeof(s->source));
     if (changed) {
         s->tracking = valid;
         s->stable_since = now;
         s->source = pd->raw;
+        s->requested_mv = pd->requested_mv;
         s->evidence = pd->state;
     }
     bool tripped = p->released && (changed || !p->feedback.en);
@@ -96,6 +107,7 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
         bool ok = shutdown_output(ctl, target, now, false);
         return ok && !target.on && !tripped && !stop;
     }
+    p->sample_source_ready = now - s->stable_since >= SOURCE_STABLE_MS;
     if (latch_check) {
         ++p->latch_checks;
         if (elapsed > p->latch_max_ms) p->latch_max_ms = (unsigned)elapsed;
@@ -108,7 +120,7 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
         frame(ctl, target, false, now);
         p->state = POWER_IDLE;
         if (!target.on) return true;
-        if (now - s->stable_since < SOURCE_STABLE_MS) {
+        if (!p->sample_source_ready) {
             p->limit.reason = POWER_SAMPLE_STABLE;
             p->state = POWER_WAIT;
             return true;

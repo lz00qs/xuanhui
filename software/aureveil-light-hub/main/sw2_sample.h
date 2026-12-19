@@ -5,12 +5,14 @@
 // With gamma 2.2 and a full-period ceiling, keep 1% at the same 342 counts.
 // Off is independent and always commands zero to both channels.
 #define SW2_CURVE_BASE_COUNTS 318U
+#define SW2_MIN_SOURCE_MW 36000U
 
 // Only linked for the original 8-board prototype.
 typedef struct {
     bool tracking;
     int64_t stable_since, enabled_at, guard_ms;
     pd_sample_t source;
+    uint16_t requested_mv;
     pd_state_t evidence;
 } sw2_sample_t;
 

@@ -58,6 +58,8 @@ typedef struct {
 bool pd_decode(const uint8_t *data, size_t length, pd_caps_t *out);
 int pd_voltage_code(uint16_t mv);
 uint32_t pd_mw(pd_pdo_t pdo);
+// A fixed PDO uses 10 mA steps, while register 0x50 reports 50 mA steps.
+bool pd_current_matches(uint16_t ma, uint16_t reported);
 const char *pd_state_name(pd_state_t state);
 const char *pd_filter_name(pd_filter_t reason);
 
