@@ -51,8 +51,9 @@ reset_event_t reset_scan(reset_button_t *s, bool down, bool allowed, bool rehear
 bool reset_flash(unsigned ms);
 const char *reset_event_name(reset_event_t e);
 
-typedef enum { HUB_NORMAL, HUB_UPDATING, HUB_RESETTING } hub_operation_t;
+typedef enum { HUB_NORMAL, HUB_UPDATING, HUB_RESETTING, HUB_SWITCHING } hub_operation_t;
 hub_operation_t hub_operation(void);
 bool hub_claim(hub_operation_t action);
 void hub_ota_failed(void);
+void hub_finish_switch(void);
 unsigned hub_ota_generation(void);

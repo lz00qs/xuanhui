@@ -12,7 +12,7 @@ unsigned hub_ota_generation(void) { return atomic_load(&ota_generation); }
 bool hub_claim(hub_operation_t op)
 {
     int expected = HUB_NORMAL;
-    if (op != HUB_UPDATING && op != HUB_RESETTING) return false;
+    if (op != HUB_UPDATING && op != HUB_RESETTING && op != HUB_SWITCHING) return false;
     if (!atomic_compare_exchange_strong(&owner, &expected, op)) return false;
     if (op == HUB_UPDATING) atomic_fetch_add(&ota_generation, 1);
     return true;
@@ -21,6 +21,12 @@ bool hub_claim(hub_operation_t op)
 void hub_ota_failed(void)
 {
     int expected = HUB_UPDATING;
+    atomic_compare_exchange_strong(&owner, &expected, HUB_NORMAL);
+}
+
+void hub_finish_switch(void)
+{
+    int expected = HUB_SWITCHING;
     atomic_compare_exchange_strong(&owner, &expected, HUB_NORMAL);
 }
 

@@ -56,7 +56,8 @@ static void pd_task(void *arg)
         pd_sample_t sample;
         esp_err_t err = ch224q_sample(&sample);
         xSemaphoreTake(request_lock, portMAX_DELAY);
-        m.pause_requests = hub_operation() != HUB_NORMAL;
+        hub_operation_t operation = hub_operation();
+        m.pause_requests = operation == HUB_UPDATING || operation == HUB_RESETTING;
         uint16_t request = pd_step(&m, err == ESP_OK ? &sample : NULL, now_ms());
         if (request) {
             // Hold PD_REQUESTING until the sole output writer has observed

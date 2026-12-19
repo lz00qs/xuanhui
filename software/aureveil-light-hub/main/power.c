@@ -112,7 +112,8 @@ static bool writable(void)
 #ifdef HUB_LOAD_BENCH
     if (pending.mode || starting_test || test_report.state != BENCH_IDLE) return false;
 #endif
-    return hub_operation() == HUB_NORMAL;
+    hub_operation_t operation = hub_operation();
+    return operation == HUB_NORMAL || operation == HUB_SWITCHING;
 }
 
 // One overwriteable target, not a FIFO of slider events. Merge with the
@@ -250,7 +251,7 @@ static void power_task(void *arg)
         handle_boot(&reset, (keys & BOARD_BOOT) != 0, allowed, rehearsal, now);
         ctl.report.reset = reset.report;
         hub_operation_t operation = hub_operation();
-        bool busy = operation != HUB_NORMAL;
+        bool busy = operation == HUB_UPDATING || operation == HUB_RESETTING;
         ctl.report.ota_generation = operation == HUB_UPDATING ? hub_ota_generation() : 0;
         portENTER_CRITICAL(&lock);
         light_target_t before = desired;

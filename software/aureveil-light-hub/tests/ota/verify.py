@@ -130,9 +130,35 @@ def rollback(ip, mac, before, token, image):
     raise RuntimeError("previous image did not confirm after rollback")
 
 
+def dark_lamp_preferences(ip, token):
+    state = ota.api(ip, "light", token=token)
+    output = state["output"]
+    require(not state["on"] and not output["en"] and not output["active"] and
+            output["warm_count"] == output["cool_count"] == 0, "lamp outputs are not fully off")
+    return state["brightness"], state["cct_k"]
+
+
+def no_lamp(ip, mac, boot, token, password, image):
+    preferences = dark_lamp_preferences(ip, token)
+    lamp_power = ota.api(ip, "status", token=token)["lamp_power"]
+    require(json.loads(post(ip, image, token, 200))["accepted"], "update was not accepted")
+    ota.verify_boot(ip, mac, boot, image)
+    token = ota.api(ip, "login", {"password": password}, timeout=15)["token"]
+    try:
+        require(ota.api(ip, "status", token=token)["lamp_power"] == lamp_power,
+                "lamp power preferences changed after update")
+        for _ in range(3):
+            require(dark_lamp_preferences(ip, token) == preferences, "lighting preferences changed after update")
+            time.sleep(0.25)
+        print("PASS verified OTA boot, retained preferences, EN low, PWM 0/0")
+    finally:
+        ota.api(ip, "logout", {}, token, timeout=3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=("contract", "lit-interrupt", "rollback"))
+    parser.add_argument("case", choices=("contract", "lit-interrupt", "rollback", "no-lamp"),
+                        help="no-lamp requires the operator to physically disconnect the lamp board before running")
     parser.add_argument("image", type=Path, help="built application image; for rollback use an isolated failing build")
     args = parser.parse_args()
     image = args.image.read_bytes()
@@ -143,13 +169,16 @@ def main():
     boot = ota.api(ip, "status")
     require(boot["configured"] and boot["valid"] and not boot["connecting"] and
             len(image) <= boot["capacity"] and ota.mac_at(ip) == bound["mac"], "Hub binding or slot mismatch")
-    token = ota.api(ip, "login", {"password": ota.keychain(bound["mac"], False)}, timeout=15)["token"]
+    password = ota.keychain(bound["mac"], False)
+    token = ota.api(ip, "login", {"password": password}, timeout=15)["token"]
     try:
         if args.case == "rollback":
             require(boot["image"] != image[176:208].hex(), "fault image must differ from the running image")
             rollback(ip, bound["mac"], boot, token, image)
         elif args.case == "lit-interrupt":
             lit_interrupt(ip, boot, token, image)
+        elif args.case == "no-lamp":
+            no_lamp(ip, bound["mac"], boot, token, password, image)
         else:
             contract(ip, boot, token, image)
     finally:

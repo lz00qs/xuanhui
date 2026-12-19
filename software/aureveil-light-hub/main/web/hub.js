@@ -162,7 +162,25 @@ async function showSetup() {
     await scan();
 }
 function firmwareReadout() {
-    return `<div class="group"><p class="label">当前运行固件</p><div class="readout"><span class="mono">${enc(state.version)} (ESP32-C3 Aureveil Light Hub)</span><small>${state.ip?"已连接 "+enc(state.ssid)+" · "+enc(state.ip):"等待局域网连接"}</small></div></div>`;
+    const network=state.ip?"已连接 "+enc(state.ssid)+" · "+enc(state.ip):state.recovery_ap?"维护热点已开启":"等待局域网连接";
+    return `<div class="group"><p class="label">当前运行固件</p><div class="readout"><span class="mono">${enc(state.version)} (ESP32-C3 Aureveil Light Hub)</span><small>${network}</small></div></div>`;
+}
+async function showMaintenance(button) {
+    button.disabled=true;
+    try {
+        const ap=await api("maintenance");
+        if (!button.isConnected) return;
+        render("ota",heading("离线维护热点")+
+            `<div class="group"><div class="readout"><span>热点名称</span><strong class="mono">${enc(ap.ssid)}</strong></div>`+
+            `<div class="readout"><span>热点密码</span><strong class="mono">${enc(ap.password)}</strong></div></div>`+
+            notice("","路由器断开时使用","连接此热点后访问 http://"+ap.ip+"，然后使用原管理密码登录。")+
+            btn("back","返回设备状态","ghost"));
+        document.querySelector("#back").onclick=showFirmware;
+    } catch (e) {
+        if (button.isConnected) message(e.message);
+    } finally {
+        button.disabled=false;
+    }
 }
 function showLampPower() {
     const config=state.lamp_power;
@@ -207,10 +225,12 @@ function showFirmware() {
         (selected?notice("warn","更新期间请保持 Hub 供电","设备会先关灯，再写入备用分区并重启。"):"")+
         `<div class="actions">${btn("choose",selected?"更换 .bin 文件":"选择 .bin 文件")}${btn("install","安装并重启",selected?"primary":"")}</div>`+
         (state.lamp_power?btn("lamp-power",state.lamp_power.full_mw?`灯具功率 · ${state.lamp_power.full_mw/1000} W`:"设置灯具功率","ghost"):"")+
+        btn("maintenance","离线维护热点","ghost")+
         btn("edit","修改 Wi-Fi 配置","ghost"));
     const input=document.querySelector("#file");
     document.querySelector("#choose").onclick=document.querySelector("#picker").onclick=()=>input.click();
     document.querySelector("#edit").onclick=showSetup;
+    document.querySelector("#maintenance").onclick=event=>showMaintenance(event.currentTarget);
     if (state.lamp_power) document.querySelector("#lamp-power").onclick=showLampPower;
     document.querySelector("#install").disabled=!selected;
     document.querySelector("#install").onclick=upload;

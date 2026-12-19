@@ -14,7 +14,7 @@ static esp_err_t finish_reset(void)
 {
     // Keep this allowlist independent of board calibration and OTA metadata.
     // Future BLE code must place application bindings under the reserved key.
-    const char *const keys[] = {"network", "lighting", "ble_bonds", "lamp_input"};
+    const char *const keys[] = {"network", "lighting", "ble_bonds", "lamp_input", "maintenance"};
     for (unsigned i = 0; i < sizeof(keys)/sizeof(keys[0]); ++i) {
         esp_err_t err = remove_key(keys[i]);
         if (err != ESP_OK) return err;
@@ -103,7 +103,7 @@ esp_err_t settings_write_lamp_input(lamp_input_t input)
 // network_forget() takes the same mutex before the reset worker erases keys.
 esp_err_t settings_network_commit(nvs_handle_t net, const void *candidate, size_t size)
 {
-    if (hub_operation() != HUB_NORMAL) return ESP_ERR_INVALID_STATE;
+    if (hub_operation() != HUB_SWITCHING) return ESP_ERR_INVALID_STATE;
     esp_err_t err = nvs_set_blob(net, "network", candidate, size);
     return err == ESP_OK ? nvs_commit(net) : err;
 }

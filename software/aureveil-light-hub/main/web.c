@@ -113,6 +113,7 @@ static esp_err_t status_get(httpd_req_t *r)
     }
 #endif
     cJSON_AddBoolToObject(o, "connecting", net.connecting);
+    cJSON_AddBoolToObject(o, "recovery_ap", net.recovery_ap);
     cJSON_AddStringToObject(o, "error", net.error);
     cJSON_AddStringToObject(o, "ip", net.ip);
     cJSON_AddStringToObject(o, "ssid", net.ssid);
@@ -518,15 +519,29 @@ static esp_err_t lamp_power_post(httpd_req_t *r, cJSON *body)
 }
 #endif
 
+static esp_err_t maintenance_get(httpd_req_t *r)
+{
+    if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+    maintenance_ap_t ap;
+    if (!network_maintenance_ap(&ap)) return web_error(r, "409 Conflict", "请先完成配网");
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "ssid", ap.ssid);
+    cJSON_AddStringToObject(o, "password", ap.password);
+    cJSON_AddStringToObject(o, "ip", "192.168.4.1");
+    return json_reply(r, o);
+}
+
 static esp_err_t post(httpd_req_t *r)
 {
-    if (hub_operation() != HUB_NORMAL)
+    hub_operation_t operation = hub_operation();
+    if (operation == HUB_UPDATING || operation == HUB_RESETTING)
         return web_error(r, "409 Conflict", "正在恢复出厂或更新固件");
     bool light = !strcmp(r->uri, "/api/light");
     if (light && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
 #ifdef HUB_SW2_SAMPLE
     bool lamp_power = !strcmp(r->uri, "/api/lamp-power");
     if (lamp_power && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+    if (lamp_power && operation == HUB_SWITCHING) return web_error(r, "409 Conflict", "正在换网");
 #endif
     // Custom header requires a same-origin request from browsers (no CORS opt-in).
     char header[8];
@@ -535,6 +550,7 @@ static esp_err_t post(httpd_req_t *r)
     if (!strcmp(r->uri, "/api/ota") || !strcmp(r->uri, "/api/logout")) {
         if (!authorized(r)) return web_error(r, "401 Unauthorized", "请重新登录");
         if (!strcmp(r->uri, "/api/ota")) {
+            if (operation == HUB_SWITCHING) return web_error(r, "409 Conflict", "正在换网");
 #ifdef HUB_LOAD_BENCH
             bench_report_t b;
             bench_snapshot(&b);
@@ -588,6 +604,7 @@ static esp_err_t get(httpd_req_t *r)
     if (hub_operation() == HUB_RESETTING)
         return web_error(r, "503 Service Unavailable", "正在恢复出厂");
     if (!strcmp(r->uri, "/api/status")) return status_get(r);
+    if (!strcmp(r->uri, "/api/maintenance")) return maintenance_get(r);
     if (!strcmp(r->uri, "/api/light")) return light_request(r, NULL);
     if (!strcmp(r->uri, "/api/pd")) return pd_get(r);
     if (!strcmp(r->uri, "/api/scan")) return scan_get(r);

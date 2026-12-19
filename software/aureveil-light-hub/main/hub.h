@@ -19,16 +19,23 @@ typedef struct {
 typedef struct {
     bool configured;
     bool connecting;
+    bool recovery_ap;
     char ssid[33];
     char ip[16];
     char error[120];
 } network_status_t;
+
+typedef struct {
+    char ssid[33];
+    char password[25];
+} maintenance_ap_t;
 
 void network_start(void);
 void network_forget(void);
 void web_forget_session(void);
 void network_status(network_status_t *out);
 bool network_admin(admin_key_t *out);
+bool network_maintenance_ap(maintenance_ap_t *out);
 bool network_submit(const hub_config_t *candidate, bool was_configured);
 bool network_claim_ota(void);
 void web_start(void);
