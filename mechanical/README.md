@@ -2,6 +2,10 @@
 
 用 SOLIDWORKS 打开 [总装](aureveil-light.SLDASM)。铝型材和堵头在 `parts/`，插头板单独保存在 [plug 子装配体](assemblies/plug.SLDASM)。
 
+## 2611 型材 170° 桥架
+
+[桥架与试装件](bridge-170/README.md)连接两根 500 mm 型材，裸端间隔 100 mm。主件按 A1 mini 热床对角线侧放，使用 4 颗 M6×6 CM 扁平头内六角螺丝和 4 个 10×10×2 mm 方螺母。
+
 ## Hub 外壳
 
 [方案对照与打印说明](hub/README.md) · [上盖螺柱，14.2 mm](hub/lid-posts/README.md) · [底盖螺柱，13.2 mm](hub/base-posts/README.md)
