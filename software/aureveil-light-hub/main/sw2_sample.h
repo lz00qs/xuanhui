@@ -16,7 +16,12 @@ typedef struct {
     lamp_input_t lamp_input;
 } sw2_sample_t;
 
-typedef enum { SAMPLE_NORMAL, SAMPLE_STOP, SAMPLE_OTA_PAUSE } sw2_sample_mode_t;
+typedef enum { SAMPLE_NORMAL, SAMPLE_STOP, SAMPLE_OTA_PAUSE, SAMPLE_WEB_START } sw2_sample_mode_t;
+
+// Admission uses the last complete control tick. A new Web start must also
+// pass the next tick's live checks before the controller releases EN.
+bool sw2_sample_web_ready(const power_report_t *p, const sw2_t *keys,
+                          hub_operation_t owner, int64_t now);
 
 // Return false to consume the current gesture and clear the power intent.
 // A recognized PD transition may restart under the new budget.

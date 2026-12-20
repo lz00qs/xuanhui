@@ -5,7 +5,9 @@ static uint32_t larger(uint32_t a, uint32_t b) { return a > b ? a : b; }
 
 bool lamp_input_valid(lamp_input_t input)
 {
-    return input.full_mw <= LAMP_INPUT_MAX_MW &&
+    input = lamp_input_defaults(input);
+    return input.min_pct >= 1 && input.min_pct < input.max_pct && input.max_pct <= 100 &&
+           input.full_mw <= LAMP_INPUT_MAX_MW &&
            (input.full_mw ? input.idle_mw < input.full_mw : !input.idle_mw);
 }
 

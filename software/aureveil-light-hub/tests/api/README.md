@@ -7,12 +7,14 @@
 - `GET /api/light` 需要 `X-Hub-Session`。用 `POST /api/login` 获取当前管理会话。新登录替换旧会话，退出、重启或登录满 1 小时失效。所有 POST 均需 `X-Hub-Request: 1`。保留原有 `GET /api/status` 的配网和 OTA 字段。
 - `POST /api/light` 还需有效的 `X-Hub-Session`。发送非空 JSON 对象，最多 192 字节，允许 JSON 空白。字段名按下表字面拼写，区分大小写，不使用转义。只接受布尔和十进制正整数字面量，不接受字符串数字、小数、指数、前导零、null、重复或额外字段。任一项无效，整次不写。GET 和 POST 成功均返回 HTTP 200 及相同格式的 JSON。
 - 空闲时写入目标后，由独立的灯控任务每约 10 ms 取一次最新合并值。客户端拖动滑杆时建议保持至多一个在途写入，等待期间逐字段保留最新值，松手后发送最后一批。超时后先 GET 核对，避免覆盖他人的新输入。
+- 8 串样板自 `sw2-8s-1.14` 起支持登录后发送 `{"on":true}` 开灯、`{"on":false}` 关灯。开始前检查 `power.web_start_ready`。固件会在写入和下一个控制周期复核，若供电或操作条件变化，可能拒绝写入或在释放 EN 前清除目标。HTTP 200 只代表已接收，需结合 `on`、`pending` 和 `output` 确认执行结果。勿自动重试开灯。
 - HTTP 400 表示参数或格式错误，401 表示未登录或会话失效，403 表示请求标头错误，409 表示正在试验、更新、恢复出厂或控制器不可写，413 表示灯光请求超长。恢复出厂期间读接口可能返回 503。错误为纯文本，内存不足或连接中断后需重新读状态。
 
 | 字段 | 含义 |
 |---|---|
 | `on` | 布尔目标。只写亮度或色温会保持当前开关 |
-| `brightness` | 1–100 的整数百分比。关灯用 `on=false` |
+| `brightness` | 1–100 的整数百分比。1.15 样板对超出用户范围的合法请求返回调整后的值。关灯用 `on=false` |
+| `power.min_pct/max_pct` | 样板上允许的亮度目标范围，开关、按键和网页共用。最低目标不限制渐灭或供电保护 |
 | `cct_k` | 2700–5000 的整数 K |
 | `boot`、`version` | 启动标识和本次启动的目标版本，从 1 开始。按键与接口共用。一次写多字段只增一次，相同目标重复提交不变 |
 | `pending`、`output.applied_version` | 控制任务是否尚未采纳最新目标和上次处理的目标版本。已采纳仍可因供电、渐变或试验保护而不亮 |
@@ -20,10 +22,15 @@
 | `output.state/source/fixture` | 控制状态、反馈来源、是否带载测试版。后者空闲时禁灯，准备及执行固定试验时不接受远程目标 |
 | `output.en/active/warm_count/cool_count/period` | 该周期发指令前的 EN 与 LEDC 寄存器回读。EN 高且有非零 PWM 才记录 active。计数周期 8192。无反馈或过期时回读为 null。无光度计，`measured_brightness` 为 null |
 | `power.protocol/pd_state` | 协议和 CH224Q 证据状态。相同电流多档时可能为 ambiguous，证据不足时为 unproven |
+| `power.local_start/web_start_ready` | 样板专用。旧版 `local_start=true` 要求本地开灯。1.14 返回 false，且仅当允许从关灯新启动时 `web_start_ready=true`。关灯不依赖此标志，PD 暂停期间也能取消恢复 |
 | `power.requested_position/requested_mv/advertised_mw/available_ma` | 请求的固定档位置、请求电压、对应 PDO 标称能力、0x50 可用电流。都不能作为输入实测值 |
 | `power.inferred_mv/nominal_floor_mv` | 推定电压、协议证据支持的标称下界。未知为 null。无板载实测，`measured_vbus_mv/measured_input_ma/measured_input_mw` 一律为 null |
 | `power.input_budget_mw/led_budget_mw/estimated_led_mw` | 允许的整机输入和 LED 预算、依据已标定模型对指令的估算。没有模型时估算为 null |
 | `power.scale_ppm/reason/confidence` | 线性占空比缩放，1000000 为全额。限载原因与预算可信度，见[功率策略](../power/README.md)。无下界时为 no_voltage_floor，未标定时为 uncalibrated。预算为零时不会由接口放行 |
+
+## 样板功率和亮度范围
+
+登录后 `GET /api/status` 的 `lamp_power` 和 `POST /api/lamp-power` 的响应包含 `full_mw`、`idle_mw`、`min_pct`、`max_pct`。例如提交 `{"full_mw":36000,"idle_mw":1000,"min_pct":15,"max_pct":80}`，用 100% 亮度时的功率计算预算，并将调光目标限制在 15%–80%。功率改变或范围改变时，固件先关灯再一起保存。省略两个亮度字段会保留已存范围。只给一个端点、非整数或不满足 `1 ≤ min_pct < max_pct ≤ 100` 的值均返回 HTTP 400，不改变配置。亮度接口仍拒绝 0 和大于 100 的值。
 
 ## 可复制示例
 

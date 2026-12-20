@@ -19,6 +19,7 @@ typedef struct {
 typedef struct {
     sw2_report_t report;
     unsigned raw, stable;
+    uint8_t min_pct, max_pct; // Zero-initialized controllers use 1–100.
     int64_t edge_ms[3], pressed_ms, next_repeat_ms, up_since, last_ms;
     int64_t applied_k;
     bool initialized, at_limit;

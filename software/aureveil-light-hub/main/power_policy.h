@@ -9,7 +9,18 @@ enum {
 
 typedef struct {
     uint32_t full_mw, idle_mw; // Declared USB input at full output and standby.
+    uint8_t min_pct, max_pct;  // User brightness targets, independent of PD limits.
 } lamp_input_t;
+
+// Old records and power-only C initializers omit both limits.
+static inline lamp_input_t lamp_input_defaults(lamp_input_t input)
+{
+    if (!input.min_pct && !input.max_pct) {
+        input.min_pct = 1;
+        input.max_pct = 100;
+    }
+    return input;
+}
 
 bool lamp_input_valid(lamp_input_t input);
 uint16_t lamp_pwm_cap(lamp_input_t input, uint32_t budget_mw);

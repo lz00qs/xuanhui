@@ -81,7 +81,7 @@ function newHub() {
     return {
         configured: true, session: false, mode: "normal", offline: false,
         writing: 0, peak: 0, patches: [], failedReads: 0, remoteOn: false,
-        ota: "ok", otaCount: 0, settings: {full_mw: 36000, idle_mw: 1000},
+        ota: "ok", otaCount: 0, settings: {full_mw: 36000, idle_mw: 1000, min_pct: 1, max_pct: 100},
         light: {on: false, brightness: 53, cct_k: 3286, version: 1},
         status: {
             connecting: false, recovery_ap: false, ssid: wifi, ip: "192.0.2.48", error: "",
@@ -99,30 +99,35 @@ function pressSW2(patch) {
 // Model just the SW2 sample's UI inputs. Counts approximate a settled frame.
 function lightJSON(h) {
     const {light, settings} = h;
-    const limited = h.mode === "limited", weak = h.mode === "weak";
+    const [mv, ma, position] = h.mode === "usb" ? [5000, 3000, 1] : h.mode === "weak" ? [9000, 3000, 2]
+        : h.mode === "limited" ? [15000, 2000, 4] : [20000, 3000, 5];
+    const weak = mv < 12000;
     const ready = !weak && !!settings.full_mw;
-    const [mv, ma, position] = weak ? [9000, 3000, 2] : limited ? [15000, 2000, 4] : [20000, 3000, 5];
     const offer = mv * ma / 1000, budget = weak ? null : offer * 0.9;
     const period = 8192, low = (318 / period) ** (1 / 2.2);
     const fraction = ready ? (budget - settings.idle_mw) / (settings.full_mw - settings.idle_mw) : 0;
     const cap = Math.max(0, Math.min(period, Math.floor(period * fraction)));
     const desired = Math.round((low + (1 - low) * light.brightness / 100) ** 2.2 * period);
-    const counts = light.on ? Math.min(cap, desired) : 0;
+    const starting = light.on && h.starting && ready;
+    const counts = light.on && !starting ? Math.min(cap, desired) : 0;
     const cool = Math.round(counts * (1 / 2700 - 1 / light.cct_k) / (1 / 2700 - 1 / 5000));
     const reason = !settings.full_mw ? "lamp_input_unset" : weak ? "sample_source_required"
-        : !light.on ? "off" : desired > cap ? "lamp_input_limit" : "sample_count_cap";
+        : starting ? "sample_stabilizing" : !light.on ? "off" : desired > cap ? "lamp_input_limit" : "sample_count_cap";
     return {
         ...light, boot: h.status.boot, pending: false, fading: false,
         output: {
             applied_version: light.version, sample_ms: Math.floor(performance.now()), fixture: false,
-            state: counts ? "running" : "idle", source: "gpio_ledc", en: !!counts, active: !!counts,
+            state: starting ? "boost_start" : counts ? "running" : "idle",
+            source: "gpio_ledc", en: starting || !!counts, active: !!counts,
             warm_count: counts - cool, cool_count: cool, period, measured_brightness: null
         },
         power: {
             protocol: "pd", pd_state: "ambiguous", requested_position: position, requested_mv: mv,
             advertised_mw: offer, available_ma: ma, inferred_mv: null, nominal_floor_mv: 5000,
             measured_vbus_mv: null, measured_input_ma: null, measured_input_mw: null,
-            local_start: true, sample_offer_mw: offer, sample_source_ready: ready,
+            local_start: false, sample_offer_mw: offer, sample_source_ready: ready,
+            min_pct: settings.min_pct, max_pct: settings.max_pct,
+            web_start_ready: ready && cap > 0 && !light.on && !h.blocked,
             pwm_cap_counts: cap, input_budget_mw: budget, led_budget_mw: null,
             estimated_led_mw: null, scale_ppm: 0, reason, confidence: "none"
         }
@@ -140,7 +145,7 @@ async function patchLight(h, patch, reply) {
     if (!fields.length || !valid) return reply(400, "参数错误");
     if (patch.on && !h.light.on) {
         h.remoteOn = true;
-        return reply(409, "请按 SW2");
+        if (!lightJSON(h).power.web_start_ready) return reply(409, "当前无法开灯");
     }
     h.peak = Math.max(h.peak, ++h.writing);
     h.patches.push(patch);
@@ -212,7 +217,14 @@ async function mockAPI(h, req, route, reply) {
         return reply(200, {ssid: "Aureveil-MOCK", password: "mock-only", ip: "192.168.4.1"});
     }
     if (route === "lamp-power" && post) {
-        if (body.full_mw !== h.settings.full_mw || body.idle_mw !== h.settings.idle_mw) h.light.on = false;
+        const {min_pct: min, max_pct: max} = body;
+        if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 100 || min >= max)
+            return reply(400, "亮度范围无效");
+        if (Object.keys(body).some(k => body[k] !== h.settings[k])) {
+            h.light.on = false;
+            h.light.brightness = Math.min(max, Math.max(min, h.light.brightness));
+            h.light.version++;
+        }
         h.settings = body;
         return reply(200, body);
     }
@@ -382,6 +394,7 @@ async function openFresh(options = {}) {
     await send("Page.navigate", {url: "about:blank"});
     await send("Storage.clearDataForOrigin", {origin, storageTypes: "all"});
     hub = Object.assign(newHub(), options);
+    hub.settings = {min_pct: 1, max_pct: 100, ...hub.settings};
     await viewport(view);
     await send("Page.navigate", {url: origin + "/"});
     await seen(hub.configured ? "#admin" : "#networks");
@@ -436,7 +449,7 @@ async function rapidEdits() {
     pass("39 inputs, no stale overwrite, preset while off", {patches: [...hub.patches], peak: hub.peak});
 }
 
-async function dragDial() {
+async function dragDial(min = 1, max = 100) {
     const rect = await page(() => {
         const dial = document.querySelector("#dial");
         dial.scrollIntoView({block: "center"});
@@ -461,7 +474,9 @@ async function dragDial() {
         await delay(view.mobile ? 1 : 7);
     }
     const last = await page(() => document.querySelector("#brightness").valueAsNumber);
-    assert(last >= 80 && last <= 85, "unexpected dial position: " + last);
+    assert(last >= Math.round(min + (max-min)*0.8) && last <= Math.round(min + (max-min)*0.85),
+        "unexpected dial position: " + last);
+    assert(hub.patches.slice(start).every(p => p.brightness >= min && p.brightness <= max));
     await until(() => !hub.writing && hub.light.brightness === last, "dial release " + last);
     const count = hub.patches.length - start;
     assert.equal(hub.peak, 1);
@@ -470,16 +485,118 @@ async function dragDial() {
     await page(() => scrollTo(0, 0));
 }
 
+async function tap(selector) {
+    const point = await page(s => {
+        const box = document.querySelector(s).getBoundingClientRect();
+        return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    }, selector);
+    if (view.mobile) {
+        await send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [point]});
+        await send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+    } else {
+        for (const type of ["mousePressed", "mouseReleased"]) {
+            await send("Input.dispatchMouseEvent", {type, ...point, button: "left", clickCount: 1});
+        }
+    }
+}
+
+async function loginFocus() {
+    await tap("#admin");
+    await seen("#admin:focus");
+    await shot("login-focus");
+    const checkFocus = async type => {
+        const result = await page(() => {
+            const input = document.querySelector("#admin");
+            input.focus();
+            const box = input.closest(".fieldbox");
+            return [input.type, input.autocomplete, getComputedStyle(input).outlineStyle,
+                getComputedStyle(box).outlineStyle];
+        });
+        assert.deepEqual(result, [type, "current-password", "none", "solid"]);
+    };
+    await checkFocus("password");
+    const toggle = '[data-toggle="admin"]';
+    for (const type of ["keyDown", "keyUp"]) {
+        await send("Input.dispatchKeyEvent", {type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9});
+    }
+    await seen(toggle + ":focus-visible");
+    assert.equal(await page(() => getComputedStyle(document.activeElement).outlineStyle), "solid");
+    await click(toggle);
+    await checkFocus("text");
+    await click(toggle);
+    await checkFocus("password");
+    pass("single login field focus outline and visible keyboard focus on password toggle");
+}
+
+async function switchControl() {
+    await openFresh({light:{on:false, brightness:97, cct_k:4000, version:1}});
+    await login();
+    const off = '#power[role="switch"][aria-checked=false]';
+    const on = '#power[role="switch"][aria-checked=true]';
+    await enabled(off);
+    await shot("switch-off");
+    const top = await page(() => document.querySelector("#power").getBoundingClientRect().y);
+    hub.starting = true;
+    await tap("#power svg");
+    await seen(off + '[aria-busy=true]');
+    // A second click while waiting cannot invert the unconfirmed target.
+    await page(() => document.querySelector("#power").click());
+    await enabled(on);
+    await expectText(/开启中/);
+    assert.equal(await page(() => document.querySelector("#power").getBoundingClientRect().y), top);
+    assert.equal(await page(() => document.querySelector("#condition").textContent), "");
+    hub.starting = false;
+    await expectText(/已开/);
+    await delay(100);
+    await shot("switch-on");
+    assert.deepEqual(hub.patches, [{on:true}]);
+    await page(() => document.querySelector("#power").focus());
+    for (const type of ["keyDown", "keyUp"]) {
+        await send("Input.dispatchKeyEvent", {type, key:" ", code:"Space", windowsVirtualKeyCode:32});
+    }
+    await enabled(off);
+    assert.deepEqual(hub.patches, [{on:true}, {on:false}]);
+    assert.equal(hub.light.brightness, 97);
+    assert.equal(hub.light.cct_k, 4000);
+    pass("switch tap, duplicate press, confirmed state, keyboard off and preserved preset");
+
+    // A lock can arrive after a GET. Reject the POST, then confirm the UI
+    // does not report success or replay that start when the lock clears.
+    hub.blocked = true;
+    await click(off);
+    await expectText(/当前无法开灯/);
+    await seen(off + ':disabled[aria-busy=false]');
+    hub.blocked = false;
+    await enabled(off);
+    assert.equal(hub.patches.length, 2);
+    assert(!hub.light.on);
+    hub.mode = "limited";
+    await expectText(/亮度上限约 84%/);
+    await click(off);
+    await enabled(on);
+    await expectText(/已限亮/);
+    assert.equal(hub.light.brightness, 97);
+    hub.mode = "weak";
+    await expectText(/仅支持设备维护/);
+    await click(on);
+    await seen(off + ":disabled");
+    assert(!hub.light.on);
+    assert.deepEqual(hub.patches.slice(2), [{on:true}, {on:false}]);
+    assert.equal(hub.peak, 1);
+    pass("409 resync, budget-limited Web start and cancel when PD drops");
+}
+
 async function controls() {
     await openFresh();
     await shot("login");
+    await loginFocus();
     await login(true);
     await shot("off");
     assert.deepEqual(await page(() => ["#brightness", "#cct"].map(s => {
         const el = document.querySelector(s);
         return [el.min, el.max];
     })), [["1", "100"], ["2700", "5000"]]);
-    assert(await page(() => document.querySelector("#power").disabled));
+    await enabled('#power[aria-checked=false]');
     await rapidEdits();
     await fill("#cct", 4200, true);
     // Navigate immediately. Both the live edit and its release must drain before leaving.
@@ -493,7 +610,7 @@ async function controls() {
     pressSW2({on: true, brightness: 53, cct_k: 3286});
     await range("#brightness", 53);
     await range("#cct", 3286);
-    await enabled("#power");
+    await enabled('#power[aria-checked=true]');
     assert.deepEqual(await page(() => ["#pct", "#kelvin"].map(s =>
         document.querySelector(s).textContent)), ["53", "3286"]);
     await shot("home");
@@ -530,17 +647,33 @@ async function controls() {
     await shot("supply");
     await click("#back");
     await range("#brightness", 100);
+    await expectText(/已限亮/);
+    // Only the supply changes. No SW2 event, target revision or write is needed.
+    const target = {...hub.light};
+    hub.mode = "normal";
+    await expectText(/供电正常/);
+    await expectText(/请求 20 V/);
+    await range("#brightness", 100);
+    await range("#cct", 3500);
+    assert.deepEqual(hub.light, target);
+    assert.equal(await page(() => document.querySelector("#condition").textContent), "");
+    await shot("restored");
+    pass("supply recovery keeps the same lit target and version");
     await click("#power");
     await until(() => !hub.writing && !hub.light.on, "power off");
     assert.equal(hub.light.brightness, 100);
     assert(!hub.remoteOn);
-    hub.mode = "weak";
     pressSW2({brightness: 75});
-    await range("#brightness", 75);
-    await expectText(/仅支持设备维护/);
-    assert(await page(() => document.querySelector("#brightness").disabled));
-    await shot("weak");
-    pass("limited input / 9 V maintenance / power off");
+    for (const [mode, volts] of [["weak", 9], ["usb", 5]]) {
+        hub.mode = mode;
+        await expectText(new RegExp("请求 " + volts + " V"));
+        await range("#brightness", 75);
+        await expectText(/仅支持设备维护/);
+        assert(await page(() => ["#power", "#brightness", "#cct", "[data-k]"].every(s =>
+            document.querySelector(s).disabled)));
+        await shot(mode);
+        pass(volts + " V maintenance with controls disabled after power off");
+    }
 
     hub.mode = "normal";
     hub.offline = true;
@@ -560,6 +693,20 @@ async function controls() {
     pass("disconnect, automatic recovery, session expired, re-login");
 }
 
+async function subPercentLimit() {
+    // A 27 W budget and 26.7 W idle leave a nonzero cap below the curve's first step.
+    await openFresh({mode: "limited", settings: {full_mw: 36000, idle_mw: 26700}});
+    await login();
+    assert.equal(lightJSON(hub).power.pwm_cap_counts, 264);
+    await expectText(/亮度上限低于 1%/);
+    await enabled('#power[aria-checked=false]');
+    await shot("limited-off");
+    await click("#supply");
+    await expectText(/亮度上限低于 1%/);
+    assert(!hub.light.on && !hub.patches.length);
+    pass("sub-1% limit agrees on the off screen and supply details");
+}
+
 async function unsetPower() {
     await openFresh({settings: {full_mw: 0, idle_mw: 0}});
     await login();
@@ -573,11 +720,76 @@ async function unsetPower() {
     await fill("#lamp-full", 36);
     await fill("#lamp-idle", 1);
     await submit("#lamp-full");
-    await expectText(/灯具功率已保存/);
+    await expectText(/灯具设置已保存/);
     await click("#back");
     await enabled("#brightness");
     assert(!hub.light.on && !hub.remoteOn);
     pass("unset lamp power locks controls and offers setup");
+}
+
+async function brightnessRange() {
+    await openFresh({light:{on:true, brightness:97, cct_k:4000, version:1}});
+    await login();
+    await management();
+    await click("#lamp-power");
+    await seen("#lamp-min");
+    const values = () => page(() => ["#lamp-min","#lamp-max"].map(s => document.querySelector(s).valueAsNumber));
+    assert.deepEqual(await values(), [1,100]);
+    for (const [low, high] of [[0,80],[15,101],[15.5,80],[80,80],[90,70]]) {
+        await fill("#lamp-min", low);
+        await fill("#lamp-max", high);
+        assert(await page(() => document.querySelector("form .primary").disabled));
+    }
+    await expectText(/最低亮度须小于最高亮度/);
+    await shot("range-invalid");
+    assert.equal(hub.light.on, true);
+    assert.deepEqual([hub.settings.min_pct,hub.settings.max_pct],[1,100]);
+    await fill("#lamp-min", 15);
+    await fill("#lamp-max", 80);
+    await shot("range-settings");
+    if (view.mobile) {
+        const narrow = {id:"narrow",width:320,height:640,mobile:true};
+        await viewport(narrow);
+        try { await shot("range-settings",narrow); }
+        finally { await viewport(view); }
+    }
+    await click("form .primary");
+    await expectText(/亮度范围为 15%–80%/);
+    assert.deepEqual(hub.settings, {full_mw:36000,idle_mw:1000,min_pct:15,max_pct:80});
+    assert(!hub.light.on && hub.light.brightness===80);
+    await click("#back");
+    await range("#brightness", 80);
+    const endpoints = () => page(() => {
+        const slider = document.querySelector("#brightness");
+        return [slider.min,slider.max,document.querySelector(".minimum").textContent,
+            document.querySelector(".maximum").textContent];
+    });
+    assert.deepEqual(await endpoints(), ["15","80","15%","80%"]);
+    await shot("range-home");
+    await dragDial(15,80);
+    await page(() => document.querySelector("#brightness").focus());
+    for (const [key, code, pct] of [["Home",36,15],["End",35,80]]) {
+        for (const type of ["keyDown","keyUp"])
+            await send("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode:code});
+        await range("#brightness",pct);
+        await until(() => !hub.writing && hub.light.brightness===pct, key+" applied");
+    }
+    assert(!hub.light.on && !hub.remoteOn);
+    pass("custom range validation, saved lamp off, dial and keyboard endpoints");
+    await click("#supply");
+    await expectText(/15%–80%/);
+    await click("#lamp-power");
+    assert.deepEqual(await values(), [15,80]);
+    await click("#reset-range");
+    assert.deepEqual(await values(), [1,100]);
+    assert.equal(hub.settings.min_pct, 15);
+    await click("form .primary");
+    await expectText(/亮度范围为 1%–100%/);
+    await click("#back");
+    await range("#brightness",80);
+    assert.deepEqual(await endpoints(), ["1","100","1%","100%"]);
+    assert(!hub.light.on);
+    pass("range reset requires save and retains in-range preset");
 }
 
 async function settings() {
@@ -595,8 +807,8 @@ async function settings() {
     await fill("#lamp-full", 38.4);
     await fill("#lamp-idle", 0.6);
     await submit("#lamp-full");
-    await expectText(/灯具功率已保存/);
-    assert.deepEqual(hub.settings, {full_mw: 38400, idle_mw: 600});
+    await expectText(/灯具设置已保存/);
+    assert.deepEqual(hub.settings, {full_mw: 38400, idle_mw: 600, min_pct:1, max_pct:100});
     await shot("saved");
     await click("#back");
     await seen("#brightness");
@@ -606,7 +818,7 @@ async function settings() {
     await click("#lamp-power");
     await seen("#lamp-full");
     await submit("#lamp-full");
-    await expectText(/灯具功率已保存/);
+    await expectText(/灯具设置已保存/);
     assert(!hub.light.on && hub.patches.some(p => p.on === false));
     await click("#back");
     pass("saved same lamp power still turns off");
@@ -704,7 +916,10 @@ try {
     console.log("SIMULATED HUB. Screenshots and report:", out);
     await launch();
     for (view of views) {
+        await scenario("brightness range", brightnessRange);
+        await scenario("switch", switchControl);
         await scenario("controls", controls);
+        await scenario("sub-percent limit", subPercentLimit);
         await scenario("unset", unsetPower);
         await scenario("settings", settings);
         await scenario("setup", setup);

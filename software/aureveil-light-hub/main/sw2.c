@@ -12,9 +12,11 @@ void sw2_cancel(sw2_t *s)
 static unsigned brightness(sw2_t *s, light_target_t *t, unsigned amount, int64_t now)
 {
     int dir = s->report.active == SW2_RIGHT ? 1 : -1;
+    int minimum = s->min_pct ? s->min_pct : 1;
+    int maximum = s->max_pct ? s->max_pct : 100;
     int pct = t->brightness_pct + dir * (int)amount;
-    if (pct < 1) pct = 1;
-    if (pct > 100) pct = 100;
+    if (pct < minimum) pct = minimum;
+    if (pct > maximum) pct = maximum;
     unsigned steps = (pct - t->brightness_pct) * dir;
     if (!steps) {
         s->at_limit = true;
@@ -27,7 +29,7 @@ static unsigned brightness(sw2_t *s, light_target_t *t, unsigned amount, int64_t
     t->brightness_until_ms = s->next_repeat_ms;
     if (now + steps * SW2_STEP_MS < t->brightness_until_ms)
         t->brightness_until_ms = now + steps * SW2_STEP_MS;
-    s->at_limit = dir > 0 ? pct == 100 : pct == 1;
+    s->at_limit = dir > 0 ? pct == maximum : pct == minimum;
     return steps;
 }
 

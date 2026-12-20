@@ -86,7 +86,9 @@ static cJSON *lamp_power_json(lamp_input_t input)
 {
     cJSON *o = cJSON_CreateObject();
     if (!o || !cJSON_AddNumberToObject(o, "full_mw", input.full_mw) ||
-        !cJSON_AddNumberToObject(o, "idle_mw", input.idle_mw)) {
+        !cJSON_AddNumberToObject(o, "idle_mw", input.idle_mw) ||
+        !cJSON_AddNumberToObject(o, "min_pct", input.min_pct) ||
+        !cJSON_AddNumberToObject(o, "max_pct", input.max_pct)) {
         cJSON_Delete(o);
         return NULL;
     }
@@ -410,7 +412,7 @@ static esp_err_t light_request(httpd_req_t *r, const char *body)
     light_view_t view;
     if (!power_light_view(body ? &patch : NULL, &view))
 #ifdef HUB_SW2_SAMPLE
-        return web_error(r, "409 Conflict", "请使用 SW2 在样板上开灯，或检查灯控状态");
+        return web_error(r, "409 Conflict", "灯控暂不可用，请检查供电和灯具功率设置，松开按键后重试");
 #else
         return web_error(r, "409 Conflict", "灯控暂不可用或正在试验");
 #endif
@@ -499,21 +501,37 @@ static esp_err_t configure(httpd_req_t *r, cJSON *body)
 #ifdef HUB_SW2_SAMPLE
 static esp_err_t lamp_power_post(httpd_req_t *r, cJSON *body)
 {
+    // Older clients only send the two power fields. Never reset their limits.
+    const cJSON *lo = cJSON_GetObjectItemCaseSensitive(body, "min_pct");
+    const cJSON *hi = cJSON_GetObjectItemCaseSensitive(body, "max_pct");
+    if (!cJSON_IsObject(body) || cJSON_GetArraySize(body) != (lo || hi ? 4 : 2))
+        return web_error(r, "400 Bad Request", "请填写完整的功率和亮度范围");
     double full = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(body, "full_mw"));
     double idle = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(body, "idle_mw"));
     if (!(full >= 0 && full <= LAMP_INPUT_MAX_MW && idle >= 0 && idle <= full) ||
         full != (uint32_t)full || idle != (uint32_t)idle)
         return web_error(r, "400 Bad Request", "请输入有效的满亮功率和待机功率");
-    lamp_input_t input = {.full_mw = (uint32_t)full, .idle_mw = (uint32_t)idle};
+    lamp_input_t old = settings_lamp_input();
+    lamp_input_t input = old;
+    input.full_mw = (uint32_t)full;
+    input.idle_mw = (uint32_t)idle;
+    if (lo || hi) {
+        double min_pct = cJSON_GetNumberValue(lo), max_pct = cJSON_GetNumberValue(hi);
+        if (!(min_pct >= 1 && min_pct < max_pct && max_pct <= 100) ||
+            min_pct != (uint8_t)min_pct || max_pct != (uint8_t)max_pct)
+            return web_error(r, "400 Bad Request", "亮度须为 1–100 的整数，最低亮度须小于最高亮度");
+        input.min_pct = (uint8_t)min_pct;
+        input.max_pct = (uint8_t)max_pct;
+    }
     if (!lamp_input_valid(input))
         return web_error(r, "400 Bad Request", "待机功率须小于满亮功率");
-    lamp_input_t old = settings_lamp_input();
-    if (input.full_mw != old.full_mw || input.idle_mw != old.idle_mw) {
+    if (input.full_mw != old.full_mw || input.idle_mw != old.idle_mw ||
+        input.min_pct != old.min_pct || input.max_pct != old.max_pct) {
         if (!light_set_power(false) || power_wait_idle(0) != ESP_OK)
             return web_error(r, "409 Conflict", "灯还未完全关闭，请待输出归零后再保存");
         esp_err_t err = settings_set_lamp_input(input);
         if (err == ESP_ERR_INVALID_STATE) return web_error(r, "409 Conflict", "设备正在恢复出厂或更新");
-        if (err != ESP_OK) return web_error(r, "500 Internal Server Error", "灯具功率保存失败");
+        if (err != ESP_OK) return web_error(r, "500 Internal Server Error", "灯具设置保存失败");
     }
     return json_reply(r, lamp_power_json(input));
 }

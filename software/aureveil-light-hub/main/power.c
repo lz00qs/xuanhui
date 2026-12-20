@@ -62,6 +62,29 @@ static void latch_wake(void *task)
 {
     xTaskNotifyGive((TaskHandle_t)task);
 }
+
+// Clamp only the user target. Fades can still reach zero, and a lower PD
+// budget can cap the emitted duty without rewriting the user's preference.
+static bool clamp_brightness(void)
+{
+    unsigned pct = desired.brightness_pct;
+    if (pct < sw2.min_pct) pct = sw2.min_pct;
+    if (pct > sw2.max_pct) pct = sw2.max_pct;
+    return pct != desired.brightness_pct && light_change(&desired, LIGHT_BRIGHTNESS, pct);
+}
+
+// Called before the task starts or under the target lock. The settings
+// accessor only copies its RAM snapshot and never calls back into power.
+static lamp_input_t lamp_snapshot(void)
+{
+    lamp_input_t input = lamp_input_defaults(settings_lamp_input());
+    if (sw2.min_pct != input.min_pct || sw2.max_pct != input.max_pct) {
+        sw2_cancel(&sw2);
+        sw2.min_pct = input.min_pct;
+        sw2.max_pct = input.max_pct;
+    }
+    return input;
+}
 #endif
 
 #ifdef HUB_LOAD_BENCH
@@ -121,12 +144,19 @@ static bool writable(void)
 bool power_light_view(const light_patch_t *patch, light_view_t *out)
 {
     portENTER_CRITICAL(&lock);
+#ifdef HUB_SW2_SAMPLE
+    // A read or write can arrive immediately after saving, before the next tick.
+    lamp_snapshot();
+    if (clamp_brightness()) ++version;
+    bool ready = !desired.on && sw2_sample_web_ready(&latest, &sw2, hub_operation(),
+                                                     esp_timer_get_time() / 1000);
+#endif
     if (patch) {
         light_target_t before = desired;
 #ifdef HUB_SW2_SAMPLE
-        // Only a local gesture can start the prototype. Web may adjust it
-        // while lit, shut it down or edit the stored parameters while off.
-        if (patch->set_on && patch->on && !desired.on) {
+        // Only an OFF -> ON edge requires admission. An explicit OFF must
+        // still be able to cancel a pending start or a PD recovery.
+        if (patch->set_on && patch->on && !desired.on && !ready) {
             portEXIT_CRITICAL(&lock);
             return false;
         }
@@ -136,6 +166,9 @@ bool power_light_view(const light_patch_t *patch, light_view_t *out)
             portEXIT_CRITICAL(&lock);
             return false;
         }
+#ifdef HUB_SW2_SAMPLE
+        clamp_brightness();
+#endif
         if (!light_same(before, desired)) ++version;
         if (patch->set_on && !patch->on && (before.on || sw2.report.active || sw2.raw))
             sw2_cancel(&sw2);
@@ -145,6 +178,11 @@ bool power_light_view(const light_patch_t *patch, light_view_t *out)
     out->applied_version = applied_version;
     out->output = latest;
     out->supply = latest_supply;
+#ifdef HUB_SW2_SAMPLE
+    out->web_start_ready = ready && !desired.on;
+    out->min_pct = sw2.min_pct;
+    out->max_pct = sw2.max_pct;
+#endif
 #ifdef HUB_LOAD_BENCH
     out->fixture = true;
 #else
@@ -166,6 +204,8 @@ static bool submit(light_op_t op, unsigned value)
         desired = before;
         accepted = false;
     }
+    lamp_snapshot();
+    clamp_brightness();
 #endif
     if (!light_same(before, desired)) ++version;
     if (accepted && !desired.on && (op == LIGHT_POWER || op == LIGHT_TOGGLE))
@@ -255,6 +295,13 @@ static void power_task(void *arg)
         ctl.report.ota_generation = operation == HUB_UPDATING ? hub_ota_generation() : 0;
         portENTER_CRITICAL(&lock);
         light_target_t before = desired;
+#ifdef HUB_SW2_SAMPLE
+        lamp_input_t input = lamp_snapshot();
+        clamp_brightness();
+        // Only the authenticated light API can raise the intent between
+        // scans. Detect that edge before this tick processes local gestures.
+        bool web_start = before.on && !ctl.report.sw2.intent.on;
+#endif
 #ifdef HUB_LOAD_BENCH
         bench_command_t cmd = pending;
         starting_test = cmd.mode != BENCH_NONE;
@@ -285,8 +332,11 @@ static void power_task(void *arg)
 #elif defined(HUB_SW2_SAMPLE)
         sw2_sample_mode_t mode = (keys & BOARD_BOOT) || operation == HUB_RESETTING ? SAMPLE_STOP :
                                  operation == HUB_UPDATING ? SAMPLE_OTA_PAUSE : SAMPLE_NORMAL;
-        bool keep = sw2_sample_step(&sample, &ctl, &pd.status, target, settings_lamp_input(),
-                                    mode, now);
+        if (web_start) {
+            mode = allowed && operation == HUB_NORMAL && !keys && reset.report.phase == RESET_READY ?
+                   SAMPLE_WEB_START : SAMPLE_STOP;
+        }
+        bool keep = sw2_sample_step(&sample, &ctl, &pd.status, target, input, mode, now);
 #else
         if (operation == HUB_UPDATING) {
             target.on = false;
@@ -379,6 +429,10 @@ esp_err_t power_start(void)
     settings_report_t saved;
     settings_snapshot(&saved);
     desired = (light_target_t){.brightness_pct = saved.stored.pct, .cct_k = saved.stored.k};
+#ifdef HUB_SW2_SAMPLE
+    lamp_snapshot();
+    clamp_brightness();
+#endif
     sw2.report.last_direction = saved.stored.direction;
     sw2.report.intent = desired;
     latest.sw2 = sw2.report;

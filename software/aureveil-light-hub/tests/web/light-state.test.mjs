@@ -6,7 +6,7 @@ import vm from "node:vm";
 const source = readFileSync(new URL("../../main/web/light-state.js", import.meta.url), "utf8");
 const output = {state: "running", period: 8192, sample_ms: 100};
 const power = {
-    local_start: true, requested_mv: 15000, available_ma: 2000, sample_offer_mw: 30000,
+    local_start: false, web_start_ready: false, requested_mv: 15000, available_ma: 2000, sample_offer_mw: 30000,
     input_budget_mw: 27000, pwm_cap_counts: Math.floor(8192 * 26 / 35),
     sample_source_ready: true, pd_state: "ambiguous", reason: "lamp_input_limit"
 };
@@ -66,7 +66,7 @@ test("supply distinguishes estimated SW2 brightness ceilings from measured outpu
     }));
     assert.equal(context.describeSupply(null).state, "loading");
     assert.deepEqual(supply(), {
-        state: "limited", localStart: true, limited: true, capPct: 84,
+        state: "limited", sample: true, localStart: false, limited: true, capPct: 84,
         volts: 15, amps: 2, offerW: 30, budgetW: 27
     });
     const low = (318 / 8192) ** (1 / 2.2);
@@ -87,15 +87,84 @@ test("supply distinguishes estimated SW2 brightness ceilings from measured outpu
     assert.equal(supply({reason: "lamp_input_unset"}).state, "unset");
     assert.equal(supply({reason: "sample_source_required", pd_state: "requesting"}).state, "waiting");
     assert.equal(supply({reason: "off", sample_source_ready: false}).state, "waiting");
+    assert.equal(supply({reason: "sample_stabilizing"}, {state:"boost_start"}).state, "limited");
+    assert.equal(supply({reason: "sample_stabilizing", sample_source_ready:false}, {state:"boost_start"}).state, "waiting");
     assert.equal(supply({reason: "board_fault"}).state, "fault");
     assert.equal(supply({}, {state: "en_lost"}).state, "fault");
     assert.equal(supply({reason: "stale"}).state, "unavailable");
     assert.equal(supply({}, {state: "unavailable"}).state, "unavailable");
-    const generic = supply({local_start: false, reason: "power_limit", advertised_mw: 60000});
+    const generic = context.describeSupply({output, power:{reason:"power_limit", advertised_mw:60000}});
     assert.equal(generic.limited, true);
     assert.equal(generic.capPct, null);
     assert.equal(generic.offerW, 60);
     assert.equal(supply({local_start: false, reason: "uncalibrated"}).state, "unavailable");
+});
+
+test("brightness range follows device settings without changing the estimated supply ceiling", () => {
+    const context = {};
+    vm.runInNewContext(source, context);
+    const range = (min_pct, max_pct) => structuredClone(context.brightnessBounds({min_pct, max_pct}));
+    for (const invalid of [[undefined,undefined],[10,undefined],[0,100],[1,101],[3,3],[80,15],[5.5,50]]) {
+        assert.deepEqual(range(...invalid), {min:1, max:100});
+    }
+    assert.deepEqual(range(15,80), {min:15, max:80});
+    const supply = (min_pct, max_pct) => context.describeSupply({
+        output, power:{...power, reason:"off", min_pct, max_pct}
+    });
+    assert.equal(supply(15,80).capPct, 84);
+    assert.equal(supply(15,80).state, "normal");
+    assert.equal(supply(95,100).capPct, 84);
+    assert.equal(supply(95,100).state, "limited");
+});
+
+const ready = {...power, reason: "off", web_start_ready: true};
+test("switch uses the reported target, blocks unsafe starts, still cancels a suspended target", async () => {
+    const {client, last, requests, reply} = harness();
+    client.start();
+    for (const change of [{web_start_ready:false}, {local_start:true}, {sample_source_ready:false},
+            {reason:"sample_source_required"}, {reason:"lamp_input_unset"}, {pd_state:"requesting"}]) {
+        await reply({on:false, power:{...ready, ...change}});
+        client.edit({on:true}, true);
+        assert.equal(requests.length, 0);
+        client.refresh();
+    }
+    await reply({on:false, power:ready});
+    client.edit({on:true}, true);
+    assert.deepEqual(requests[0].patch, {on:true});
+    assert.equal(last().on, false);
+    assert.equal(last().switchPending, true);
+    await reply({version:2, on:true, power:{...power, reason:"sample_stabilizing"}});
+    assert.equal(last().on, true);
+    assert.equal(last().switchPending, false);
+    client.edit({on:false}, true);
+    assert.deepEqual(requests[0].patch, {on:false});
+    await reply({version:3, on:false, power:ready});
+    assert.equal(last().on, false);
+});
+
+test("a poll can invalidate an unsent start and a rejected start is never replayed", async () => {
+    for (const change of [{version:3}, {boot:"b"}, {power:{...ready, web_start_ready:false}}]) {
+        const {client, last, requests, reply} = harness();
+        client.start();
+        await reply({on:false, power:ready});
+        client.refresh();
+        client.edit({on:true}, true);
+        await reply({on:false, power:ready, ...change});
+        assert(!requests.some(r => r.patch));
+        assert.equal(last().switchPending, false);
+        assert.equal(last().on, false);
+    }
+    const {client, last, requests, reply, fail, advance} = harness();
+    client.start();
+    await reply({on:false, power:ready});
+    client.edit({on:true}, true);
+    await fail({status:409});
+    assert.equal(last().on, false);
+    await advance(0);
+    assert.equal(requests[0].patch, null);
+    await reply({on:false, power:ready});
+    assert(!last().on && !last().switchPending);
+    assert.equal(requests.length, 0);
 });
 
 test("drag coalesces per field and release flushes after the previous write", async () => {

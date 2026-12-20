@@ -10,6 +10,17 @@ enum {
     BOOST_SETTLE_MS = 500, REFRESH_MS = 100, PD_RESUME_MS = 5000,
 };
 
+bool sw2_sample_web_ready(const power_report_t *p, const sw2_t *keys,
+                          hub_operation_t owner, int64_t now)
+{
+    return owner == HUB_NORMAL && !p->ota_generation && p->reset.phase == RESET_READY &&
+           !keys->raw && !keys->report.active && !keys->report.blocked &&
+           !p->sw2.intent.on && power_output_off(p) &&
+           p->sample_source_ready && p->sample_pwm_cap >= BENCH_MIN_COUNTS &&
+           p->updated_ms > 0 && now >= p->updated_ms && now - p->updated_ms <= SAMPLE_MAX_TICK_MS &&
+           p->pd_sample_ms > 0 && now >= p->pd_sample_ms && now - p->pd_sample_ms < SAMPLE_MAX_AGE_MS;
+}
+
 // Prototype admission only. The acknowledged fixed request and 0x50 do
 // not measure VBUS, especially when multiple voltages share a current.
 static uint32_t requested_offer_mw(const pd_status_t *pd, int64_t now)
@@ -102,15 +113,20 @@ bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *p
     }
 
     bool valid = p->sample_pwm_cap >= BENCH_MIN_COUNTS;
-    bool lamp_changed = input.full_mw != s->lamp_input.full_mw || input.idle_mw != s->lamp_input.idle_mw;
+    bool lamp_changed = input.full_mw != s->lamp_input.full_mw || input.idle_mw != s->lamp_input.idle_mw ||
+                        input.min_pct != s->lamp_input.min_pct || input.max_pct != s->lamp_input.max_pct;
     s->lamp_input = input;
     bool renegotiating = pd->state == PD_REQUESTING || (p->sample_offer_mw &&
         (s->requested_mv != pd->requested_mv || s->source.current_50ma != pd->raw.current_50ma));
-    if (stop || late || paused || s->ota_paused || lamp_changed || !target.on) s->resume_until = 0;
-    else if (p->released && renegotiating && !s->resume_until) s->resume_until = now + PD_RESUME_MS;
     bool changed = !valid || !s->tracking || late || s->evidence != pd->state ||
                    s->requested_mv != pd->requested_mv ||
                    memcmp(&pd->raw, &s->source, sizeof(s->source));
+    // Never enqueue a new Web ON behind a PD change between POST and this
+    // tick. Existing lit targets keep their bounded renegotiation window.
+    if (mode == SAMPLE_WEB_START && (changed || paused || lamp_changed ||
+                                    now - s->stable_since < SOURCE_STABLE_MS)) stop = true;
+    if (stop || late || paused || s->ota_paused || lamp_changed || !target.on) s->resume_until = 0;
+    else if (p->released && renegotiating && !s->resume_until) s->resume_until = now + PD_RESUME_MS;
     if (changed) {
         s->tracking = valid;
         s->stable_since = now;

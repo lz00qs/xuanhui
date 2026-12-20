@@ -118,6 +118,74 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *v, size_t n)
 static const preference_t def = PREF_DEFAULT;
 static const preference_t chosen = {73, 4111, 1};
 
+static void expect_lamp(uint32_t full, uint32_t idle, unsigned lo, unsigned hi)
+{
+    lamp_input_t v = settings_read_lamp_input();
+    assert(v.full_mw == full && v.idle_mw == idle && v.min_pct == lo && v.max_pct == hi);
+}
+
+static void lamp_settings(void)
+{
+    expect_lamp(0, 0, 1, 100);
+    assert(settings_write_lamp_input((lamp_input_t){.full_mw = 48000, .idle_mw = 48000}) != ESP_OK);
+    assert(settings_write_lamp_input((lamp_input_t){.full_mw = 48000, .idle_mw = 2000}) == ESP_OK);
+    const uint64_t legacy = (UINT64_C(48000) << 32) | 2000;
+    assert(durable.lamp_input == legacy);
+    flash = durable;
+    expect_lamp(48000, 2000, 1, 100);
+
+    // All valid ranges, including adjacent endpoints. The power calculation
+    // must stay independent of the user limits.
+    lamp_input_t input = {.full_mw = 1000000, .idle_mw = 999999};
+    for (input.min_pct = 1; input.min_pct < 100; ++input.min_pct) {
+        for (input.max_pct = input.min_pct + 1; input.max_pct <= 100; ++input.max_pct) {
+            assert(settings_write_lamp_input(input) == ESP_OK);
+            flash = durable;
+            expect_lamp(1000000, 999999, input.min_pct, input.max_pct);
+        }
+    }
+    input = (lamp_input_t){.full_mw = 48000, .idle_mw = 2000, .min_pct = 20, .max_pct = 80};
+    assert(lamp_pwm_cap(input, 25000) == POWER_PERIOD / 2);
+    assert(settings_write_lamp_input(input) == ESP_OK);
+    const uint64_t custom = durable.lamp_input;
+    assert((custom >> 32) > LAMP_INPUT_MAX_MW); // Older firmware must not use this as watts.
+    for (int bit = 0; bit < 64; ++bit) {
+        flash.lamp_input = custom ^ (UINT64_C(1) << bit);
+        expect_lamp(0, 0, 1, 100);
+    }
+    flash = durable;
+    const uint8_t invalid[][2] = {{0, 80}, {1, 0}, {42, 42}, {90, 10}, {1, 101}};
+    for (size_t i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) {
+        input.min_pct = invalid[i][0];
+        input.max_pct = invalid[i][1];
+        assert(settings_write_lamp_input(input) == ESP_ERR_INVALID_ARG);
+        assert(!lamp_pwm_cap(input, 60000));
+    }
+    expect_lamp(48000, 2000, 20, 80);
+
+    // Interrupt the write or the commit. A reboot can only observe a
+    // complete old configuration or a complete new one.
+    const flash_t before = durable;
+    const lamp_input_t next = {.full_mw = 36000, .idle_mw = 1000, .min_pct = 10, .max_pct = 90};
+    for (int immediate = 0; immediate <= 1; ++immediate) {
+        eager = immediate;
+        for (cut = 1; cut <= 2; ++cut) {
+            step = 0;
+            flash = durable = before;
+            assert(settings_write_lamp_input(next) != ESP_OK);
+            flash = durable;
+            if (immediate && cut == 2) expect_lamp(36000, 1000, 10, 90);
+            else expect_lamp(48000, 2000, 20, 80);
+        }
+    }
+    cut = 0;
+    eager = false;
+    input.min_pct = 1;
+    input.max_pct = 100;
+    assert(settings_write_lamp_input(input) == ESP_OK && durable.lamp_input == legacy);
+    puts("PASS legacy lamp settings, 4950 brightness ranges, 64 corruptions, invalid endpoints and 4 write cuts");
+}
+
 static void preferences(void)
 {
     preference_t out;
@@ -125,12 +193,7 @@ static void preferences(void)
     flash.network = true;
     assert(settings_open(&out, &source) == ESP_OK && source == PREF_MISSING);
     assert(out.pct == 50 && out.k == 4000 && !out.direction && flash.network);
-    assert(!settings_read_lamp_input().full_mw);
-    assert(settings_write_lamp_input((lamp_input_t){.full_mw = 48000, .idle_mw = 48000}) != ESP_OK);
-    assert(settings_write_lamp_input((lamp_input_t){.full_mw = 48000, .idle_mw = 2000}) == ESP_OK);
-    flash = durable;
-    lamp_input_t input = settings_read_lamp_input();
-    assert(input.full_mw == 48000 && input.idle_mw == 2000);
+    lamp_settings();
     for (int dir = -1; dir <= 1; ++dir) {
         for (int pct = 1; pct <= 100; ++pct) {
             preference_t p = {pct, pct & 1 ? 2700 : 5000, dir};
@@ -237,11 +300,13 @@ static void buttons(void)
 
 static void recovery(void)
 {
+    lamp_input_t range = {.full_mw = 48000, .idle_mw = 2000, .min_pct = 7, .max_pct = 75};
+    assert(settings_write_lamp_input(range) == ESP_OK);
+    const uint64_t custom = durable.lamp_input;
     for (int immediate = 0; immediate <= 1; ++immediate) {
         eager = immediate;
         for (unsigned f = 1; f <= 11; ++f) {
-            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,
-                                        (UINT64_C(48000) << 32) | 2000,true};
+            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,custom,true};
             cut = f;
             step = 0;
             assert((settings_erase() == ESP_OK) == (f == 11));
@@ -255,7 +320,11 @@ static void recovery(void)
                 assert(!flash.network && !flash.lighting && !flash.ble && !flash.marker &&
                        !flash.lamp_input && !flash.maintenance);
                 assert(src == PREF_MISSING && pref_encode(p) == pref_encode(def));
-            } else assert(flash.network && flash.lighting && flash.ble);
+                expect_lamp(0, 0, 1, 100);
+            } else {
+                assert(flash.network && flash.lighting && flash.ble);
+                expect_lamp(48000, 2000, 7, 75);
+            }
             assert(flash.calibration && flash.other);
             assert(settings_erase() == ESP_OK && settings_erase() == ESP_OK);
             assert(!flash.marker && !flash.network && !flash.lighting && !flash.ble);
@@ -265,6 +334,7 @@ static void recovery(void)
             hub_finish_switch();
             flash = durable;
             assert(settings_open(&p,&src) == ESP_OK && flash.network && !flash.marker);
+            expect_lamp(0, 0, 1, 100);
             assert(src == PREF_MISSING && p.pct == 50 && p.k == 4000 && p.direction == 0);
             light_target_t target = {.brightness_pct = p.pct, .cct_k = p.k};
             sw2_t sw2 = {.report.last_direction = p.direction};
@@ -280,12 +350,14 @@ static void recovery(void)
     }
     puts("PASS 22 NVS cut points, maintenance and lamp-input erase, setup and reboot");
     assert(hub_claim(HUB_SWITCHING) && !hub_claim(HUB_UPDATING) && !hub_claim(HUB_RESETTING));
+    assert(settings_write_lamp_input(range) == ESP_ERR_INVALID_STATE);
     hub_ota_failed();
     assert(hub_operation() == HUB_SWITCHING);
     hub_finish_switch();
     assert(settings_network_commit(7, "late", 4) != ESP_OK);
     assert(settings_write_ota(chosen) == ESP_ERR_INVALID_STATE);
     assert(hub_claim(HUB_UPDATING) && !hub_claim(HUB_RESETTING));
+    assert(settings_write_lamp_input(range) == ESP_ERR_INVALID_STATE);
     assert(!hub_claim(HUB_SWITCHING));
     hub_finish_switch();
     assert(hub_operation() == HUB_UPDATING);
@@ -294,6 +366,7 @@ static void recovery(void)
     assert(settings_network_commit(7, "late", 4) != ESP_OK);
     hub_ota_failed();
     assert(hub_claim(HUB_RESETTING) && !hub_claim(HUB_UPDATING));
+    assert(settings_write_lamp_input(range) == ESP_ERR_INVALID_STATE);
     assert(!hub_claim(HUB_SWITCHING));
     assert(!hub_claim(HUB_RESETTING) && settings_write(chosen) != ESP_OK);
     assert(settings_erase() == ESP_OK);

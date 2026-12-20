@@ -1,3 +1,9 @@
+function brightnessBounds(power) {
+    const min=power?.min_pct, max=power?.max_pct;
+    return Number.isInteger(min) && Number.isInteger(max) && min>=1 && min<max && max<=100 ?
+        {min,max} : {min:1,max:100};
+}
+
 // /api/light returns targets and output feedback separately. Overlay only edits
 // the user has made, so polling can still show changes from the physical keys.
 function createLightClient({read, write, changed, failed}) {
@@ -40,10 +46,16 @@ function createLightClient({read, write, changed, failed}) {
         return run();
     }
     function publish() {
-        changed({...actual, ...sending, ...queued});
+        // Sliders preview edits. The switch only shows a confirmed target.
+        const view={...actual, ...sending, ...queued, on:actual.on,
+            switchPending:sending?.on !== undefined || queued?.on !== undefined};
+        const {min,max}=brightnessBounds(actual.power);
+        view.brightness=Math.max(min,Math.min(max,view.brightness));
+        changed(view);
     }
     function edit(patch, final = false) {
         if (!actual) return;
+        if (patch.on === true && !canStart(actual)) return;
         queued = {...queued, ...patch};
         urgent = urgent || final || drains.length > 0;
         publish();
@@ -85,6 +97,7 @@ function createLightClient({read, write, changed, failed}) {
         }
         if (current !== generation) return;
         busy = false;
+        const polled = !sending;
         sending = null;
         const restarted = actual && actual.boot !== result.boot;
         if (restarted) {
@@ -96,30 +109,44 @@ function createLightClient({read, write, changed, failed}) {
         // that version stays fixed, so compare the sample time on a tie.
         const stale = actual && !restarted && (result.version < actual.version ||
             (result.version === actual.version && result.output?.sample_ms < actual.output?.sample_ms));
-        if (!stale) {
-            actual = result;
-            publish();
+        // A local gesture or a supply change can overtake an unsent start.
+        // Never keep that start armed for a later return to normal power.
+        if (queued?.on === true && (stale || !canStart(result) ||
+                (polled && actual.version !== result.version))) {
+            delete queued.on;
+            if (!Object.keys(queued).length) queued = null;
         }
+        if (!stale) actual = result;
+        publish();
         if (current !== generation || busy) return;
         if (!queued && drains.length) finishDrains(!restarted && !stale);
         if (queued || refreshDue) return run();
-        timer = setTimeout(run, actual.pending || actual.fading ? 240 : 1000);
+        const changing = actual.pending || actual.fading || actual.output?.state === "boost_start";
+        timer = setTimeout(run, changing ? 240 : 1000);
     }
     return {start, stop, edit, refresh, drain};
+}
+
+function canStart(view, info = describeSupply(view)) {
+    return !view?.on && !view?.output?.fixture && !info.localStart &&
+        (!info.sample || view.power.web_start_ready === true) &&
+        ["normal", "limited"].includes(info.state);
 }
 
 function describeSupply(view) {
     const p = view?.power, out = view?.output;
     const units = value => Number.isFinite(value) && value > 0 ? value / 1000 : null;
-    const localStart = p?.local_start === true;
+    const sample = typeof p?.pwm_cap_counts === "number";
     const info = {
-        state: "loading", localStart, limited: false, capPct: null,
+        state: "loading", sample, localStart:p?.local_start === true, limited: false, capPct: null,
         volts: units(p?.requested_mv), amps: units(p?.available_ma),
-        offerW: units(localStart ? p?.sample_offer_mw : p?.advertised_mw),
+        offerW: units(sample ? p.sample_offer_mw : p?.advertised_mw),
         budgetW: units(p?.input_budget_mw)
     };
     if (!p || !out) return info;
     const reason = p.reason, pd = p.pd_state;
+    // Normal boost startup takes 500 ms even on a stable supply.
+    const starting = out.state === "boost_start" && p.sample_source_ready;
     if (["board_fault", "en_lost", "backoff"].includes(out.state) ||
         ["board_fault", "invalid"].includes(reason) || pd === "board_error") {
         info.state = "fault";
@@ -129,12 +156,12 @@ function describeSupply(view) {
     } else if (reason === "lamp_input_unset") {
         info.state = "unset";
     } else if (["starting", "settling", "requesting", "verifying"].includes(pd) ||
-               ["stabilizing", "boost_start"].includes(out.state) || reason === "sample_stabilizing") {
+               out.state === "stabilizing" || (!starting && (out.state === "boost_start" || reason === "sample_stabilizing"))) {
         info.state = "waiting";
     } else if (["sample_source_required", "no_pd", "no_budget", "over_3a"].includes(reason) ||
-               (localStart && (!p.pwm_cap_counts || !info.budgetW))) {
+               (sample && (!p.pwm_cap_counts || !info.budgetW))) {
         info.state = "weak";
-    } else if (localStart && !p.sample_source_ready) {
+    } else if (sample && !p.sample_source_ready) {
         info.state = "waiting";
     } else if (["uncalibrated", "no_voltage_floor"].includes(reason)) {
         info.state = "unavailable";
@@ -143,12 +170,14 @@ function describeSupply(view) {
         const cap = p.pwm_cap_counts, period = out.period;
         // Invert light_mix for the SW2 sample only (sw2_sample.h, light.c).
         // A duty cap is neither linear brightness nor a light measurement.
-        if (localStart && period > 318 && cap > 0 && cap <= period) {
+        if (sample && period > 318 && cap > 0 && cap <= period) {
             const low = (318 / period) ** (1 / 2.2);
             const level = ((cap / period) ** (1 / 2.2) - low) / (1 - low);
             info.capPct = Math.max(0, Math.round(100 * level));
         }
-        info.state = info.limited || (info.capPct !== null && cap < period) ? "limited" : "normal";
+        // If the entire user-selected range fits, no brightness is being lost.
+        info.state = info.limited || (info.capPct !== null && info.capPct < brightnessBounds(p).max) ?
+            "limited" : "normal";
     }
     return info;
 }

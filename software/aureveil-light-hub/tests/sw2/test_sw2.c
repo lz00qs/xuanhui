@@ -131,6 +131,21 @@ static void sides(void)
     assert(t.brightness_pct == 1);
     assert(!s.report.last_direction);
     puts("PASS +/-5, 400/80 ms, late release, clamping to 1 and 100");
+
+    init();
+    s.min_pct = 48;
+    s.max_pct = 57;
+    gesture(SW2_LEFT, 100);
+    assert(t.on && t.brightness_pct == 48 && s.at_limit);
+    gesture(SW2_MIDDLE, 100);
+    assert(!t.on && t.brightness_pct == 48);
+    gesture(SW2_LEFT, 100);
+    assert(t.on && t.brightness_pct == 48 && s.at_limit);
+    gesture(SW2_RIGHT, 3000);
+    assert(t.brightness_pct == 57 && s.at_limit && s.report.repeats == 4);
+    gesture(SW2_LEFT, 3000);
+    assert(t.brightness_pct == 48 && s.at_limit && s.report.repeats == 8);
+    puts("PASS configured range, partial tap, wake at minimum, held key stops at each bound");
 }
 
 static void cancel(void)

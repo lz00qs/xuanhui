@@ -78,19 +78,51 @@ esp_err_t settings_write_ota(preference_t value)
     return write_preference(value, HUB_UPDATING);
 }
 
+// Keep watts and both endpoints in a single NVS write. Default limits use
+// the original full:32 / idle:32 encoding, including after reverting a range.
+// Custom, low to high: idle:20 full:20 min:7 max:7 tag:2 CRC-8:8. The tag
+// makes old firmware reject the record as an out-of-range full_mw.
+_Static_assert(LAMP_INPUT_MAX_MW < (1U << 20), "lamp power must fit in 20 bits");
+#define LAMP_RANGE_TAG (UINT64_C(3) << 54)
+
+static uint64_t lamp_encode(lamp_input_t input)
+{
+    input = lamp_input_defaults(input);
+    if (input.min_pct == 1 && input.max_pct == 100)
+        return ((uint64_t)input.full_mw << 32) | input.idle_mw;
+    uint64_t raw = LAMP_RANGE_TAG | ((uint64_t)input.max_pct << 47) |
+                   ((uint64_t)input.min_pct << 40) | ((uint64_t)input.full_mw << 20) |
+                   input.idle_mw;
+    uint8_t crc = 0;
+    for (unsigned i = 0; i < 56; i += 8) {
+        crc ^= (uint8_t)(raw >> i);
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc << 1) ^ ((crc & 0x80) ? 0x07 : 0);
+    }
+    return raw | ((uint64_t)crc << 56);
+}
+
 lamp_input_t settings_read_lamp_input(void)
 {
+    const lamp_input_t unset = {.min_pct = 1, .max_pct = 100};
     uint64_t raw = 0;
-    if (nvs_get_u64(storage, "lamp_input", &raw) != ESP_OK) return (lamp_input_t){0};
+    if (nvs_get_u64(storage, "lamp_input", &raw) != ESP_OK) return unset;
     lamp_input_t input = {.full_mw = raw >> 32, .idle_mw = (uint32_t)raw};
-    return lamp_input_valid(input) ? input : (lamp_input_t){0};
+    if ((raw & LAMP_RANGE_TAG) == LAMP_RANGE_TAG) {
+        input = (lamp_input_t){
+            .idle_mw = raw & 0xfffff, .full_mw = (raw >> 20) & 0xfffff,
+            .min_pct = (raw >> 40) & 0x7f, .max_pct = (raw >> 47) & 0x7f,
+        };
+    }
+    if (!lamp_input_valid(input) || lamp_encode(input) != raw) return unset;
+    return lamp_input_defaults(input);
 }
 
 esp_err_t settings_write_lamp_input(lamp_input_t input)
 {
     if (!lamp_input_valid(input)) return ESP_ERR_INVALID_ARG;
     if (hub_operation() != HUB_NORMAL) return ESP_ERR_INVALID_STATE;
-    uint64_t raw = ((uint64_t)input.full_mw << 32) | input.idle_mw;
+    uint64_t raw = lamp_encode(input);
     esp_err_t err = nvs_set_u64(storage, "lamp_input", raw);
     if (err == ESP_ERR_NVS_TYPE_MISMATCH) {
         err = remove_key("lamp_input");

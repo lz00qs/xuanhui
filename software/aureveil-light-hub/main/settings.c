@@ -44,6 +44,7 @@ lamp_input_t settings_lamp_input(void)
 
 esp_err_t settings_set_lamp_input(lamp_input_t input)
 {
+    input = lamp_input_defaults(input);
     xSemaphoreTake(lamp_write_lock, portMAX_DELAY);
     esp_err_t err = settings_write_lamp_input(input);
     if (err == ESP_OK) {

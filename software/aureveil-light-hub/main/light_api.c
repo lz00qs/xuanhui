@@ -131,7 +131,10 @@ static bool supply_fields(cJSON *root, const light_view_t *v, bool fresh, int64_
            cJSON_AddNullToObject(o, "measured_input_ma") &&
            cJSON_AddNullToObject(o, "measured_input_mw") &&
 #ifdef HUB_SW2_SAMPLE
-           cJSON_AddBoolToObject(o, "local_start", true) &&
+           cJSON_AddBoolToObject(o, "local_start", false) &&
+           cJSON_AddBoolToObject(o, "web_start_ready", valid && v->web_start_ready) &&
+           cJSON_AddNumberToObject(o, "min_pct", v->min_pct) &&
+           cJSON_AddNumberToObject(o, "max_pct", v->max_pct) &&
            number(o, "sample_offer_mw", valid && p->sample_offer_mw, p->sample_offer_mw) &&
            cJSON_AddBoolToObject(o, "sample_source_ready", valid && p->sample_source_ready) &&
            cJSON_AddNumberToObject(o, "pwm_cap_counts", valid ? p->sample_pwm_cap : 0) &&

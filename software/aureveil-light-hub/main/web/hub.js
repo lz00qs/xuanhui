@@ -183,7 +183,8 @@ function showManagement() {
         '<div class="panel">'+pair("设备","Aureveil Light Hub","name")+
         pair("Wi-Fi",state.ip?state.ssid:state.recovery_ap?"维护热点":"等待连接")+
         pair("本地地址",state.ip || location.hostname)+'</div>'+
-        '<div class="panel">'+(lamp?item("lamp-power","灯具功率",lamp.full_mw?lamp.full_mw/1000+" W":"待设置"):"")+
+        '<div class="panel">'+(lamp?item("lamp-power","功率与亮度",lamp.full_mw?
+            lamp.full_mw/1000+" W · "+rangeText(lamp):"待设置"):"")+
         item("maintenance","离线维护热点")+item("edit","修改 Wi-Fi")+item("firmware","固件更新",state.version)+
         '</div>'+btn("logout","退出登录","ghost"));
     byId("back").onclick=()=>showLights();
@@ -223,34 +224,65 @@ async function showMaintenance(button) {
 }
 function showLampPower(back) {
     const config=state.lamp_power;
+    const {min,max}=brightnessBounds(config);
     const watts=(id,name,min,value,help)=>`<div class="field"><label for="${id}">${name}输入功率（W）</label>
         <div class="fieldbox"><input id="${id}" inputmode="decimal" type="number" min="${min}" max="1000" step="0.1" required value="${config.full_mw?value/1000:""}"></div>
         <small>${help}</small></div>`;
-    render("config",section("灯具功率")+
-        '<p class="sub">更换灯具后，请按新灯具在 USB 端的输入功率更新设置。</p><form>'+
-        watts("lamp-full","满亮",0.1,config.full_mw,"取纯暖、混光和纯冷满亮时的最大值。")+
-        watts("lamp-idle","待机",0,config.idle_mw,"填写关灯时的功率，数值应小于满亮功率。")+
-        notice("","保存时会先关灯","保存后，短按 SW2 中键重新开灯。")+
+    const limit=(id,name,value)=>`<div class="field"><label for="${id}">${name}亮度</label>
+        <div class="fieldbox"><input id="${id}" inputmode="numeric" type="number" min="1" max="100" step="1"
+            required value="${value}" aria-describedby="range-info"><span class="sub">%</span></div></div>`;
+    render("config",section("灯具功率与亮度")+
+        '<p class="sub">更换灯具后，请更新 USB 端的输入功率。</p><form>'+
+        watts("lamp-full","满亮",0.1,config.full_mw,"取 100% 亮度下纯暖、混光、纯冷的最大值。")+
+        watts("lamp-idle","待机",0,config.idle_mw,"填写关灯时的功率，须小于满亮功率。")+
+        '<div class="limits group"><div class="tools"><strong>亮度范围</strong>'+
+        btn("reset-range","恢复 1%–100%","ghost")+'</div><div class="limit-fields">'+
+        limit("lamp-min","最低",min)+limit("lamp-max","最高",max)+'</div>'+
+        '<small id="range-info" role="status"></small></div>'+
+        notice("","保存时会先关灯","用首页开关或 SW2 中键重新开灯。")+
         '<button class="primary">保存并关灯</button></form>');
     const form=card.querySelector("form");
+    const low=byId("lamp-min"), high=byId("lamp-max"), hint=byId("range-info");
+    const reset=byId("reset-range"), submit=form.querySelector(".primary");
+    function checkRange() {
+        const error=!low.validity.valid || !high.validity.valid?"请输入 1 到 100 之间的整数。":
+            low.valueAsNumber>=high.valueAsNumber?"最低亮度须小于最高亮度。":"";
+        hint.textContent=error || "网页和 SW2 共用，供电不足时会自动限亮。";
+        hint.classList.toggle("invalid",!!error);
+        for (const input of [low,high]) input.setAttribute("aria-invalid",!!error);
+        submit.disabled=!!error;
+        return !error;
+    }
+    low.oninput=high.oninput=checkRange;
+    reset.onclick=()=>{
+        low.value=1;
+        high.value=100;
+        checkRange();
+    };
+    checkRange();
     byId("back").onclick=()=>back();
     form.onsubmit=async event=>{
         event.preventDefault();
-        const submit=form.querySelector("button");
         const full=Math.round(byId("lamp-full").valueAsNumber*1000);
         const idle=Math.round(byId("lamp-idle").valueAsNumber*1000);
-        if (!form.reportValidity()) return;
+        if (!form.reportValidity() || !checkRange()) return;
         if (idle>=full) return message("待机功率须小于满亮功率");
-        submit.disabled=byId("back").disabled=true;
+        const next={full_mw:full,idle_mw:idle,min_pct:low.valueAsNumber,max_pct:high.valueAsNumber};
+        for (const control of form.elements) control.disabled=true;
+        byId("back").disabled=true;
         try {
             // The power endpoint only shuts down the lamp for a changed setting.
-            if (full===config.full_mw && idle===config.idle_mw) await api("light",{on:false});
-            state.lamp_power=await api("lamp-power",{full_mw:full,idle_mw:idle});
-            render("config",heading("灯具功率")+notice("good","灯具功率已保存","短按 SW2 中键即可开灯。")+
+            if (Object.keys(next).every(key=>next[key]===config[key])) await api("light",{on:false});
+            state.lamp_power=await api("lamp-power",next);
+            render("config",heading("灯具功率与亮度")+notice("good","灯具设置已保存",
+                "亮度范围为 "+rangeText(state.lamp_power)+"，灯已关闭。")+
                 btn("back","返回灯光控制","primary"));
             byId("back").onclick=()=>showLights();
         } catch(e) {
-            if (form.isConnected) submit.disabled=byId("back").disabled=false;
+            if (form.isConnected) {
+                for (const control of form.elements) control.disabled=false;
+                byId("back").disabled=false;
+            }
             requestError(e);
         }
     };
