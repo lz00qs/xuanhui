@@ -228,7 +228,18 @@ async function mockAPI(h, req, route, reply) {
         h.settings = body;
         return reply(200, body);
     }
-    if (route === "light") return post ? patchLight(h, body, reply) : reply(200, lightJSON(h));
+    if (route === "light") {
+        if (post) return patchLight(h, body, reply);
+        const v = lightJSON(h);
+        if (h.shutdown && !v.on) {
+            // The command was accepted, but the actual output is still fading.
+            if (++h.shutdown.reads <= h.shutdown.frames) {
+                v.fading = true;
+                Object.assign(v.output, {en:true, active:true, warm_count:123});
+            }
+        }
+        return reply(200, v);
+    }
     if (route === "ota" && post && req.headers["content-type"] === "application/octet-stream") {
         return upload(h, data, reply);
     }
@@ -817,11 +828,25 @@ async function settings() {
     await management();
     await click("#lamp-power");
     await seen("#lamp-full");
+    hub.shutdown = {reads:0, frames:3};
     await submit("#lamp-full");
     await expectText(/灯具设置已保存/);
     assert(!hub.light.on && hub.patches.some(p => p.on === false));
+    assert(hub.shutdown.reads > hub.shutdown.frames, "success before settled GPIO/LEDC readback");
+    hub.shutdown = null;
     await click("#back");
-    pass("saved same lamp power still turns off");
+    pass("unchanged settings wait for confirmed shutdown");
+
+    await management();
+    await click("#lamp-power");
+    hub.shutdown = {reads:0, frames:Infinity};
+    await submit("#lamp-full");
+    await expectText(/未确认灯已关闭/);
+    assert(!await page(() => document.querySelector(".notice.good")));
+    await enabled("#back");
+    hub.shutdown = null;
+    await click("#back");
+    pass("unconfirmed output never claims a successful shutdown");
 
     await management();
     await shot("manage");

@@ -165,7 +165,10 @@ function supplyText(view,info) {
     const pd=view?.power.protocol;
     const protocol=({pd:"USB PD",epr:"USB PD EPR",qc2:"QC 2.0",qc3:"QC 3.0",bc:"USB BC"})[pd] || "未知";
     const request=volts?(pd==="pd"?"PD ":"")+"请求 "+volts+" V"+(amps?" · "+amps+" A":""):"请求档位未知";
-    const limited=view?.on && (info.limited || (capPct!==null && view.brightness>capPct));
+    // Output feedback can describe the previous target during a drag or fade.
+    // At the rounded ceiling (or without an estimate), trust the device.
+    const limited=view?.on && (capPct===null || view.brightness===capPct ?
+        info.limited : view.brightness>capPct);
     const cap=brightnessCapText(capPct);
     const lowRail=info.sample && volts && volts<12;
     const notes={

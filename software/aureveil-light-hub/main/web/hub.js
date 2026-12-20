@@ -135,12 +135,13 @@ async function showSetup() {
         if (!network) return message("请选择网络或输入隐藏网络名称");
         const data={ssid:network,wifi:manual||selected.locked?document.querySelector("#wifi").value:"",
             admin:document.querySelector("#admin")?.value || ""};
-        const oldView=state.configured;
+        const before=state, oldView=before.configured;
         const handoff=oldView?"请将手机连到所选 Wi-Fi，再打开设备管理页。":"配网成功后热点会自动关闭。请将手机连到所选 Wi-Fi，再打开设备管理页。";
         const lanLink='<a class="button primary" href="http://aureveil-hub.local">打开 aureveil-hub.local →</a>';
         if (byId("back")) byId("back").disabled=true;
         form.querySelector(".primary").disabled=true;
-        try {await api("setup",data);}
+        let accepted=false;
+        try {await api("setup",data);accepted=true;}
         catch(e){
             // A channel change can disconnect the phone before the reply arrives.
             if(e.status){
@@ -156,9 +157,17 @@ async function showSetup() {
         for(let i=0;i<32;i++){
             await delay(1000);
             try {state=await api("status");} catch {if(i<2) continue;break;}
-            if (state.connecting) continue;
+            if (!before.boot || state.boot!==before.boot) break;
+            if (state.connecting) {accepted=true;continue;}
             if (state.error) {failure=state.error;break;}
             if (state.configured && state.ip) {
+                // Without an acknowledgement, the old connection cannot prove a
+                // password change. A new SSID or first setup can still confirm it.
+                const changed=!oldView || (before.ssid && before.ssid!==network);
+                if (state.ssid!==network || (!accepted && !changed)) {
+                    if (i<2) continue;
+                    break;
+                }
                 const link="http://"+state.ip;
                 render("setup",hero("check","Wi-Fi 配网成功","已连接到 "+state.ssid)+
                     `<div class="group"><span class="label">新设备访问地址</span><div class="readout"><a href="http://aureveil-hub.local">http://aureveil-hub.local</a><small>局域网 IP · <a href="${enc(link)}">${enc(state.ip)}</a></small></div></div>`+
@@ -222,6 +231,26 @@ async function showMaintenance(button) {
         button.disabled=false;
     }
 }
+async function confirmLampOff(boot) {
+    // A command acknowledgement can precede the fade and the final EN/PWM readback.
+    const deadline=performance.now()+2500;
+    for (;;) {
+        const remaining=Math.floor(deadline-performance.now());
+        if (remaining<=0) return false;
+        let view;
+        try { view=await api("light",undefined,remaining); }
+        catch (e) {
+            if (e.status===401) throw e;
+            return false;
+        }
+        if (view.boot!==boot || view.on!==false) return false;
+        const out=view.output;
+        if (view.pending===false && view.fading===false && out?.source==="gpio_ledc" &&
+            out.applied_version===view.version && out.en===false && out.active===false &&
+            out.warm_count===0 && out.cool_count===0) return true;
+        await delay(100);
+    }
+}
 function showLampPower(back) {
     const config=state.lamp_power;
     const {min,max}=brightnessBounds(config);
@@ -274,8 +303,9 @@ function showLampPower(back) {
             // The power endpoint only shuts down the lamp for a changed setting.
             if (Object.keys(next).every(key=>next[key]===config[key])) await api("light",{on:false});
             state.lamp_power=await api("lamp-power",next);
-            render("config",heading("灯具功率与亮度")+notice("good","灯具设置已保存",
-                "亮度范围为 "+rangeText(state.lamp_power)+"，灯已关闭。")+
+            const off=await confirmLampOff(state.boot);
+            render("config",heading("灯具功率与亮度")+notice(off?"good":"warn","灯具设置已保存",
+                "亮度范围为 "+rangeText(state.lamp_power)+(off?"，灯已关闭。":"。未确认灯已关闭，请返回查看灯光状态。"))+
                 btn("back","返回灯光控制","primary"));
             byId("back").onclick=()=>showLights();
         } catch(e) {

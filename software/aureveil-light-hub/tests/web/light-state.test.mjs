@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../../main/web/light-state.js", import.meta.url), "utf8");
+const controls = readFileSync(new URL("../../main/web/light.js", import.meta.url), "utf8");
 const output = {state: "running", period: 8192, sample_ms: 100};
 const power = {
     local_start: false, web_start_ready: false, requested_mv: 15000, available_ma: 2000, sample_offer_mw: 30000,
@@ -115,6 +116,43 @@ test("brightness range follows device settings without changing the estimated su
     assert.equal(supply(15,80).state, "normal");
     assert.equal(supply(95,100).capPct, 84);
     assert.equal(supply(95,100).state, "limited");
+});
+
+test("a lower target stops claiming clipping before the old PWM frame catches up", async () => {
+    const ui = {document: {addEventListener() {}}, notice: (_, title, detail) => title + detail};
+    vm.runInNewContext(source + "\n" + controls, ui);
+    const {client, reply, last} = harness();
+    const copy = (view = last()) => ui.supplyText(view, ui.describeSupply(view));
+    client.start();
+    await reply();
+    assert.match(copy().note, /预计亮度约 84%.*100% 设定/);
+    client.edit({brightness: 92});
+    client.edit({brightness: 60}, true);
+    const withinBudget = () => {
+        assert.equal(last().brightness, 60);
+        assert.equal(copy().name, "供电受限");
+        assert.match(copy().note, /亮度上限约 84%/);
+        assert.doesNotMatch(copy().note, /预计亮度|自动调亮/);
+    };
+    withinBudget();
+    await reply({version: 2, brightness: 92});
+    withinBudget();
+    await reply({version: 3, brightness: 60, pending: true});
+    withinBudget();
+    client.refresh();
+    await reply({version: 3, brightness: 60, fading: true});
+    withinBudget();
+    client.refresh();
+    await reply({version: 3, brightness: 60, power: {...power, reason: "sample_count_cap"}});
+    withinBudget();
+    client.edit({brightness: 95}, true);
+    assert.match(copy().note, /预计亮度约 84%.*95% 设定/);
+    client.stop();
+
+    // 6085 counts round to 84%, but a target of 84% needs 6130 counts.
+    assert.equal(copy({...initial, brightness: 84}).name, "已限亮");
+    assert.equal(copy({...initial, power: {reason: "power_limit"}}).name, "已限亮");
+    assert.equal(copy({...initial, brightness: 60, output: {...output, state: "en_lost"}}).name, "输出异常");
 });
 
 const ready = {...power, reason: "off", web_start_ready: true};
