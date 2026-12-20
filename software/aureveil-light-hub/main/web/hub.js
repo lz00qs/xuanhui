@@ -1,5 +1,7 @@
 "use strict";
 const card = document.querySelector("#card");
+const byId = id => document.getElementById(id);
+let lightClient;
 let state, token = sessionStorage.getItem("hub-session") || "", file, imageHash, scanEpoch = 0;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const enc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -18,9 +20,13 @@ const icon = (name, cls="") => icons.has(name) ? `<img alt="" class="${cls}" src
 const btn = (id, label, cls="") => `<button type="button" id="${id}" class="${cls}">${label}</button>`;
 const notice = (kind, title, detail="") => `<aside role="status" class="notice ${kind}">${icon(({bad:"error",warn:"warning",good:"check"})[kind] || "info")}<div><strong>${enc(title)}</strong><small>${enc(detail)}</small></div></aside>`;
 const hero = (name, title, sub) => `<header class="hero"><div class="badge">${icon(name)}</div><h1>${enc(title)}</h1><p class="sub">${enc(sub)}</p></header>`;
-const heading = (title, dot="dot", logout=false) => `<header class="heading"><div class="row">${icon(dot)}<h2>${title}</h2></div>${logout ? btn("logout",'退出<span class="desktop">登录</span>',"ghost") : ""}</header>`;
+const heading = (title, dot="dot", action="") => `<header class="heading"><div class="row">${icon(dot)}<h2>${title}</h2></div>${action}</header>`;
+const section = title => heading(title,"dot",btn("back","返回","ghost"));
+const pair = (label,value,cls="mono") => `<div class="line"><span>${label}</span><span class="${cls}">${enc(value)}</span></div>`;
 const field = (id,label,help,secret=true,auto="off") => `<div class="field"><label for="${id}">${label}</label><div class="fieldbox">${secret?icon("lock","lock"):""}<input id="${id}" autocomplete="${auto}" type="${secret?"password":"text"}">${secret?`<button type="button" data-toggle="${id}" aria-label="显示${label}">${icon("eye")}</button>`:""}</div><small>${help}</small></div>`;
 function render(cls, html) {
+    lightClient?.stop();
+    lightClient = null;
     card.className = cls;
     card.innerHTML = html;
     card.querySelectorAll("[data-toggle]").forEach(button => {
@@ -45,8 +51,8 @@ function message(text, kind="bad") {
 function clearSession() {
     token = ""; sessionStorage.removeItem("hub-session"); file = null;
 }
-async function api(path, body) {
-    const options = {cache:"no-store",headers:{"X-Hub-Session":token},signal:AbortSignal.timeout(15000)};
+async function api(path, body, timeout=15000) {
+    const options = {cache:"no-store",headers:{"X-Hub-Session":token},signal:AbortSignal.timeout(timeout)};
     if (body !== undefined) {
         options.method="POST";options.headers["X-Hub-Request"]="1";
         options.headers["Content-Type"]="application/json";options.body=JSON.stringify(body);
@@ -58,7 +64,7 @@ async function api(path, body) {
     return response.json();
 }
 function showLogin() {
-    render("login", hero("lock-cyan","Aureveil Light Hub","输入管理密码以访问设备状态与固件更新")+
+    render("login", hero("lock-cyan","Aureveil Light Hub","输入管理密码以调节灯光和管理设备")+
         `<form>${field("admin","管理密码","点击右侧眼睛可显示明文密码",true,"current-password")}<button class="primary">登录 →</button></form>`);
     const form = card.querySelector("form");
     form.onsubmit = async event => {
@@ -67,21 +73,21 @@ function showLogin() {
         try {
             const data = await api("login",{password:form.querySelector("input").value});
             token=data.token;sessionStorage.setItem("hub-session",token);
-            state=await api("status");showFirmware();
+            state=await api("status");showLights();
         } catch(e) { message(e.message); } finally { submit.disabled=false; }
     };
 }
 async function showSetup() {
     const epoch = ++scanEpoch;
     let selected, manual=false;
-    render("setup",hero("wifi",state.configured?"修改 Wi-Fi 配置":"Aureveil Light Hub 配网",
-        state.configured?"选择新的 2.4 GHz Wi-Fi 网络":"选择 2.4 GHz Wi-Fi 并设置设备管理密码（无需用户名）")+
-        `<div class="group"><div class="tools"><strong>附近的 2.4 GHz Wi-Fi</strong>${btn("rescan","重新扫描","ghost")}${btn("hidden","隐藏网络","ghost")}</div><div id="networks" class="list"></div></div>
+    render("setup",(state.configured?section("修改 Wi-Fi"):
+        hero("wifi","Aureveil Light Hub 配网","选择 2.4 GHz Wi-Fi 并设置设备管理密码（无需用户名）"))+
+        `<div class="group"><div class="tools"><strong>2.4 GHz Wi-Fi</strong>${btn("rescan","重扫","ghost")}${btn("hidden","隐藏网络","ghost")}</div><div id="networks" class="list"></div></div>
         <form><div id="manual" hidden>${field("ssid","隐藏网络名称（SSID）","区分大小写，仅支持 2.4 GHz",false)}</div>
         <div id="wifiField">${field("wifi","Wi-Fi 密码","隐藏网络若为开放网络可留空",true)}</div>
         ${state.configured?"":field("admin","设置管理密码","8–64 字节，用于后续登录设备与升级固件",true,"new-password")}
-        <button class="primary">保存并连接 →</button></form>`+
-        (state.authenticated?btn("back","返回固件状态","ghost"):""));
+        ${state.configured?notice("","换网时连接会短暂中断","请将手机或电脑连接到新 Wi-Fi，再打开管理页。"):""}
+        <button class="primary">保存并连接 →</button></form>`);
     const list=card.querySelector("#networks"), form=card.querySelector("form"), ssid=card.querySelector("#ssid");
     const rescan=card.querySelector("#rescan"), hidden=card.querySelector("#hidden");
     let networks=[];
@@ -92,12 +98,14 @@ async function showSetup() {
             const active=!manual && ap===selected;
             row.setAttribute("aria-pressed",active);
             const level=ap.rssi>=-60?"strong":ap.rssi>=-75?"medium":"weak";
-            row.innerHTML=icon("wifi-"+level)+`<span class="copy"><strong>${enc(ap.ssid)}</strong><small>2.4 GHz · ${ap.locked?"加密":"开放"} · 信号${({strong:"强",medium:"中",weak:"弱"})[level]}</small></span>`+icon(ap.locked?"lock":"unlock")+icon(active?"check":"chevron");
+            row.innerHTML=icon("wifi-"+level)+`<span class="copy"><strong>${enc(ap.ssid)}</strong><small>${state.ip && ap.ssid===state.ssid?"已连接":"2.4 GHz"} · ${ap.locked?"加密":"开放"} · 信号${({strong:"强",medium:"中",weak:"弱"})[level]}</small></span>`+icon(ap.locked?"lock":"unlock")+icon(active?"check":"chevron");
             row.onclick=()=>{if(selected!==ap) form.querySelector("#wifi").value="";selected=ap;manual=false;draw();};
             list.append(row);
         }
         if (!networks.length) list.innerHTML=notice("","暂未找到 2.4 GHz 网络","可以重新扫描或手动输入 SSID。");
         document.querySelector("#manual").hidden=!manual;
+        hidden.textContent=manual && selected?"返回列表":"隐藏网络";
+        byId("wifiField").querySelector("small").textContent=manual?"开放网络可留空":"输入所选网络的密码。";
         document.querySelector("#wifiField").hidden=!manual && selected && !selected.locked;
         const wifiPassword = form.querySelector("#wifi");
         wifiPassword.required = !manual && !!selected?.locked;
@@ -120,7 +128,7 @@ async function showSetup() {
     }
     hidden.onclick=()=>{manual=!manual || !selected;draw();if(manual) ssid.focus();};
     rescan.onclick=scan;
-    if (document.querySelector("#back")) document.querySelector("#back").onclick=showFirmware;
+    if (byId("back")) byId("back").onclick=showManagement;
     form.onsubmit=async event=>{
         event.preventDefault();
         const network=manual?ssid.value:selected?.ssid;
@@ -130,11 +138,17 @@ async function showSetup() {
         const oldView=state.configured;
         const handoff=oldView?"请将手机连到所选 Wi-Fi，再打开设备管理页。":"配网成功后热点会自动关闭。请将手机连到所选 Wi-Fi，再打开设备管理页。";
         const lanLink='<a class="button primary" href="http://aureveil-hub.local">打开 aureveil-hub.local →</a>';
+        if (byId("back")) byId("back").disabled=true;
         form.querySelector(".primary").disabled=true;
         try {await api("setup",data);}
         catch(e){
             // A channel change can disconnect the phone before the reply arrives.
-            if(e.status){form.querySelector(".primary").disabled=false;if(e.status===401){clearSession();return showLogin();}return message(e.message);}
+            if(e.status){
+                if (byId("back")) byId("back").disabled=false;
+                form.querySelector(".primary").disabled=false;
+                if(e.status===401){clearSession();return showLogin();}
+                return message(e.message);
+            }
         }
         render("connect",hero("wifi","正在连接 Wi-Fi…","Hub 正在接入 "+network)+`<progress aria-label="正在连接"></progress>`+
             notice("","设备管理地址为 aureveil-hub.local",handoff));
@@ -149,7 +163,7 @@ async function showSetup() {
                 render("setup",hero("check","Wi-Fi 配网成功","已连接到 "+state.ssid)+
                     `<div class="group"><span class="label">新设备访问地址</span><div class="readout"><a href="http://aureveil-hub.local">http://aureveil-hub.local</a><small>局域网 IP · <a href="${enc(link)}">${enc(state.ip)}</a></small></div></div>`+
                     notice("","使用管理密码登录",handoff)+
-                    `<a class="button primary" href="${enc(link)}">前往登录以升级固件 →</a>`);
+                    `<a class="button primary" href="${enc(link)}">前往登录 →</a>`);
                 return;
             }
         }
@@ -161,77 +175,98 @@ async function showSetup() {
     };
     await scan();
 }
-function firmwareReadout() {
-    const network=state.ip?"已连接 "+enc(state.ssid)+" · "+enc(state.ip):state.recovery_ap?"维护热点已开启":"等待局域网连接";
-    return `<div class="group"><p class="label">当前运行固件</p><div class="readout"><span class="mono">${enc(state.version)} (ESP32-C3 Aureveil Light Hub)</span><small>${network}</small></div></div>`;
+function showManagement() {
+    const item = (id, name, detail="") => btn(id,
+        `<span>${name}</span><span class="row">${enc(detail)}${icon("chevron")}</span>`,"line");
+    const lamp=state.lamp_power;
+    render("management",section("设备管理")+
+        '<div class="panel">'+pair("设备","Aureveil Light Hub","name")+
+        pair("Wi-Fi",state.ip?state.ssid:state.recovery_ap?"维护热点":"等待连接")+
+        pair("本地地址",state.ip || location.hostname)+'</div>'+
+        '<div class="panel">'+(lamp?item("lamp-power","灯具功率",lamp.full_mw?lamp.full_mw/1000+" W":"待设置"):"")+
+        item("maintenance","离线维护热点")+item("edit","修改 Wi-Fi")+item("firmware","固件更新",state.version)+
+        '</div>'+btn("logout","退出登录","ghost"));
+    byId("back").onclick=()=>showLights();
+    byId("edit").onclick=showSetup;
+    byId("maintenance").onclick=event=>showMaintenance(event.currentTarget);
+    byId("firmware").onclick=showFirmware;
+    if (lamp) byId("lamp-power").onclick=()=>showLampPower(showManagement);
+}
+function requestError(e) {
+    if (e.status===401) {
+        clearSession();
+        showLogin();
+        return message("登录已过期，请重新登录。");
+    }
+    message(e.status?e.message:"未收到 Hub 的回复，请检查连接后重试。");
 }
 async function showMaintenance(button) {
     button.disabled=true;
     try {
         const ap=await api("maintenance");
         if (!button.isConnected) return;
-        render("ota",heading("离线维护热点")+
-            `<div class="group"><div class="readout"><span>热点名称</span><strong class="mono">${enc(ap.ssid)}</strong></div>`+
-            `<div class="readout"><span>热点密码</span><strong class="mono">${enc(ap.password)}</strong></div></div>`+
-            notice("","路由器断开时使用","连接此热点后访问 http://"+ap.ip+"，然后使用原管理密码登录。")+
-            btn("back","返回设备状态","ghost"));
-        document.querySelector("#back").onclick=showFirmware;
+        render("maintenance",section("离线维护热点")+
+            '<p class="sub">Hub 持续连不上路由器时，会自动开启维护热点。请提前记下连接信息。</p>'+
+            `<div class="field"><span class="label">热点名称</span><div class="readout mono">${enc(ap.ssid)}</div></div>
+            <div class="field"><label for="secret">热点密码</label><div class="fieldbox">
+            <input class="mono" type="password" readonly autocomplete="off" id="secret">
+            <button type="button" data-toggle="secret" aria-label="显示热点密码">${icon("eye")}</button></div></div>
+            <div class="field"><span class="label">管理地址</span><div class="readout mono">http://${enc(ap.ip)}</div></div>`+
+            notice("","连上热点后，打开管理地址","使用原管理密码登录，即可换网或升级固件。"));
+        byId("secret").value=ap.password;
+        byId("back").onclick=showManagement;
     } catch (e) {
-        if (button.isConnected) message(e.message);
+        if (button.isConnected) requestError(e);
     } finally {
         button.disabled=false;
     }
 }
-function showLampPower() {
+function showLampPower(back) {
     const config=state.lamp_power;
-    render("ota",heading("灯具功率")+
-        `<form><div class="field"><label for="lamp-full">满亮输入功率（W）</label>`+
-        `<div class="fieldbox"><input id="lamp-full" type="number" min="0.1" max="1000" step="0.1" required value="${config.full_mw?config.full_mw/1000:""}"></div>`+
-        `<small>填 USB 端满亮输入功率，取纯暖、混光、纯冷中的较大值。</small></div>`+
-        `<div class="field"><label for="lamp-idle">待机输入功率（W）</label>`+
-        `<div class="fieldbox"><input id="lamp-idle" type="number" min="0" max="1000" step="0.1" required value="${config.full_mw?config.idle_mw/1000:""}"></div>`+
-        `<small>填同一套连接在关灯时的功率。保存时会先关灯。</small></div>`+
-        `<button class="primary">保存</button></form>`+btn("back","返回设备状态","ghost"));
+    const watts=(id,name,min,value,help)=>`<div class="field"><label for="${id}">${name}输入功率（W）</label>
+        <div class="fieldbox"><input id="${id}" inputmode="decimal" type="number" min="${min}" max="1000" step="0.1" required value="${config.full_mw?value/1000:""}"></div>
+        <small>${help}</small></div>`;
+    render("config",section("灯具功率")+
+        '<p class="sub">更换灯具后，请按新灯具在 USB 端的输入功率更新设置。</p><form>'+
+        watts("lamp-full","满亮",0.1,config.full_mw,"取纯暖、混光和纯冷满亮时的最大值。")+
+        watts("lamp-idle","待机",0,config.idle_mw,"填写关灯时的功率，数值应小于满亮功率。")+
+        notice("","保存时会先关灯","保存后，短按 SW2 中键重新开灯。")+
+        '<button class="primary">保存并关灯</button></form>');
     const form=card.querySelector("form");
-    document.querySelector("#back").onclick=showFirmware;
+    byId("back").onclick=()=>back();
     form.onsubmit=async event=>{
         event.preventDefault();
         const submit=form.querySelector("button");
-        const full=Math.round(form.querySelector("#lamp-full").valueAsNumber*1000);
-        const idle=Math.round(form.querySelector("#lamp-idle").valueAsNumber*1000);
+        const full=Math.round(byId("lamp-full").valueAsNumber*1000);
+        const idle=Math.round(byId("lamp-idle").valueAsNumber*1000);
         if (!form.reportValidity()) return;
         if (idle>=full) return message("待机功率须小于满亮功率");
-        submit.disabled=true;
-        document.querySelector("#back").disabled=true;
+        submit.disabled=byId("back").disabled=true;
         try {
+            // The power endpoint only shuts down the lamp for a changed setting.
+            if (full===config.full_mw && idle===config.idle_mw) await api("light",{on:false});
             state.lamp_power=await api("lamp-power",{full_mw:full,idle_mw:idle});
-            showFirmware();
-            message("灯具功率已保存，按 SW2 开灯", "good");
+            render("config",heading("灯具功率")+notice("good","灯具功率已保存","短按 SW2 中键即可开灯。")+
+                btn("back","返回灯光控制","primary"));
+            byId("back").onclick=()=>showLights();
         } catch(e) {
-            if (e.status===401) {clearSession();showLogin();}
-            message(e.message);
-        } finally {
-            if (form.isConnected) {
-                submit.disabled=false;
-                document.querySelector("#back").disabled=false;
-            }
+            if (form.isConnected) submit.disabled=byId("back").disabled=false;
+            requestError(e);
         }
     };
 }
+function firmwareReadout() {
+    return `<div class="group"><p class="label">当前运行固件</p><div class="readout"><span class="mono">${enc(state.version)}</span><small>ESP32-C3 · Aureveil Light Hub</small></div></div>`;
+}
 function showFirmware() {
     const selected=!!file;
-    render("ota",heading("固件与设备状态","dot",true)+firmwareReadout()+
-        `<div class="group"><button class="filebox" type="button" id="picker">${icon(selected?"file":"upload")}<span class="copy"><strong>${enc(file?.name || "未选择 .bin 固件文件")}</strong><small>${selected?(file.size/1024).toFixed(1)+" KiB · ESP32-C3 固件镜像":"支持 ESP32-C3 本地 .bin 固件（最大 "+Math.floor(state.capacity/1024)+" KiB）"}</small></span></button><small>${selected?"目标分区："+enc(state.target):"选择文件后将展示文件名，确认后即可安装并重启"}</small><input type="file" id="file" accept=".bin" hidden></div>`+
+    render("ota",section("固件更新")+firmwareReadout()+
+        `<div class="group"><button class="filebox" type="button" id="picker">${icon(selected?"file":"upload")}<span class="copy"><strong>${enc(file?.name || "未选择 .bin 固件文件")}</strong><small>${selected?(file.size/1024).toFixed(1)+" KiB · ESP32-C3 应用镜像":"ESP32-C3 应用镜像，最大 "+Math.floor(state.capacity/1024)+" KiB"}</small></span></button><small>${selected?"目标分区："+enc(state.target):"更新时灯光会渐灭，重启后保持关灯。"}</small><input type="file" id="file" accept=".bin" hidden></div>`+
         (selected?notice("warn","更新期间请保持 Hub 供电","设备会先关灯，再写入备用分区并重启。"):"")+
-        `<div class="actions">${btn("choose",selected?"更换 .bin 文件":"选择 .bin 文件")}${btn("install","安装并重启",selected?"primary":"")}</div>`+
-        (state.lamp_power?btn("lamp-power",state.lamp_power.full_mw?`灯具功率 · ${state.lamp_power.full_mw/1000} W`:"设置灯具功率","ghost"):"")+
-        btn("maintenance","离线维护热点","ghost")+
-        btn("edit","修改 Wi-Fi 配置","ghost"));
-    const input=document.querySelector("#file");
-    document.querySelector("#choose").onclick=document.querySelector("#picker").onclick=()=>input.click();
-    document.querySelector("#edit").onclick=showSetup;
-    document.querySelector("#maintenance").onclick=event=>showMaintenance(event.currentTarget);
-    if (state.lamp_power) document.querySelector("#lamp-power").onclick=showLampPower;
+        `<div class="actions">${btn("choose",selected?"更换 .bin 文件":"选择 .bin 文件")}${btn("install","安装并重启",selected?"primary":"")}</div>`);
+    const input=byId("file");
+    byId("choose").onclick=byId("picker").onclick=()=>input.click();
+    byId("back").onclick=()=>{file=null;showManagement();};
     document.querySelector("#install").disabled=!selected;
     document.querySelector("#install").onclick=upload;
     input.onchange=async()=>{
@@ -241,13 +276,14 @@ function showFirmware() {
             if (!/\.bin$/i.test(next.name) || next.size>state.capacity || next.size<288)
                 throw new Error("请选择不超过分区容量的应用 .bin 文件");
             const header=new Uint8Array(await next.slice(0,288).arrayBuffer());
+            if (!input.isConnected) return;
             const view=new DataView(header.buffer);
             const project=new TextDecoder().decode(header.slice(80,112)).split("\0")[0];
             if(header[0]!==0xe9 || view.getUint16(12,true)!==5 || view.getUint32(32,true)!==0xabcd5432 || project!=="aureveil-light-hub")
                 throw new Error("请选择 aureveil-light-hub.bin 应用镜像");
             imageHash=Array.from(header.slice(176,208),v=>v.toString(16).padStart(2,"0")).join("");
             file=next;showFirmware();
-        } catch(e){showFirmware();message(e.message);}
+        } catch(e){if(input.isConnected){showFirmware();message(e.message);}}
     };
 }
 function phase(title, dot, step, detail, kind, label, bar=true) {
@@ -314,7 +350,7 @@ async function start(){
         if(pending) return verifyBoot(pending);
         state=await api("status");
         if(!state.configured) return showSetup();
-        if(state.authenticated) return showFirmware();
+        if(state.authenticated) return showLights();
         clearSession();showLogin();
     }catch(e){
         render("",heading("无法连接到 Hub","dot-error")+notice("bad","设备暂不可达","请确认当前 Wi-Fi 和设备地址。")+btn("retry","重新连接","primary"));

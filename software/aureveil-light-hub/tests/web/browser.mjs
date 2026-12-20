@@ -1,0 +1,732 @@
+// node tests/web/browser.mjs [--mobile-only | --desktop-only] [--skip-ota]
+// Node 22.4+ and Chrome/Chromium (override CHROME_BIN). No hardware or credentials.
+// Each run retains screenshots and report.json in a new temporary output directory.
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
+import {createServer} from "node:http";
+import {tmpdir} from "node:os";
+import {extname, join} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+import {fileURLToPath} from "node:url";
+
+const root = fileURLToPath(new URL("../../main/web/", import.meta.url));
+const executable = process.env.CHROME_BIN || (process.platform === "darwin"
+    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "chromium");
+const flags = new Set(process.argv.slice(2));
+const views = [
+    {id: "mobile", width: 390, height: 844, mobile: true},
+    {id: "desktop", width: 1440, height: 900, mobile: false}
+].filter(v => !flags.has(v.mobile ? "--desktop-only" : "--mobile-only"));
+assert(views.length, "Choose one viewport or omit both flags");
+const report = {
+    source: "SIMULATED HUB / loopback only",
+    passed: [], failures: [], shots: {}, assets: [], traffic: [], exceptions: []
+};
+let view, hub, chrome, browser, origin;
+
+function pass(name, details = {}) {
+    console.log("PASS", view?.id || "", name, details);
+    report.passed.push({view: view?.id, name, ...details});
+}
+
+function fail(name, reason) {
+    console.error("FAIL", view?.id || "", name, reason);
+    report.failures.push({view: view?.id, name, reason: String(reason)});
+    process.exitCode = 1;
+}
+
+async function until(check, description, timeout = 7000) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+        const value = await check();
+        if (value) return value;
+        await delay(60);
+    }
+    throw Error("Timeout: " + description);
+}
+
+// Mirror pack_web.py's URI map. No file lookup is based on a request path.
+async function readAssets() {
+    const files = new Map();
+    const types = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"};
+    for (const entry of await readdir(root, {withFileTypes: true})) {
+        if (!entry.isFile()) continue;
+        const path = entry.name === "index.html" ? "/" : "/" + entry.name;
+        files.set(path, [types[extname(entry.name)], await readFile(join(root, entry.name))]);
+    }
+    const icons = {};
+    for (const f of await readdir(join(root, "icons"))) {
+        if (f.endsWith(".svg")) icons[f.slice(0, -4)] = await readFile(join(root, "icons", f), "utf8");
+    }
+    files.set("/icons.json", ["application/json", JSON.stringify(icons)]);
+    return files;
+}
+
+// Only the fields checked by the browser are populated. This is not a flashable image.
+const dummy = Buffer.alloc(20480);
+dummy[0] = 0xe9;
+dummy.writeUInt16LE(5, 12);
+dummy.writeUInt32LE(0xabcd5432, 32);
+dummy.write("aureveil-light-hub", 80);
+dummy.fill(0xcd, 176, 208);
+const assets = await readAssets();
+const out = await mkdtemp(join(tmpdir(), "aureveil-web-"));
+const profile = await mkdtemp(join(tmpdir(), "aureveil-chrome-"));
+const dummyFile = join(profile, "TEST-ONLY-NOT-FIRMWARE.bin");
+const password = "simulated-password", token = "0123456789abcdef".repeat(2);
+const wifi = "Mock 2.4 GHz";
+
+function newHub() {
+    return {
+        configured: true, session: false, mode: "normal", offline: false,
+        writing: 0, peak: 0, patches: [], failedReads: 0, remoteOn: false,
+        ota: "ok", otaCount: 0, settings: {full_mw: 36000, idle_mw: 1000},
+        light: {on: false, brightness: 53, cct_k: 3286, version: 1},
+        status: {
+            connecting: false, recovery_ap: false, ssid: wifi, ip: "192.0.2.48", error: "",
+            version: "mock-v9", image: "ab".repeat(32), boot: "1111222233334444",
+            slot: "ota_0", target: "ota_1", capacity: 1740800, valid: true
+        }
+    };
+}
+
+function pressSW2(patch) {
+    Object.assign(hub.light, patch);
+    hub.light.version++;
+}
+
+// Model just the SW2 sample's UI inputs. Counts approximate a settled frame.
+function lightJSON(h) {
+    const {light, settings} = h;
+    const limited = h.mode === "limited", weak = h.mode === "weak";
+    const ready = !weak && !!settings.full_mw;
+    const [mv, ma, position] = weak ? [9000, 3000, 2] : limited ? [15000, 2000, 4] : [20000, 3000, 5];
+    const offer = mv * ma / 1000, budget = weak ? null : offer * 0.9;
+    const period = 8192, low = (318 / period) ** (1 / 2.2);
+    const fraction = ready ? (budget - settings.idle_mw) / (settings.full_mw - settings.idle_mw) : 0;
+    const cap = Math.max(0, Math.min(period, Math.floor(period * fraction)));
+    const desired = Math.round((low + (1 - low) * light.brightness / 100) ** 2.2 * period);
+    const counts = light.on ? Math.min(cap, desired) : 0;
+    const cool = Math.round(counts * (1 / 2700 - 1 / light.cct_k) / (1 / 2700 - 1 / 5000));
+    const reason = !settings.full_mw ? "lamp_input_unset" : weak ? "sample_source_required"
+        : !light.on ? "off" : desired > cap ? "lamp_input_limit" : "sample_count_cap";
+    return {
+        ...light, boot: h.status.boot, pending: false, fading: false,
+        output: {
+            applied_version: light.version, sample_ms: Math.floor(performance.now()), fixture: false,
+            state: counts ? "running" : "idle", source: "gpio_ledc", en: !!counts, active: !!counts,
+            warm_count: counts - cool, cool_count: cool, period, measured_brightness: null
+        },
+        power: {
+            protocol: "pd", pd_state: "ambiguous", requested_position: position, requested_mv: mv,
+            advertised_mw: offer, available_ma: ma, inferred_mv: null, nominal_floor_mv: 5000,
+            measured_vbus_mv: null, measured_input_ma: null, measured_input_mw: null,
+            local_start: true, sample_offer_mw: offer, sample_source_ready: ready,
+            pwm_cap_counts: cap, input_budget_mw: budget, led_budget_mw: null,
+            estimated_led_mw: null, scale_ppm: 0, reason, confidence: "none"
+        }
+    };
+}
+
+async function patchLight(h, patch, reply) {
+    const fields = Object.entries(patch);
+    const valid = fields.every(([key, value]) => {
+        if (key === "on") return typeof value === "boolean";
+        if (!Number.isInteger(value)) return false;
+        if (key === "brightness") return value >= 1 && value <= 100;
+        return key === "cct_k" && value >= 2700 && value <= 5000;
+    });
+    if (!fields.length || !valid) return reply(400, "参数错误");
+    if (patch.on && !h.light.on) {
+        h.remoteOn = true;
+        return reply(409, "请按 SW2");
+    }
+    h.peak = Math.max(h.peak, ++h.writing);
+    h.patches.push(patch);
+    Object.assign(h.light, patch);
+    h.light.version++;
+    // Hold a snapshot while more input arrives. A stale response must not undo a newer edit.
+    const snapshot = lightJSON(h);
+    await delay(300);
+    h.writing--;
+    reply(200, snapshot);
+}
+
+async function upload(h, data, reply) {
+    if (!data.equals(dummy)) return reply(400, "错误的模拟文件");
+    h.otaCount++;
+    await delay(100);
+    if (h.ota === "error") return reply(409, "模拟 OTA 写入失败");
+    h.status.boot = "aaaabbbbccccdddd";
+    h.session = false;
+    if (h.ota !== "rollback") {
+        Object.assign(h.status, {image: "cd".repeat(32), version: "mock-v9.1", slot: "ota_1", target: "ota_0"});
+    }
+    reply(200, {accepted: true});
+}
+
+async function mockAPI(h, req, route, reply) {
+    const post = req.method === "POST";
+    const auth = h.session && req.headers["x-hub-session"] === token;
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const data = Buffer.concat(chunks);
+    if (post && req.headers["x-hub-request"] !== "1") return reply(403, "missing guard");
+    const body = post && route !== "ota" ? JSON.parse(data.toString()) : null;
+    const log = {view: view.id, route, method: req.method, auth};
+    if (route === "light" && post) log.body = body;
+    report.traffic.push(log);
+    if (h.offline) {
+        h.failedReads++;
+        return req.socket.destroy();
+    }
+    if (route === "status") {
+        return reply(200, {...h.status, configured: h.configured, authenticated: auth,
+            lamp_power: auth ? h.settings : undefined});
+    }
+    if (route === "login" && post) {
+        if (body.password !== password) return reply(401, "密码不正确");
+        h.session = true;
+        return reply(200, {token});
+    }
+    if (!auth && (h.configured || !["scan", "setup"].includes(route))) return reply(401, "请登录");
+    if (route === "logout" && post) {
+        h.session = false;
+        return reply(200, {});
+    }
+    if (route === "scan") return reply(200, [
+        {ssid: wifi, rssi: -45, locked: true}, {ssid: wifi, rssi: -60, locked: true},
+        {ssid: "Test <Open> & Wi-Fi", locked: false, rssi: -80}
+    ]);
+    if (route === "setup" && post) {
+        const valid = h.configured ? body.ssid === "Mock Next" && !body.admin
+            : body.ssid === wifi && body.admin === password;
+        if (!valid || body.wifi !== "mock-wifi") return reply(400, "配网参数有误");
+        h.status.ssid = body.ssid;
+        h.configured = true;
+        h.setupOk = true;
+        return reply(200, {});
+    }
+    if (route === "maintenance") {
+        return reply(200, {ssid: "Aureveil-MOCK", password: "mock-only", ip: "192.168.4.1"});
+    }
+    if (route === "lamp-power" && post) {
+        if (body.full_mw !== h.settings.full_mw || body.idle_mw !== h.settings.idle_mw) h.light.on = false;
+        h.settings = body;
+        return reply(200, body);
+    }
+    if (route === "light") return post ? patchLight(h, body, reply) : reply(200, lightJSON(h));
+    if (route === "ota" && post && req.headers["content-type"] === "application/octet-stream") {
+        return upload(h, data, reply);
+    }
+    throw Error("Unhandled request: " + req.method + " " + route);
+}
+
+const server = createServer(async (req, res) => {
+    function reply(status, value, type = typeof value === "string" ? "text/plain" : "application/json") {
+        res.writeHead(status, {"Content-Type": type + "; charset=utf-8", "Cache-Control": "no-store"});
+        res.end(typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value));
+    }
+    try {
+        if (req.headers.host !== new URL(origin).host) return reply(400, "bad origin");
+        const path = new URL(req.url, origin).pathname;
+        if (assets.has(path)) {
+            if (!report.assets.includes(path)) report.assets.push(path);
+            const [type, data] = assets.get(path);
+            return reply(200, data, type);
+        }
+        if (path === "/favicon.ico") return reply(204, "");
+        if (path.startsWith("/api/")) return await mockAPI(hub, req, path.slice(5), reply);
+        throw Error("Missing asset " + path);
+    } catch (e) {
+        fail("mock server", e.message);
+        if (!res.headersSent) reply(500, "mock server error");
+    }
+});
+
+// Minimal CDP transport using Node's built-in WebSocket.
+const inflight = new Map();
+let sequence = 0;
+
+function send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+        const id = ++sequence;
+        const timer = setTimeout(() => {
+            inflight.delete(id);
+            reject(Error("CDP timeout: " + method));
+        }, 15000);
+        inflight.set(id, {resolve, reject, timer});
+        browser.send(JSON.stringify({id, method, params}));
+    });
+}
+
+function onMessage(event) {
+    const {id, result, error, method, params} = JSON.parse(event.data);
+    if (id) {
+        const job = inflight.get(id);
+        if (!job) return;
+        clearTimeout(job.timer);
+        inflight.delete(id);
+        if (error) job.reject(Error(error.message));
+        else job.resolve(result);
+    } else if (method === "Runtime.exceptionThrown") {
+        const details = params.exceptionDetails;
+        const reason = details.exception?.description || details.text;
+        report.exceptions.push(reason);
+        fail("browser exception", reason);
+    } else if (method === "Fetch.requestPaused") {
+        const {requestId, request} = params;
+        const local = request.url.startsWith(origin + "/");
+        if (!local) fail("external dependency", request.url);
+        const command = local ? send("Fetch.continueRequest", {requestId})
+            : send("Fetch.failRequest", {requestId, errorReason: "BlockedByClient"});
+        command.catch(e => fail("request interception", e.message));
+    }
+}
+
+async function launch() {
+    await writeFile(dummyFile, dummy);
+    await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    origin = "http://127.0.0.1:" + server.address().port;
+    chrome = spawn(executable, [
+        "--headless=new", "--disable-background-networking", "--disable-component-update",
+        "--no-first-run", "--no-default-browser-check", "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+        "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"
+    ], {stdio: "ignore"});
+    let launchError;
+    chrome.on("error", e => { launchError = e; });
+    const port = await until(async () => {
+        if (launchError) throw launchError;
+        if (chrome.exitCode !== null) throw Error("Chrome exited: " + chrome.exitCode);
+        try {
+            return (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0];
+        } catch (e) {
+            if (e.code !== "ENOENT") throw e;
+        }
+    }, "start Chrome", 18000);
+    const pages = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+    browser = new WebSocket(pages.find(p => p.type === "page").webSocketDebuggerUrl);
+    browser.addEventListener("message", onMessage);
+    await new Promise((resolve, reject) => {
+        browser.onopen = resolve;
+        browser.onerror = reject;
+    });
+    for (const name of ["Runtime", "Network", "Page", "DOM"]) await send(name + ".enable");
+    await send("Network.setCacheDisabled", {cacheDisabled: true});
+    await send("Fetch.enable", {patterns: [{urlPattern: "http*://*"}]});
+}
+
+// Serialize only the test callback and its explicit arguments. No app hooks required.
+async function page(fn, ...args) {
+    const expression = "(" + fn.toString() + ")(..." + JSON.stringify(args) + ")";
+    const r = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: true});
+    if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+}
+
+const seen = (selector, timeout) => until(() =>
+    page(s => !!document.querySelector(s), selector), selector, timeout);
+const enabled = selector => until(() => page(s => {
+    const el = document.querySelector(s);
+    return !!el && !el.hidden && !el.matches(":disabled");
+}, selector), "enabled " + selector);
+const pageText = () => page(() => document.body.innerText);
+const expectText = re => until(async () => re.test(await pageText()), String(re));
+const submit = selector => page(s => document.querySelector(s).form.requestSubmit(), selector);
+const range = (selector, value) => until(() => page((s, n) =>
+    document.querySelector(s)?.valueAsNumber === n, selector, value), selector + "=" + value, 9500);
+
+async function click(selector) {
+    await enabled(selector);
+    await page(s => document.querySelector(s).click(), selector);
+}
+
+async function fill(selector, value, final = false) {
+    await page((s, v, final) => {
+        const input = document.querySelector(s);
+        input.value = v;
+        input.dispatchEvent(new Event("input", {bubbles: true}));
+        if (final) input.dispatchEvent(new Event("change", {bubbles: true}));
+    }, selector, value, final);
+}
+
+async function viewport({width, height, mobile}) {
+    await send("Emulation.setTouchEmulationEnabled", {enabled: mobile});
+    await send("Emulation.setDeviceMetricsOverride", {width, height, mobile, deviceScaleFactor: 1});
+}
+
+async function shot(label, size = view) {
+    const key = size.id + "-" + label;
+    await delay(140);
+    const dimensions = await page(() => ({
+        width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight
+    }));
+    const {data} = await send("Page.captureScreenshot", {format: "png", captureBeyondViewport: false});
+    const png = Buffer.from(data, "base64");
+    await writeFile(join(out, key + ".png"), png);
+    report.shots[key] = {...dimensions, visibleText: await pageText()};
+    if (dimensions.scrollWidth > size.width + 1 || dimensions.width !== size.width) {
+        fail(key + " horizontal overflow", JSON.stringify(dimensions));
+    }
+    assert.equal(png.readUInt32BE(16), size.width, "PNG width: " + key);
+    assert.equal(png.readUInt32BE(20), size.height, "PNG height: " + key);
+}
+
+async function openFresh(options = {}) {
+    await send("Page.navigate", {url: "about:blank"});
+    await send("Storage.clearDataForOrigin", {origin, storageTypes: "all"});
+    hub = Object.assign(newHub(), options);
+    await viewport(view);
+    await send("Page.navigate", {url: origin + "/"});
+    await seen(hub.configured ? "#admin" : "#networks");
+}
+
+async function login(testWrong = false) {
+    await seen("#admin");
+    if (testWrong) {
+        await fill("#admin", "wrong");
+        await submit("#admin");
+        await expectText(/密码不正确|登录失败|密码错误/);
+        assert(!hub.session);
+    }
+    await fill("#admin", password);
+    await submit("#admin");
+    await range("#brightness", hub.light.brightness);
+    assert(hub.session);
+}
+
+async function management() {
+    await click("#manage");
+    await seen("#edit");
+}
+
+async function rapidEdits() {
+    await fill("#brightness", 54);
+    await until(() => hub.writing, "first write in progress");
+    await page(() => {
+        const slider = document.querySelector("#brightness");
+        for (let i = 55; i <= 92; i++) {
+            slider.value = i;
+            slider.dispatchEvent(new Event("input", {bubbles: true}));
+        }
+        slider.dispatchEvent(new Event("change", {bubbles: true}));
+        window.staleValues = [];
+        window.monitor = setInterval(() => {
+            const value = document.querySelector("#brightness")?.valueAsNumber;
+            if (value !== 92) window.staleValues.push(value);
+        }, 16);
+    });
+    await until(() => !hub.writing && hub.light.brightness === 92, "off preset 92");
+    await delay(120);
+    const stale = await page(() => {
+        clearInterval(window.monitor);
+        return window.staleValues;
+    });
+    assert.deepEqual(stale, [], "older response replaced latest slider position");
+    assert(!hub.light.on && !hub.remoteOn);
+    assert.equal(hub.peak, 1);
+    assert(hub.patches.length <= 3, "rapid input uncoalesced");
+    await range("#brightness", 92);
+    pass("39 inputs, no stale overwrite, preset while off", {patches: [...hub.patches], peak: hub.peak});
+}
+
+async function dragDial() {
+    const rect = await page(() => {
+        const dial = document.querySelector("#dial");
+        dial.scrollIntoView({block: "center"});
+        return dial.getBoundingClientRect().toJSON();
+    });
+    const start = hub.patches.length;
+    // Follow the 244-degree arc inside the 284 x 242 design area.
+    for (let i = 0; i < 42; i++) {
+        const theta = (165 + 188 * i / 41) * Math.PI / 180;
+        const x = rect.x + rect.width * (142 + 117 * Math.cos(theta)) / 284;
+        const y = rect.y + rect.height * (133 + 117 * Math.sin(theta)) / 242;
+        if (view.mobile) {
+            const type = i === 0 ? "touchStart" : i === 41 ? "touchEnd" : "touchMove";
+            const touchPoints = i === 41 ? [] : [{x, y, id: 1}];
+            await send("Input.dispatchTouchEvent", {type, touchPoints});
+        } else {
+            const type = i === 0 ? "mousePressed" : i === 41 ? "mouseReleased" : "mouseMoved";
+            await send("Input.dispatchMouseEvent", {
+                type, x, y, button: "left", buttons: i === 41 ? 0 : 1, clickCount: 1
+            });
+        }
+        await delay(view.mobile ? 1 : 7);
+    }
+    const last = await page(() => document.querySelector("#brightness").valueAsNumber);
+    assert(last >= 80 && last <= 85, "unexpected dial position: " + last);
+    await until(() => !hub.writing && hub.light.brightness === last, "dial release " + last);
+    const count = hub.patches.length - start;
+    assert.equal(hub.peak, 1);
+    assert(count > 0 && count <= 7, "drag write count: " + count);
+    pass("pointer drag, release sends final value", {count, last, peak: hub.peak});
+    await page(() => scrollTo(0, 0));
+}
+
+async function controls() {
+    await openFresh();
+    await shot("login");
+    await login(true);
+    await shot("off");
+    assert.deepEqual(await page(() => ["#brightness", "#cct"].map(s => {
+        const el = document.querySelector(s);
+        return [el.min, el.max];
+    })), [["1", "100"], ["2700", "5000"]]);
+    assert(await page(() => document.querySelector("#power").disabled));
+    await rapidEdits();
+    await fill("#cct", 4200, true);
+    // Navigate immediately. Both the live edit and its release must drain before leaving.
+    await management();
+    assert(!hub.writing && hub.light.cct_k === 4200, "off CCT lost on navigation");
+    assert(!hub.light.on);
+    await click("#back");
+    await range("#cct", 4200);
+
+    // Simulate the physical key and compare the two design viewports at the agreed values.
+    pressSW2({on: true, brightness: 53, cct_k: 3286});
+    await range("#brightness", 53);
+    await range("#cct", 3286);
+    await enabled("#power");
+    assert.deepEqual(await page(() => ["#pct", "#kelvin"].map(s =>
+        document.querySelector(s).textContent)), ["53", "3286"]);
+    await shot("home");
+    if (view.mobile) {
+        const narrow = {id: "narrow", width: 320, height: 640, mobile: true};
+        await viewport(narrow);
+        try { await shot("home", narrow); }
+        finally { await viewport(view); }
+    }
+    pass("mock SW2 poll and design frame at 53%, 3286 K");
+
+    for (const [k, label] of [[2700, "warm"], [4000, "neutral"], [5000, "cool"]]) {
+        const selector = '[data-k="' + k + '"]';
+        await click(selector);
+        await until(() => !hub.writing && hub.light.cct_k === k, "CCT preset " + k);
+        await range("#cct", k);
+        assert.equal(await page(s => document.querySelector(s).getAttribute("aria-pressed"), selector), "true");
+        assert.equal(hub.light.brightness, 53);
+        await shot(label);
+    }
+    pass("warm, neutral, cool presets");
+    await dragDial();
+
+    hub.mode = "limited";
+    pressSW2({brightness: 100, cct_k: 3500});
+    await range("#brightness", 100);
+    await expectText(/已限亮/);
+    await expectText(/84%/);
+    await shot("limited");
+    assert.equal(hub.light.brightness, 100);
+    await click("#supply");
+    await expectText(/15\s*V/);
+    await expectText(/27\s*W/);
+    await shot("supply");
+    await click("#back");
+    await range("#brightness", 100);
+    await click("#power");
+    await until(() => !hub.writing && !hub.light.on, "power off");
+    assert.equal(hub.light.brightness, 100);
+    assert(!hub.remoteOn);
+    hub.mode = "weak";
+    pressSW2({brightness: 75});
+    await range("#brightness", 75);
+    await expectText(/仅支持设备维护/);
+    assert(await page(() => document.querySelector("#brightness").disabled));
+    await shot("weak");
+    pass("limited input / 9 V maintenance / power off");
+
+    hub.mode = "normal";
+    hub.offline = true;
+    await until(() => hub.failedReads, "simulated disconnect");
+    await expectText(/连接中断/);
+    await shot("offline");
+    hub.offline = false;
+    pressSW2({brightness: 39, cct_k: 3100});
+    await range("#brightness", 39);
+    await range("#cct", 3100);
+    await enabled("#brightness");
+    await shot("reconnected");
+    hub.session = false;
+    await seen("#admin", 10500);
+    await login();
+    await range("#brightness", 39);
+    pass("disconnect, automatic recovery, session expired, re-login");
+}
+
+async function unsetPower() {
+    await openFresh({settings: {full_mw: 0, idle_mw: 0}});
+    await login();
+    await expectText(/请先设置灯具功率/);
+    assert(await page(() => ["#power", "#brightness", "#cct", "[data-k]"].every(s =>
+        document.querySelector(s).disabled)));
+    await shot("unset");
+    await click("#action");
+    await seen("#lamp-full");
+    assert.equal(await page(() => document.querySelector("#lamp-full").value), "");
+    await fill("#lamp-full", 36);
+    await fill("#lamp-idle", 1);
+    await submit("#lamp-full");
+    await expectText(/灯具功率已保存/);
+    await click("#back");
+    await enabled("#brightness");
+    assert(!hub.light.on && !hub.remoteOn);
+    pass("unset lamp power locks controls and offers setup");
+}
+
+async function settings() {
+    await openFresh();
+    await login();
+    await click("#supply");
+    await click("#lamp-power");
+    await seen("#lamp-full");
+    await shot("lamp-power");
+    await fill("#lamp-full", 10);
+    await fill("#lamp-idle", 14);
+    await submit("#lamp-full");
+    await expectText(/待机功率须小于满亮功率/);
+    assert.equal(hub.settings.full_mw, 36000);
+    await fill("#lamp-full", 38.4);
+    await fill("#lamp-idle", 0.6);
+    await submit("#lamp-full");
+    await expectText(/灯具功率已保存/);
+    assert.deepEqual(hub.settings, {full_mw: 38400, idle_mw: 600});
+    await shot("saved");
+    await click("#back");
+    await seen("#brightness");
+    pressSW2({on: true, brightness: 66});
+    await range("#brightness", 66);
+    await management();
+    await click("#lamp-power");
+    await seen("#lamp-full");
+    await submit("#lamp-full");
+    await expectText(/灯具功率已保存/);
+    assert(!hub.light.on && hub.patches.some(p => p.on === false));
+    await click("#back");
+    pass("saved same lamp power still turns off");
+
+    await management();
+    await shot("manage");
+    await click("#maintenance");
+    await expectText(/Aureveil-MOCK/);
+    await shot("maintenance");
+    const secretType = () => page(() => document.querySelector("#secret").type);
+    assert.equal(await secretType(), "password");
+    await click('[data-toggle="secret"]');
+    assert.equal(await secretType(), "text");
+    await click('[data-toggle="secret"]');
+    assert.equal(await secretType(), "password");
+    await click("#back");
+    await click("#edit");
+    await seen(".network");
+    await shot("edit");
+    await click("#back");
+    await click("#logout");
+    await seen("#admin");
+    assert(!hub.session);
+    pass("lamp input config, maintenance, Wi-Fi edit and logout");
+}
+
+async function connect(expected, label) {
+    await fill("#wifi", "mock-wifi");
+    await submit("#wifi");
+    // The connection-in-progress notice also contains “配网成功后”.
+    await until(() => page(() => document.querySelector("h1")?.textContent === "Wi-Fi 配网成功"),
+        "Wi-Fi success screen");
+    assert((await pageText()).includes("已连接到 " + expected));
+    assert(hub.setupOk && hub.status.ssid === expected);
+    await shot(label);
+}
+
+async function setup() {
+    await openFresh({configured: false});
+    await seen(".network");
+    assert.equal(await page(() => document.querySelectorAll(".network").length), 2);
+    await expectText(/Test <Open> & Wi-Fi/);
+    await shot("setup");
+    await fill("#admin", password);
+    await connect(wifi, "configured");
+    pass("first setup, duplicate SSID, escaped SSID");
+
+    await openFresh();
+    await login();
+    await management();
+    await click("#edit");
+    await seen(".network");
+    await click("#hidden");
+    await fill("#ssid", "Mock Next");
+    await connect("Mock Next", "switched");
+    pass("hidden SSID Wi-Fi change");
+}
+
+async function ota(mode) {
+    await openFresh({ota: mode});
+    await login();
+    await management();
+    await click("#firmware");
+    await seen("#file");
+    if (mode === "ok") await shot("firmware");
+    const {root} = await send("DOM.getDocument");
+    const {nodeId} = await send("DOM.querySelector", {nodeId: root.nodeId, selector: "#file"});
+    await send("DOM.setFileInputFiles", {nodeId, files: [dummyFile]});
+    await enabled("#install");
+    if (mode === "ok") await shot("firmware-selected");
+    await click("#install");
+    await until(() => hub.otaCount === 1, "mock OTA binary uploaded");
+    const result = {ok: /固件更新成功/, rollback: /回退|回滚/, error: /模拟 OTA 写入失败/};
+    await expectText(result[mode]);
+    await shot("ota-" + mode);
+    assert(!await page(() => sessionStorage.getItem("hub-update")));
+    pass("simulated firmware upload " + mode);
+}
+
+async function scenario(name, fn) {
+    try {
+        await fn();
+    } catch (e) {
+        fail(name, e.stack);
+        try {
+            await shot("failure-" + name);
+            console.error("On screen:", (await pageText()).slice(0, 550));
+        } catch (captureError) {
+            console.error("Unable to capture failed screen:", captureError.message);
+        }
+    }
+}
+
+try {
+    console.log("SIMULATED HUB. Screenshots and report:", out);
+    await launch();
+    for (view of views) {
+        await scenario("controls", controls);
+        await scenario("unset", unsetPower);
+        await scenario("settings", settings);
+        await scenario("setup", setup);
+        if (!flags.has("--skip-ota")) {
+            for (const mode of view.mobile ? ["ok", "error", "rollback"] : ["ok"]) {
+                await scenario("ota-" + mode, () => ota(mode));
+            }
+        }
+    }
+    assert.deepEqual([...report.assets].sort(), [...assets.keys()].sort());
+    pass("offline assets", {files: report.assets});
+} catch (e) {
+    fail("runner", e.stack);
+} finally {
+    browser?.close();
+    chrome?.kill();
+    server.closeAllConnections();
+    server.close();
+    await delay(350);
+    await rm(profile, {force: true, recursive: true, maxRetries: 3, retryDelay: 250});
+    const path = join(out, "report.json");
+    await writeFile(path, JSON.stringify(report, null, 2));
+    console.log(report.passed.length, "passed,", report.failures.length, "failed,",
+        Object.keys(report.shots).length, "mock screenshots.", path);
+}
