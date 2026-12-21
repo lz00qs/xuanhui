@@ -161,8 +161,12 @@ async def discover(h, info):
         await zc.async_close()
 
 
-def credentials(h):
+def credentials(h, *, discover_only=False):
     info = h.api("homekit")
+    if discover_only and info["paired"]:
+        check(info["enabled"] and info["online"] and not info["failed"] and info["controllers"] > 0 and
+              "code" not in info and "payload" not in info, "paired status or redaction mismatch")
+        return info
     check(info["online"] and not info["paired"] and not info["controllers"],
           "offline or already paired, skipping")
     uri = info["payload"]
@@ -278,8 +282,10 @@ def contract(h):
 
 async def verify(h, args):
     original = h.idle()
-    info = credentials(h)
-    contract(h)
+    discover_only = args.discover and not (args.pair or args.toggle)
+    info = credentials(h, discover_only=discover_only)
+    if not discover_only:
+        contract(h)
     if args.toggle:
         import socket
         try:
@@ -392,7 +398,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--control-fd", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--toggle", action="store_true")
-    parser.add_argument("--discover", action="store_true")
+    parser.add_argument("--discover", action="store_true", help="check mDNS, also works alone on paired devices")
     parser.add_argument("--pair", action="store_true", help="pair only an unpaired device, restore and remove")
     parser.add_argument("--light", action="store_true", help="attended low output test")
     parser.add_argument("--ota", action="store_true", help="repeat SW2 OTA while paired")
