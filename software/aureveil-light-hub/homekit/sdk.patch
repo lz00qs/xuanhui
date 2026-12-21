@@ -1,0 +1,369 @@
+diff --git a/components/homekit/esp_hap_core/CMakeLists.txt b/components/homekit/esp_hap_core/CMakeLists.txt
+index 9751536..145c18c 100644
+--- a/components/homekit/esp_hap_core/CMakeLists.txt
++++ b/components/homekit/esp_hap_core/CMakeLists.txt
+@@ -1,11 +1 @@
+-set(HAP_SDK_VER "4.0")
+-execute_process (
+-    COMMAND bash -c "git log --pretty=format:\"%h\" -1"
+-    OUTPUT_VARIABLE GIT_COMMIT
+-    WORKING_DIRECTORY ${COMPONENT_DIR}
+-)
+-#execute_process(COMMAND "git log --pretty=format:\"%h\"" -1 OUTPUT_VARIABLE GIT_COMMIT)
+-set(MFI_VER ${HAP_SDK_VER}-${GIT_COMMIT})
+-message(STATUS ${MFI_VER})
+-
+-
++set(MFI_VER "4.0-613f0a7")
+@@ -63,3 +52,0 @@ target_compile_definitions(${COMPONENT_TARGET} PRIVATE "-D MFI_VER=\"${MFI_VER}\
+-# Added just to automatically trigger re-runs of CMake
+-git_describe(ESP_HOMEKIT_VERSION ${COMPONENT_DIR})
+-message(STATUS "ESP HomeKit SDK Project commit: " ${ESP_HOMEKIT_VERSION})
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_char.c b/components/homekit/esp_hap_core/src/esp_hap_char.c
+index 129b82c..e7193d7 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_char.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_char.c
+@@ -96,0 +97 @@ hap_char_t * hap_get_pending_notif_char()
++    ((__hap_char_t *)hc)->queued = false;
+@@ -105,0 +107,3 @@ static int hap_queue_event(hap_char_t *hc)
++    /* Hub updates and drains on the same HTTP task. The queue holds
++     * pointers, so a pending entry already carries the newest value. */
++    if (((__hap_char_t *)hc)->queued) return HAP_SUCCESS;
+@@ -111,0 +116 @@ static int hap_queue_event(hap_char_t *hc)
++        ((__hap_char_t *)hc)->queued = true;
+@@ -195,0 +201,17 @@ static bool hap_char_str_is_utf8(const char *type_uuid, const char *s)
++/* Reconcile clamped or rejected writes even when the cached value is
++ * already correct. The writing controller needs this event too. */
++int hap_char_correct(hap_char_t *hc, hap_val_t *val)
++{
++    ((__hap_char_t *)hc)->owner_ctrl = 0;
++    if (((__hap_char_t *)hc)->format == HAP_CHAR_FORMAT_BOOL ?
++            hap_char_get_val(hc)->b == val->b : hap_char_get_val(hc)->i == val->i)
++        return hap_queue_event(hc);
++    return hap_char_update_val(hc, val);
++}
++
++void hap_hub_retry_notifications(void)
++{
++    if (hap_event_queue && uxQueueMessagesWaiting(hap_event_queue))
++        hap_send_event(HAP_INTERNAL_EVENT_TRIGGER_NOTIF);
++}
++
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_controllers.c b/components/homekit/esp_hap_core/src/esp_hap_controllers.c
+index 9f480a7..404ecac 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_controllers.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_controllers.c
+@@ -33,0 +34 @@
++#include <esp_hap_pair_verify.h>
+@@ -110 +110,0 @@ int hap_controller_save(hap_ctrl_data_t *ctrl_data)
+-	ctrl_data->valid = true;
+@@ -119,0 +120 @@ int hap_controller_save(hap_ctrl_data_t *ctrl_data)
++    ctrl_data->valid = true;
+@@ -124 +125 @@ int hap_controller_save(hap_ctrl_data_t *ctrl_data)
+-void hap_controller_remove(hap_ctrl_data_t *ctrl_data)
++int hap_controller_remove(hap_ctrl_data_t *ctrl_data)
+@@ -126,2 +127 @@ void hap_controller_remove(hap_ctrl_data_t *ctrl_data)
+-	if (!ctrl_data)
+-        return;
++    if (!ctrl_data) return HAP_SUCCESS;
+@@ -132 +132,3 @@ void hap_controller_remove(hap_ctrl_data_t *ctrl_data)
+-    hap_keystore_delete(HAP_KEYSTORE_NAMESPACE_CTRL, index_str);
++    if (hap_keystore_delete(HAP_KEYSTORE_NAMESPACE_CTRL, index_str) != HAP_SUCCESS)
++        return HAP_FAIL;
++    hap_close_sessions_of_ctrl(ctrl_data);
+@@ -134,0 +137 @@ void hap_controller_remove(hap_ctrl_data_t *ctrl_data)
++    return HAP_SUCCESS;
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_database.c b/components/homekit/esp_hap_core/src/esp_hap_database.c
+index b0662fb..85bc632 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_database.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_database.c
+@@ -231,2 +230,0 @@ int hap_acc_setup_init()
+-    } else {
+-        ESP_MFI_DEBUG(ESP_MFI_DEBUG_INFO, "Setup ID: %s", hap_priv.setup_id);
+@@ -269,0 +268 @@ int hap_database_init(void)
++        if (val_size != sizeof(id)) return HAP_FAIL;
+@@ -271 +270,2 @@ int hap_database_init(void)
+-        hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA, hap_priv.ltska, &val_size);
++        if (hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA,
++                hap_priv.ltska, &val_size) || val_size != sizeof(hap_priv.ltska)) return HAP_FAIL;
+@@ -273 +273,2 @@ int hap_database_init(void)
+-        hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA, hap_priv.ltpka, &val_size);
++        if (hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA,
++                hap_priv.ltpka, &val_size) || val_size != sizeof(hap_priv.ltpka)) return HAP_FAIL;
+@@ -277 +277,0 @@ int hap_database_init(void)
+-        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_ACC_ID, id, sizeof(id));
+@@ -281,2 +281,6 @@ int hap_database_init(void)
+-        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA, hap_priv.ltska, sizeof(hap_priv.ltska));
+-        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA, hap_priv.ltpka, sizeof(hap_priv.ltpka));
++        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA,
++                hap_priv.ltska, sizeof(hap_priv.ltska))) return HAP_FAIL;
++        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA,
++                hap_priv.ltpka, sizeof(hap_priv.ltpka))) return HAP_FAIL;
++        /* Publish the identity only after both keys are committed. */
++        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_ACC_ID, id, sizeof(id))) return HAP_FAIL;
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_ip_services.c b/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
+index d87c1e8..d15a009 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
+@@ -657,2 +657,7 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
+-	if (!write_arr || !status_arr)
+-		goto set_char_end;
++    /* Subscription-only PUTs jump directly to cleanup. */
++    int ret = HAP_SUCCESS;
++    if (!write_arr || !status_arr) {
++        httpd_resp_set_status(req, HTTPD_500);
++        ret = HAP_FAIL;
++        goto set_char_end;
++    }
+@@ -869,0 +875,6 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
++    /* A malformed sibling must not partially switch on this light. */
++    bool invalid_request = include_status;
++    for (i = 1; i < char_cnt; ++i) {
++        if (hap_char_get_parent(write_arr[i].hc) != hap_char_get_parent(write_arr[0].hc))
++            invalid_request = true; /* Do not split a light write around Identify. */
++    }
+@@ -896 +907,7 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
+-			if (hs->write_cb(&write_arr[hs_index], i - hs_index,
++			if (invalid_request) {
++                write_err = true;
++                for (int j = hs_index; j < i; j++) {
++                    *write_arr[j].status = HAP_STATUS_VAL_INVALID;
++                    ((__hap_char_t *)write_arr[j].hc)->owner_ctrl = 0;
++                }
++            } else if (hs->write_cb(&write_arr[hs_index], i - hs_index,
+@@ -920 +936,0 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
+-	int ret = HAP_SUCCESS;
+@@ -1526,8 +1542,8 @@ int hap_register_http_handlers()
+-        httpd_register_uri_handler(hap_priv.server, &hap_pair_setup);
+-        httpd_register_uri_handler(hap_priv.server, &hap_pair_verify);
+-        httpd_register_uri_handler(hap_priv.server, &hap_pairings);
+-        httpd_register_uri_handler(hap_priv.server, &hap_accessories);
+-        httpd_register_uri_handler(hap_priv.server, &hap_characteristics_get);
+-        httpd_register_uri_handler(hap_priv.server, &hap_characteristics_put);
+-        httpd_register_uri_handler(hap_priv.server, &hap_identify);
+-        httpd_register_uri_handler(hap_priv.server, &hap_prepare);
++        if (httpd_register_uri_handler(hap_priv.server, &hap_pair_setup) != ESP_OK) return HAP_FAIL;
++        if (httpd_register_uri_handler(hap_priv.server, &hap_pair_verify) != ESP_OK) return HAP_FAIL;
++        if (httpd_register_uri_handler(hap_priv.server, &hap_pairings) != ESP_OK) return HAP_FAIL;
++        if (httpd_register_uri_handler(hap_priv.server, &hap_accessories) != ESP_OK) return HAP_FAIL;
++        if (httpd_register_uri_handler(hap_priv.server, &hap_characteristics_get) != ESP_OK) return HAP_FAIL;
++        if (httpd_register_uri_handler(hap_priv.server, &hap_characteristics_put) != ESP_OK) return HAP_FAIL;
++        if (httpd_register_uri_handler(hap_priv.server, &hap_identify) != ESP_OK) return HAP_FAIL;
++        if (httpd_register_uri_handler(hap_priv.server, &hap_prepare) != ESP_OK) return HAP_FAIL;
+@@ -1581,0 +1598,16 @@ static bool first_announce_done;
++#include <stdatomic.h>
++static atomic_bool published = true;
++
++int hap_hub_publish(bool enable)
++{
++    published = enable;
++    return enable ? hap_mdns_announce(false) : hap_mdns_deannounce();
++}
++
++int hap_hub_sessions(void)
++{
++    int n = 0;
++    for (int i = 0; i < HAP_MAX_SESSIONS; ++i)
++        if (hap_priv.sessions[i]) ++n;
++    return n;
++}
+@@ -1590,2 +1621,0 @@ int hap_mdns_deannounce(void)
+-            /* Wait for some time for the packets to go out on network */
+-            vTaskDelay(2000 / hap_platform_os_get_msec_per_tick());
+@@ -1599,0 +1630 @@ int hap_mdns_announce(bool first)
++    if (!published) return HAP_SUCCESS;
+@@ -1686 +1717 @@ int hap_mdns_announce(bool first)
+-        first_announce_done = true;
++        first_announce_done = ret == HAP_SUCCESS;
+@@ -1705 +1736 @@ int hap_ip_services_start()
+-    hap_register_http_handlers();
++    if (hap_register_http_handlers() != HAP_SUCCESS) return HAP_FAIL;
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_main.c b/components/homekit/esp_hap_core/src/esp_hap_main.c
+index a06f662..8102d88 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_main.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_main.c
+@@ -180 +180 @@ static void hap_loop_task(void *param)
+-    xQueue = xQueueCreate( 10, sizeof(hap_event_ctx_t) );
++
+@@ -204,0 +205,8 @@ int hap_loop_start()
++        xQueue = xQueueCreate(10, sizeof(hap_event_ctx_t));
++        if (!xQueue) return HAP_FAIL;
++        if (xTaskCreate(hap_loop_task, "hap-loop", hap_priv.cfg.task_stack_size, NULL,
++                        hap_priv.cfg.task_priority, NULL) != pdPASS) {
++            vQueueDelete(xQueue);
++            xQueue = NULL;
++            return HAP_FAIL;
++        }
+@@ -206,2 +213,0 @@ int hap_loop_start()
+-        xTaskCreate(hap_loop_task, "hap-loop", hap_priv.cfg.task_stack_size, NULL,
+-                        hap_priv.cfg.task_priority, NULL);
+@@ -367,0 +374 @@ int hap_start(void)
++        hap_httpd_stop();
+@@ -373,0 +381,2 @@ int hap_start(void)
++        hap_event_queue_deinit();
++        hap_httpd_stop();
+@@ -384,0 +394,2 @@ int hap_start(void)
++        hap_event_queue_deinit();
++        hap_httpd_stop();
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_mdns.c b/components/homekit/esp_hap_core/src/esp_hap_mdns.c
+index 2ccda56..0892bf1 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_mdns.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_mdns.c
+@@ -28 +28 @@
+-static bool mdns_init_done;
++
+@@ -65,21 +65,3 @@ int hap_mdns_serv_stop(hap_mdns_handle_t *handle)
+-int hap_mdns_init()
+-{
+-    int ret = HAP_SUCCESS;
+-    if (!mdns_init_done) {
+-        ret = mdns_init();
+-        if (ret == ESP_OK) {
+-            mdns_hostname_set("MyHost");
+-            mdns_init_done = true;
+-            ESP_MFI_DEBUG(ESP_MFI_DEBUG_INFO, "mDNS initialised");
+-            return HAP_SUCCESS;
+-        }
+-    }
+-    return HAP_FAIL;
+-}
+-
+-int hap_mdns_deinit()
+-{
+-    mdns_free();
+-    mdns_init_done = false;
+-    return HAP_SUCCESS;
+-}
++/* The hub owns the shared responder, hostname and _http service. */
++int hap_mdns_init(void) { return HAP_SUCCESS; }
++int hap_mdns_deinit(void) { return HAP_SUCCESS; }
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_pair_setup.c b/components/homekit/esp_hap_core/src/esp_hap_pair_setup.c
+index a96fb1b..ee9fd1d 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_pair_setup.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_pair_setup.c
+@@ -63,29 +63,4 @@
+-/* Timeout for staying in pairing mode as per HAP Spec R16 */
+-#define HAP_PAIRING_MODE_TIMEOUT_IN_MINS    10
+-#define HAP_PAIRING_MODE_TIMEOUT_IN_TICKS   ((60 * HAP_PAIRING_MODE_TIMEOUT_IN_MINS * 1000) / hap_platform_os_get_msec_per_tick())
+-
+-static void hap_pairing_mode_timeout(TimerHandle_t handle)
+-{
+-    /* De-announce the mDNS service if the pairing mode has timer out */
+-    ESP_MFI_DEBUG(ESP_MFI_DEBUG_WARN, "Pairing Mode timed out. Please reboot the device or re-enable pair setup.");
+-    hap_mdns_deannounce();
+-    hap_report_event(HAP_EVENT_PAIRING_MODE_TIMED_OUT, NULL, 0);
+-}
+-
+-void hap_start_pairing_mode_timer(void)
+-{
+-    if (!hap_priv.pairing_mode_timer) {
+-        hap_priv.pairing_mode_timer = xTimerCreate("hap_pairing_mode_timer", HAP_PAIRING_MODE_TIMEOUT_IN_TICKS,
+-                pdFALSE, NULL, hap_pairing_mode_timeout);
+-    }
+-    if (hap_priv.pairing_mode_timer) {
+-        xTimerStart(hap_priv.pairing_mode_timer, 0);
+-    }
+-}
+-
+-void hap_stop_pairing_mode_timer(void)
+-{
+-    if (hap_priv.pairing_mode_timer) {
+-        xTimerStop(hap_priv.pairing_mode_timer, 0);
+-    }
+-}
++/* The hub advertises while enabled and unpaired. Keep the independent
++ * 40 s exchange timeout and the SDK's failed-attempt limit. */
++void hap_start_pairing_mode_timer(void) {}
++void hap_stop_pairing_mode_timer(void) {}
+@@ -445 +420,4 @@ static int hap_pair_setup_process_exchange(pair_setup_ctx_t *ps_ctx, uint8_t *bu
+-    hap_controller_save(ps_ctx->ctrl);
++    if (hap_controller_save(ps_ctx->ctrl) != HAP_SUCCESS) {
++        hap_prepare_error_tlv(STATE_M6, kTLVError_Unknown, buf, bufsize, outlen);
++        return HAP_FAIL;
++    }
+diff --git a/components/homekit/esp_hap_core/src/esp_hap_pairings.c b/components/homekit/esp_hap_core/src/esp_hap_pairings.c
+index 012e345..ec01ea2 100644
+--- a/components/homekit/esp_hap_core/src/esp_hap_pairings.c
++++ b/components/homekit/esp_hap_core/src/esp_hap_pairings.c
+@@ -71 +71,3 @@ bool hap_is_req_secure(hap_secure_session_t *session)
+-void hap_remove_all_controllers()
++/* Keep the last admin until all subordinate records have been removed.
++ * A failed erase must leave a controller able to retry after reboot. */
++static int remove_controller(hap_ctrl_data_t *ctrl)
+@@ -73,7 +75,12 @@ void hap_remove_all_controllers()
+-	int i;
+-	for (i = 0; i < HAP_MAX_CONTROLLERS; i++) {
+-		if (hap_priv.controllers[i].valid) {
+-			hap_close_sessions_of_ctrl(&hap_priv.controllers[i]);
+-			hap_controller_remove(&hap_priv.controllers[i]);
+-		}
+-	}
++    if (!ctrl) return HAP_SUCCESS;
++    for (int i = 0; i < HAP_MAX_CONTROLLERS; ++i) {
++        hap_ctrl_data_t *other = &hap_priv.controllers[i];
++        if (other != ctrl && other->valid && other->info.perms)
++            return hap_controller_remove(ctrl);
++    }
++    for (int i = 0; i < HAP_MAX_CONTROLLERS; ++i) {
++        hap_ctrl_data_t *other = &hap_priv.controllers[i];
++        if (other != ctrl && other->valid && hap_controller_remove(other) != HAP_SUCCESS)
++            return HAP_FAIL;
++    }
++    return hap_controller_remove(ctrl);
+@@ -95,7 +102,3 @@ static int hap_process_pair_remove(uint8_t *buf, int inlen, int bufsize, int *ou
+-	hap_close_sessions_of_ctrl(ctrl);
+-	hap_controller_remove(ctrl);
+-
+-	if (!is_admin_paired()) {
+-        acc_unpaired = true;
+-        ESP_MFI_DEBUG(ESP_MFI_DEBUG_INFO, "Last Admin controller removed. Removing all other controllers.");
+-		hap_remove_all_controllers();
++    if (remove_controller(ctrl) != HAP_SUCCESS) {
++        hap_prepare_error_tlv(STATE_M2, kTLVError_Unknown, buf, bufsize, outlen);
++        return HAP_FAIL;
+@@ -102,0 +106 @@ static int hap_process_pair_remove(uint8_t *buf, int inlen, int bufsize, int *ou
++    acc_unpaired = !is_accessory_paired();
+@@ -149 +153,2 @@ static int hap_process_pair_add(uint8_t *buf, int inlen, int bufsize, int *outle
+-			ctrl->info.perms = perms;
++            uint8_t old_perms = ctrl->info.perms;
++            ctrl->info.perms = perms;
+@@ -151 +156,5 @@ static int hap_process_pair_add(uint8_t *buf, int inlen, int bufsize, int *outle
+-			hap_controller_save(ctrl);
++            if (hap_controller_save(ctrl) != HAP_SUCCESS) {
++                ctrl->info.perms = old_perms;
++                hap_prepare_error_tlv(STATE_M2, kTLVError_Unknown, buf, bufsize, outlen);
++                return HAP_FAIL;
++            }
+@@ -163 +172,4 @@ static int hap_process_pair_add(uint8_t *buf, int inlen, int bufsize, int *outle
+-		hap_controller_save(ctrl);
++        if (hap_controller_save(ctrl) != HAP_SUCCESS) {
++            hap_prepare_error_tlv(STATE_M2, kTLVError_Unknown, buf, bufsize, outlen);
++            return HAP_FAIL;
++        }
+diff --git a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_char.h b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_char.h
+index 967fede..0c51ef9 100644
+--- a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_char.h
++++ b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_char.h
+@@ -82,0 +83 @@ typedef struct  {
++    bool queued;
+diff --git a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_controllers.h b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_controllers.h
+index 1a341dd..eca3b54 100644
+--- a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_controllers.h
++++ b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_controllers.h
+@@ -57 +57 @@ int hap_controller_save(hap_ctrl_data_t *ctrl_data);
+-void hap_controller_remove(hap_ctrl_data_t *ctrl_data);
++int hap_controller_remove(hap_ctrl_data_t *ctrl_data);
+diff --git a/components/homekit/esp_hap_platform/CMakeLists.txt b/components/homekit/esp_hap_platform/CMakeLists.txt
+index a265723..820edfe 100644
+--- a/components/homekit/esp_hap_platform/CMakeLists.txt
++++ b/components/homekit/esp_hap_platform/CMakeLists.txt
+@@ -1 +1 @@
+-set(srcs src/esp_mfi_aes.c src/esp_mfi_base64.c src/esp_mfi_rand.c src/esp_mfi_sha.c src/hap_platform_httpd.c src/hap_platform_keystore.c src/hap_platform_memory.c src/hap_platform_os.c)
++set(srcs src/esp_mfi_aes.c src/esp_mfi_base64.c src/esp_mfi_rand.c src/esp_mfi_sha.c src/hap_platform_httpd.c src/hap_platform_memory.c src/hap_platform_os.c)
+diff --git a/components/homekit/esp_hap_platform/src/hap_platform_httpd.c b/components/homekit/esp_hap_platform/src/hap_platform_httpd.c
+index 4c5d443..1a4e378 100644
+--- a/components/homekit/esp_hap_platform/src/hap_platform_httpd.c
++++ b/components/homekit/esp_hap_platform/src/hap_platform_httpd.c
+@@ -33,0 +34,2 @@ int hap_platform_httpd_start(httpd_handle_t *handle)
++    extern esp_err_t homekit_accept(httpd_handle_t, int);
++    config.open_fn = homekit_accept;

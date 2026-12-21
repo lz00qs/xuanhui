@@ -2,6 +2,33 @@
 
 ESP32-C3-FH4（4 MB）本地管理页支持 2.4 GHz Wi-Fi 配网、管理密码登录和应用固件 OTA。页面、样式及图标随固件提供，手机直连设备热点时也可使用。
 
+## 接入 Home Assistant 或 Apple 家庭
+
+8 串 SW2 样板从 `sw2-8s-1.17` 起支持 HomeKit。先完成下方的[首次配网](#首次配网)。设备接入路由器后默认发布 `_hap._tcp`，无需设置服务器或安装插件。已有 Wi-Fi 配置的设备升级后直接进入等待配对状态。首次点灯还需按下节填写灯具功率。
+
+1. 让 Home Assistant 与 Hub 在能互通 mDNS 的同一局域网。登录 [Hub 管理页](http://aureveil-hub.local)，打开「设备管理 → 智能家居」，核对设备名末尾的六位标识，复制专属配对码。手机浏览器禁用剪贴板时，可长按选中的数字复制。
+2. 在 Home Assistant 打开[设置 → 设备与服务](https://my.home-assistant.io/redirect/integrations/)，找到已发现的 **Aureveil Light Hub XXXXXX**，选择「配置」，按 [HomeKit Device](https://www.home-assistant.io/integrations/homekit_controller/) 的提示输入八位配对码。可直接在此配对，无需先添加到 Apple 家庭。
+3. 打开灯实体即可开关、调亮度和色温。关灯时调整亮度或色温只更新预设，亮度 0 表示关灯并记住上次非零亮度。设置范围和供电限制仍然有效。重启后保持关灯，正常 OTA、换网或重连会保留配对。
+
+如果选择直接使用 **Apple 家庭**，在「添加配件」中扫描管理页本地生成的二维码，也可以手动输入配对码。开源 SDK 不支持用此码首次配置 Wi-Fi（WAC），可能出现未认证配件提示。请先选择一个平台直接配对。已有绑定时管理页会隐藏配对码，并显示是否有已验证的控制器连接。
+
+未发现设备时先看管理页是否显示「等待配对」，检查无线客户端隔离、跨网段组播和 HA 的 Zeroconf。多台 Hub 同网时也可用路由器分配的地址登录。停用 HomeKit 会撤销广播并断开会话，重新启用后保留绑定。更换平台优先从原平台移除设备。原控制器不可用时，可在「智能家居」确认 **解除 HomeKit 配对**，Hub 会关灯重启，移除全部控制器，保留原配对码、网络、管理员密码、功率和灯光偏好。转交设备时请按下节执行 SW1 恢复出厂，同时清除 HomeKit 身份、控制器和配对码。
+
+管理页使用局域网 HTTP，配对码和二维码均属敏感信息。请在可信网络中操作，不要转发或公开截图。配对码与设备密钥保存在本机 NVS，本项目默认未启用 Flash 加密。
+
+### 开发构建
+
+在本目录使用 ESP-IDF 6.1，首次构建需要联网访问 GitHub 和 ESP 组件仓库，主机需要提供 `patch`。
+
+```sh
+source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
+idf.py -B build-sw2 -DHUB_SW2_SAMPLE=ON build size
+```
+
+[构建脚本](homekit/sdk.cmake)固定 [Espressif ESP HomeKit SDK 613f0a7](https://github.com/espressif/esp-homekit-sdk/tree/613f0a755eccfe7f1ec8f0163e70f151484e5d9b)，校验归档 SHA-256，在构建目录应用[适配补丁](homekit/sdk.patch)。SW2 的组件依赖单独锁在 `dependencies.sw2.lock`。普通版与带载版沿用 `dependencies.lock` 和原有输出限制，不启动 HAP。三种构建共用工作区的 `managed_components` 和 `sdkconfig`，请依次构建。旧配置需核对 `sdkconfig.defaults` 中的端口和 socket 数量。
+
+已绑定的 8 串样板仅使用 `./ota.py --sw2` 更新。详见[协议设计、测试命令和实测结果](tests/homekit/README.md)及[第三方组件说明](homekit/THIRD_PARTY.md)。
+
 ## 灯光与供电验证
 
 阶段 9 的[网页灯控](tests/web/README.md)在登录后打开。用圆盘内的开关或短按 SW2 中键开关灯。拖动圆弧调亮度，滑动色温条或选择暖光、自然光、冷光。关灯时调节只更新预设。点击底部供电状态可查看请求电压、可用电流和预计输入预算，限亮时仍保留用户设定。右上角「设备管理」提供功率与亮度、维护热点、换网、固件更新和退出登录。
@@ -69,4 +96,4 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 
 在本目录编译与硬件匹配的版本。8 串样板运行 `idf.py -B build-sw2 -DHUB_SW2_SAMPLE=ON build`，选择 **build-sw2/aureveil-light-hub.bin**。普通版运行 `idf.py build`，选择 **build/aureveil-light-hub.bin**。登录后进入「设备管理 → 固件更新」，选择应用镜像并点击「安装并重启」。保持供电和网络连接。网页显示上传进度，设备校验镜像后切换备用分区，网页在重启后核对实际运行的固件和分区。同一版本号的调试构建也可以更新。
 
-网页只接受本项目的 ESP32-C3 应用镜像，最大 1700 KiB。上传中断、内容校验失败时保留原分区。新固件验证安全输出、控制任务和配置读写所需的 NVS，并启动网络与 HTTP 后才确认版本。启动自检失败时回滚到可启动的旧分区。管理密码和 Wi-Fi 参数保存在独立的 NVS 分区。重启后再次操作需要重新登录。后续若变更 bootloader 或分区布局，需要再使用 USB 完整烧录。
+网页只接受本项目的 ESP32-C3 应用镜像，最大 1700 KiB。上传中断、内容校验失败时保留原分区。新固件验证安全输出、控制任务和配置读写所需的 NVS，并启动网络与 HTTP 后才确认版本。启动自检失败时回滚到可启动的旧分区。管理密码和 Wi-Fi 参数保存在应用槽之外的共享 NVS 分区。重启后再次操作需要重新登录。后续若变更 bootloader 或分区布局，需要再使用 USB 完整烧录。

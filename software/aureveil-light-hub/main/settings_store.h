@@ -14,3 +14,4 @@ lamp_input_t settings_read_lamp_input(void);
 esp_err_t settings_write_lamp_input(lamp_input_t input);
 esp_err_t settings_network_commit(nvs_handle_t net, const void *candidate, size_t size);
 esp_err_t settings_erase(void);
+esp_err_t settings_clear_namespace(const char *space);

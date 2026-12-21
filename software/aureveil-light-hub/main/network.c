@@ -315,7 +315,11 @@ void network_start(void)
     load_maintenance();
     ESP_ERROR_CHECK(mdns_init());
     ESP_ERROR_CHECK(mdns_hostname_set("aureveil-hub"));
-    ESP_ERROR_CHECK(mdns_service_add("Aureveil Light Hub", "_http", "_tcp", 80, NULL, 0));
+    uint8_t mac[6];
+    ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_STA));
+    char name[40];
+    snprintf(name, sizeof(name), "Aureveil Light Hub %02X%02X%02X", mac[3], mac[4], mac[5]);
+    ESP_ERROR_CHECK(mdns_service_add(name, "_http", "_tcp", 80, NULL, 0));
     ESP_ERROR_CHECK(xTaskCreate(network_worker, "hub_wifi", 5120, NULL, 4, NULL) == pdPASS ?
                     ESP_OK : ESP_ERR_NO_MEM);
 }

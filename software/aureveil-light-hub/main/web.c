@@ -18,6 +18,8 @@
 #include "web_assets.h"
 #ifdef HUB_SW2_SAMPLE
 #include "sw2_sample.h"
+#include "homekit.h"
+#include "esp_system.h"
 #endif
 #ifdef HUB_LOAD_BENCH
 #include "bench.h"
@@ -110,6 +112,7 @@ static esp_err_t status_get(httpd_req_t *r)
     cJSON_AddBoolToObject(o, "authenticated", authenticated);
 #ifdef HUB_SW2_SAMPLE
     if (authenticated) {
+        cJSON_AddBoolToObject(o, "homekit", true);
         cJSON *lamp = lamp_power_json(settings_lamp_input());
         if (lamp && !cJSON_AddItemToObject(o, "lamp_power", lamp)) cJSON_Delete(lamp);
     }
@@ -499,6 +502,26 @@ static esp_err_t configure(httpd_req_t *r, cJSON *body)
 }
 
 #ifdef HUB_SW2_SAMPLE
+static esp_err_t homekit_request(httpd_req_t *r, cJSON *body)
+{
+    if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录");
+    if (!body) return json_reply(r, homekit_status());
+    cJSON *enable = cJSON_GetObjectItemCaseSensitive(body, "enabled");
+    cJSON *reset = cJSON_GetObjectItemCaseSensitive(body, "unpair");
+    cJSON *confirm = cJSON_GetObjectItemCaseSensitive(body, "confirm");
+    if (cJSON_IsBool(enable) && cJSON_GetArraySize(body) == 1) {
+        if (homekit_enable(cJSON_IsTrue(enable))) return json_reply(r, homekit_status());
+    } else if (cJSON_IsTrue(reset) && cJSON_IsTrue(confirm) && cJSON_GetArraySize(body) == 2) {
+        if (homekit_unpair()) {
+            httpd_resp_set_type(r, "application/json");
+            httpd_resp_sendstr(r, "{\"restarting\":true}");
+            vTaskDelay(pdMS_TO_TICKS(700));
+            esp_restart();
+        }
+    } else return web_error(r, "400 Bad Request", "请确认 HomeKit 操作");
+    return web_error(r, "409 Conflict", "无法更新 HomeKit，请检查设备状态");
+}
+
 static esp_err_t lamp_power_post(httpd_req_t *r, cJSON *body)
 {
     // Older clients only send the two power fields. Never reset their limits.
@@ -607,6 +630,7 @@ static esp_err_t post(httpd_req_t *r)
         result = login(r, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
     else if (!strcmp(r->uri, "/api/setup")) result = configure(r, body);
 #ifdef HUB_SW2_SAMPLE
+    else if (!strcmp(r->uri, "/api/homekit")) result = homekit_request(r, body);
     else if (lamp_power) result = lamp_power_post(r, body);
 #endif
 #ifdef HUB_LOAD_BENCH
@@ -622,6 +646,9 @@ static esp_err_t get(httpd_req_t *r)
     if (hub_operation() == HUB_RESETTING)
         return web_error(r, "503 Service Unavailable", "正在恢复出厂");
     if (!strcmp(r->uri, "/api/status")) return status_get(r);
+#ifdef HUB_SW2_SAMPLE
+    if (!strcmp(r->uri, "/api/homekit")) return homekit_request(r, NULL);
+#endif
     if (!strcmp(r->uri, "/api/maintenance")) return maintenance_get(r);
     if (!strcmp(r->uri, "/api/light")) return light_request(r, NULL);
     if (!strcmp(r->uri, "/api/pd")) return pd_get(r);
@@ -646,6 +673,9 @@ void web_start(void)
     hex_encode(random, sizeof(random), boot_id);
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 10240;
+#ifdef HUB_SW2_SAMPLE
+    config.max_open_sockets = 5;
+#endif
     config.max_req_hdr_len = 2048;
     config.lru_purge_enable = true;
     config.uri_match_fn = httpd_uri_match_wildcard;

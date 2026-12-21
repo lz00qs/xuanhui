@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "light_api.h"
+#include "homekit_policy.h"
 #include "pd.h"
 #include "settings.h"
 
@@ -67,7 +68,9 @@ static void check_switch(bool ready)
     assert(cJSON_IsBool(can_start) && !!cJSON_IsTrue(can_start) == ready);
     cJSON_Delete(r);
     if (!ready) {
-        light_patch_t on = {.set_on = true, .on = true, .brightness = 7};
+        homekit_write_t w = {0};
+        assert(homekit_field(&w, HK_BRIGHTNESS, 7) && homekit_field(&w, HK_ON, 1));
+        light_patch_t on = homekit_patch(&w);
         light_view_t ignored;
         assert(!power_light_view(&on, &ignored));
         light_view_t after = view();
@@ -112,9 +115,9 @@ static void check_presets(void)
 
 void vTaskDelay(unsigned ms)
 {
-    assert(ms == POWER_TICK_MS && now <= 15010);
+    assert(ms == POWER_TICK_MS && now <= 16810);
     switch (now) {
-    case 1700: check_switch(false); check_presets(); post(false); mv = 9000; break;
+    case 1700: assert(!power_identify()); check_switch(false); check_presets(); post(false); mv = 9000; break;
     case 1710:
         assert(view().output.sw2.intent.brightness_pct == 30 && view().applied_version == 6);
         input.min_pct = 97;
@@ -172,7 +175,21 @@ void vTaskDelay(unsigned ms)
         puts("PASS BOOT at start, SW1 release, held SW2 cancellation and OTA before first tick");
         post(true); post(true); post(false);
         break;
-    case 9300: check_switch(true); assert(!pins.en); post(true); break;
+    case 9300: {
+        check_switch(true);
+        assert(!pins.en);
+        homekit_write_t w = {0};
+        assert(homekit_field(&w, HK_TEMPERATURE, 250) && homekit_field(&w, HK_ON, 1) &&
+               homekit_field(&w, HK_BRIGHTNESS, 2));
+        light_patch_t p = homekit_patch(&w);
+        light_view_t v = view();
+        uint64_t version = v.version;
+        assert(power_light_view(&p, &v) && v.version == version + 1);
+        assert(v.target.brightness_pct == 97 && v.target.on && v.target.cct_k == 4000);
+        assert(power_light_view(&p, &v) && v.version == version + 1);
+        puts("PASS HAP admission, atomic clamped response and idempotence");
+        break;
+    }
     case 10200:
         assert(pins.en && pins.warm && pins.cool && view().target.on);
         assert(view().target.brightness_pct == 97);
@@ -199,8 +216,21 @@ void vTaskDelay(unsigned ms)
         break;
     case 13200: assert(pins.en && pins.warm && pins.cool); mv = 9000; break;
     case 13210: assert(!pins.en && view().target.on); post(false); mv = 20000; break;
-    case 15000: check_switch(true); assert(!pins.en); pins.en = true; break;
-    case 15010:
+    case 15000:
+        check_switch(true);
+        assert(!pins.en && power_identify() && !power_identify());
+        break;
+    case 16000:
+        assert(pins.en && pins.warm + pins.cool == 342);
+        assert(!view().target.on && view().target.brightness_pct == 98);
+        break;
+    case 16800:
+        check_switch(true);
+        assert(!pins.en && !pins.warm && !pins.cool);
+        puts("PASS HAP Identify obeys admission, never changes memory and turns off");
+        pins.en = true;
+        break;
+    case 16810:
         assert(!pins.en && view().output.state == POWER_BOARD_FAULT);
         check_switch(false);
         puts("PASS OFF cancels PD recovery, EN feedback fault rejects new starts");

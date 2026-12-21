@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #ifdef HUB_SW2_SAMPLE
 #include "freertos/semphr.h"
+#include "homekit_store.h"
 #endif
 #include "freertos/task.h"
 
@@ -71,6 +72,7 @@ static void factory_reset(void)
     web_forget_session();
     network_forget();
 #ifdef HUB_SW2_SAMPLE
+    homekit_store_drain();
     xSemaphoreTake(lamp_write_lock, portMAX_DELAY);
 #endif
     esp_err_t err;

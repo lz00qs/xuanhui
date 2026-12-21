@@ -194,13 +194,101 @@ function showManagement() {
         pair("本地地址",state.ip || location.hostname)+'</div>'+
         '<div class="panel">'+(lamp?item("lamp-power","功率与亮度",lamp.full_mw?
             lamp.full_mw/1000+" W · "+rangeText(lamp):"待设置"):"")+
+        (state.homekit?item("homekit","智能家居","HomeKit"):"")+
         item("maintenance","离线维护热点")+item("edit","修改 Wi-Fi")+item("firmware","固件更新",state.version)+
         '</div>'+btn("logout","退出登录","ghost"));
     byId("back").onclick=()=>showLights();
     byId("edit").onclick=showSetup;
+    if (state.homekit) byId("homekit").onclick=showHomeKit;
     byId("maintenance").onclick=event=>showMaintenance(event.currentTarget);
     byId("firmware").onclick=showFirmware;
     if (lamp) byId("lamp-power").onclick=()=>showLampPower(showManagement);
+}
+function showHomeKit() {
+    render("homekit",section("HomeKit")+'<div id="hk" class="stack" aria-live="polite">正在读取状态…</div>');
+    const panel=byId("hk");
+    byId("back").onclick=showManagement;
+    let epoch=0, previous="", timer;
+    function draw(h) {
+        const key=JSON.stringify([h.name,h.enabled,h.failed,h.online,h.paired,!!h.sessions,h.code,h.payload]);
+        if (key===previous) return;
+        previous=key;
+        const ready=h.enabled && h.online && !h.failed;
+        const status=h.failed?"服务启动异常":!h.enabled?"已停用":!ready?"等待连接 Wi-Fi":h.paired?"已配对":"等待配对";
+        panel.innerHTML='<div class="panel"><div class="line"><span>启用 HomeKit</span>'+
+            `<button id="hk-toggle" role="switch" aria-label="启用 HomeKit" aria-checked="${h.enabled}"></button></div>`+
+            pair("设备",h.name,"name")+pair("状态",status,h.failed?"amber":"cyan")+
+            (ready && h.paired?pair("控制器",h.sessions?"已连接":"未连接","name"):"")+'</div>';
+        if (h.failed) panel.insertAdjacentHTML("beforeend",notice("warn","HomeKit 暂不可用","请尝试重启 Hub，仍可使用网页管理和更新固件。"));
+        else if (!h.enabled) panel.insertAdjacentHTML("beforeend",notice("","已停止发现和控制","重新启用后会保留原有配对。"));
+        else if (h.paired) {
+            panel.insertAdjacentHTML("beforeend",notice("good","HomeKit 已配对","如需更换控制平台，先在原平台移除这台灯具。")+
+                btn("hk-unpair","解除 HomeKit 配对"));
+            byId("hk-unpair").onclick=()=>{
+                if (confirm("解除所有 HomeKit 控制器的配对并关灯重启？Wi-Fi、管理密码和灯光设置将保留。"))
+                    update({unpair:true,confirm:true});
+            };
+        } else if (ready && h.code && h.payload) {
+            panel.insertAdjacentHTML("beforeend",
+                '<div class="field"><label for="hk-code">HomeKit 配对码</label><div class="fieldbox">'+
+                '<input id="hk-code" class="mono" readonly autocomplete="off">'+btn("hk-copy","复制配对码","ghost")+'</div>'+
+                '<small id="hk-hint">仅与可信控制器分享配对码和二维码。</small></div>'+
+                '<div class="group"><strong>Home Assistant</strong><p class="sub">在「设置 → 设备与服务」中找到上方设备，选择 HomeKit Device，输入配对码。</p></div>'+
+                '<a class="button primary" href="https://my.home-assistant.io/redirect/integrations/" target="_blank" rel="noopener noreferrer">打开设备与服务 ↗</a>'+
+                '<div class="group"><strong>Apple 家庭</strong><p class="sub">如选择直接接入 Apple 家庭，点「添加配件」扫描下方二维码。两个平台请先选一个配对。</p></div>'+
+                '<canvas id="hk-qr" role="img" aria-label="Apple 家庭配对二维码"></canvas>');
+            const input=byId("hk-code"), hint=byId("hk-hint");
+            input.value=h.code;
+            byId("hk-copy").onclick=async()=>{
+                try {
+                    await navigator.clipboard.writeText(input.value);
+                    hint.textContent="配对码已复制";
+                } catch {
+                    input.focus();input.select();input.setSelectionRange(0,input.value.length);
+                    let copied=false;
+                    try { copied=document.execCommand("copy"); } catch {}
+                    hint.textContent=copied?"配对码已复制":"已选中配对码，请长按或按 Ctrl / ⌘ + C 复制。";
+                }
+            };
+            const qr=qrcode(0,"M");
+            qr.addData(h.payload,"Alphanumeric");
+            qr.make();
+            const canvas=byId("hk-qr"), n=qr.getModuleCount(), pixel=6;
+            canvas.width=canvas.height=(n+8)*pixel;
+            const ctx=canvas.getContext("2d");
+            ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle="black";
+            for (let y=0;y<n;y++) for (let x=0;x<n;x++)
+                if(qr.isDark(y,x)) ctx.fillRect((x+4)*pixel,(y+4)*pixel,pixel,pixel);
+        }
+        byId("hk-toggle").onclick=()=>update({enabled:!h.enabled});
+    }
+    async function update(body) {
+        if (!panel.isConnected) return;
+        clearTimeout(timer);
+        const id=++epoch;
+        if (body) panel.querySelectorAll("button").forEach(b=>b.disabled=true);
+        try {
+            const h=await api("homekit",body,6000);
+            if (id!==epoch || !panel.isConnected) return;
+            if (h.restarting) {
+                clearSession();
+                render("connect",hero("check","已解除配对","Hub 正在关灯重启，稍后请重新登录。")+btn("retry","重新连接","primary"));
+                byId("retry").onclick=start;
+                return;
+            }
+            if (body) previous="";
+            draw(h);
+        } catch(e) {
+            if (id!==epoch || !panel.isConnected) return;
+            previous="";
+            panel.replaceChildren();
+            if(e.status===401) return requestError(e);
+            panel.innerHTML=notice("warn",e.status?e.message:"暂时无法读取 HomeKit 状态，正在重试…");
+        }
+        timer=setTimeout(()=>update(),2000);
+    }
+    update();
 }
 function requestError(e) {
     if (e.status===401) {

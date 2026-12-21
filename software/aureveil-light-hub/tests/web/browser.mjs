@@ -188,7 +188,7 @@ async function mockAPI(h, req, route, reply) {
     }
     if (route === "status") {
         return reply(200, {...h.status, configured: h.configured, authenticated: auth,
-            lamp_power: auth ? h.settings : undefined});
+            homekit: auth, lamp_power: auth ? h.settings : undefined});
     }
     if (route === "login" && post) {
         if (body.password !== password) return reply(401, "密码不正确");
@@ -212,6 +212,12 @@ async function mockAPI(h, req, route, reply) {
         h.configured = true;
         h.setupOk = true;
         return reply(200, {});
+    }
+    if (route === "homekit") {
+        if (post) h.disabled = !body.enabled;
+        return reply(200, {enabled: !h.disabled, name:"Aureveil Light Hub 123ABC",
+            online: !h.disabled, paired: !!h.paired, sessions: h.paired ? 1 : 0,
+            ...(!h.paired && !h.disabled ? {code:"573-82-614", payload:"X-HM://0077Q6WNZTEST"} : {})});
     }
     if (route === "maintenance") {
         return reply(200, {ssid: "Aureveil-MOCK", password: "mock-only", ip: "192.168.4.1"});
@@ -850,6 +856,28 @@ async function settings() {
 
     await management();
     await shot("manage");
+    await click("#homekit");
+    await seen("#hk-qr");
+    await shot("homekit");
+    assert(await page(() => document.querySelector("#hk-qr").width > 100 &&
+        document.querySelector("#hk-code").value === "573-82-614"));
+    await page(() => {
+        Object.defineProperty(navigator,"clipboard",{value:undefined, configurable:true});
+        document.execCommand = () => false;
+    });
+    await click("#hk-copy");
+    await expectText(/已选中配对码/);
+    await click("#hk-toggle");
+    await expectText(/已停用/);
+    assert(!await page(() => !!document.querySelector("#hk-code")));
+    await click("#hk-toggle");
+    await seen("#hk-qr");
+    hub.paired = true;
+    await expectText(/HomeKit 已配对/);
+    assert(!await page(() => !!document.querySelector("#hk-qr,#hk-code")));
+    await shot("homekit-paired");
+    await click("#back");
+    pass("HomeKit local QR, HTTP copy fallback, toggle and paired redaction");
     await click("#maintenance");
     await expectText(/Aureveil-MOCK/);
     await shot("maintenance");

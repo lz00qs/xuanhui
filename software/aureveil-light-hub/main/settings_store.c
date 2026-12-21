@@ -10,6 +10,22 @@ static esp_err_t remove_key(const char *key)
     return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
 }
 
+esp_err_t settings_clear_namespace(const char *space)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(space, NVS_READONLY, &h);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    nvs_close(h);
+    err = nvs_open(space, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_erase_all(h);
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    return err;
+}
+
 static esp_err_t finish_reset(void)
 {
     // Keep this allowlist independent of board calibration and OTA metadata.
@@ -20,6 +36,10 @@ static esp_err_t finish_reset(void)
         if (err != ESP_OK) return err;
     }
     esp_err_t err = nvs_commit(storage);
+    // All variants must finish an interrupted reset, including after rollback.
+    if (err == ESP_OK) err = settings_clear_namespace("hap_ctrl");
+    if (err == ESP_OK) err = settings_clear_namespace("hap_main");
+    if (err == ESP_OK) err = settings_clear_namespace("hub_homekit");
     if (err == ESP_OK) err = remove_key("reset_pending");
     if (err == ESP_OK) err = nvs_commit(storage);
     return err;

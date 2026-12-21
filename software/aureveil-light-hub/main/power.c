@@ -50,6 +50,27 @@ static void guard_expired(void *arg)
 #endif
 
 #ifdef HUB_SW2_SAMPLE
+// Identify is a short overlay. Never write it into SW2 intent or memory.
+static int64_t identify_until;
+static bool identify_start;
+
+bool power_identify(void)
+{
+    int64_t now = esp_timer_get_time() / 1000;
+    portENTER_CRITICAL(&lock);
+    bool ready = hub_operation() == HUB_NORMAL &&
+                 !identify_until && !sw2.raw && !sw2.report.active &&
+                 (desired.on ? latest.released && latest.sample_source_ready &&
+                               latest.feedback_valid && latest.feedback.en :
+                  sw2_sample_web_ready(&latest, &sw2, hub_operation(), now));
+    if (ready) {
+        identify_start = !desired.on;
+        identify_until = now + (desired.on ? 800 : 1200);
+    }
+    portEXIT_CRITICAL(&lock);
+    return ready;
+}
+
 // Independent deadline while EN is released. Only the control task feeds it.
 enum { SAMPLE_GUARD_US = 350000 };
 bool sample_guard_start(void) { return esp_timer_start_once(guard, SAMPLE_GUARD_US) == ESP_OK; }
@@ -167,6 +188,7 @@ bool power_light_view(const light_patch_t *patch, light_view_t *out)
             return false;
         }
 #ifdef HUB_SW2_SAMPLE
+        identify_until = 0;
         clamp_brightness();
 #endif
         if (!light_same(before, desired)) ++version;
@@ -298,7 +320,7 @@ static void power_task(void *arg)
 #ifdef HUB_SW2_SAMPLE
         lamp_input_t input = lamp_snapshot();
         clamp_brightness();
-        // Only the authenticated light API can raise the intent between
+        // Only a remote target write can raise the intent between
         // scans. Detect that edge before this tick processes local gestures.
         bool web_start = before.on && !ctl.report.sw2.intent.on;
 #endif
@@ -321,6 +343,23 @@ static void power_task(void *arg)
         ctl.report.sw2 = sw2.report;
 #ifndef HUB_LOAD_BENCH
         light_target_t target = desired;
+#ifdef HUB_SW2_SAMPLE
+        // RESET_WAIT is normal while EN is released. Only the initial
+        // OFF -> Identify edge requires RESET_READY via SAMPLE_WEB_START.
+        if (keys || operation != HUB_NORMAL || now >= identify_until ||
+            !latest.sample_source_ready || sw2.report.active || !light_same(before, desired))
+            identify_until = 0;
+        if (identify_until) {
+            if (target.on) {
+                target.cct_k = target.cct_k > 3800 ? LIGHT_WARM_K : LIGHT_COOL_K;
+            } else {
+                web_start = identify_start;
+                identify_start = false;
+                target.on = true;
+                target.brightness_pct = 1;
+            }
+        }
+#endif
 #endif
         portEXIT_CRITICAL(&lock);
         power_state_t previous = ctl.report.state;
@@ -363,6 +402,7 @@ static void power_task(void *arg)
         test_report = bench.report;
         starting_test = false;
 #elif defined(HUB_SW2_SAMPLE)
+        if (!keep || sample.resume_until) identify_until = 0;
         if (!keep) {
             if (desired.on) ++version;
             light_change(&desired, LIGHT_POWER, 0);

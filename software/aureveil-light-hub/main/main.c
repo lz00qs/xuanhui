@@ -1,4 +1,7 @@
 #include "board.h"
+#ifdef HUB_SW2_SAMPLE
+#include "homekit.h"
+#endif
 #include "hub.h"
 #include "pd.h"
 #include "power.h"
@@ -79,7 +82,11 @@ void app_main(void)
         if (board_err != ESP_OK) ESP_LOGE("hub", "PD task unavailable");
     }
     web_start();
-    if (!pending) return;
-    if (board_err != ESP_OK) reject_pending_image(board_err);
-    else ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+    if (pending) {
+        if (board_err != ESP_OK) reject_pending_image(board_err);
+        else ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+    }
+#ifdef HUB_SW2_SAMPLE
+    if (board_err == ESP_OK) homekit_start();
+#endif
 }

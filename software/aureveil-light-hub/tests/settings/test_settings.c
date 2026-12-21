@@ -11,6 +11,7 @@ typedef struct {
     uint8_t marker;
     uint64_t lamp_input;
     bool maintenance;
+    bool hap[3];
 } flash_t;
 
 static flash_t flash, durable;
@@ -22,10 +23,28 @@ static void changed(void) { if (eager) durable = flash; }
 
 esp_err_t nvs_open(const char *space, int mode, nvs_handle_t *handle)
 {
+    const char *names[] = {"hap_ctrl","hap_main","hub_homekit"};
+    for (int i = 0; i < 3; i++) {
+        if (strcmp(space,names[i])) continue;
+        if (mode == NVS_READONLY && !flash.hap[i]) return ESP_ERR_NVS_NOT_FOUND;
+        *handle = i;
+        return ESP_OK;
+    }
     assert(!strcmp(space, "hub") && mode == NVS_READWRITE);
     *handle = 7;
     return ESP_OK;
 }
+void nvs_close(nvs_handle_t h) { assert(h >= 0 && h < 3); }
+
+esp_err_t nvs_erase_all(nvs_handle_t h)
+{
+    assert(durable.marker && h >= 0 && h < 3);
+    if (fail()) return ESP_FAIL;
+    flash.hap[h] = false;
+    changed();
+    return ESP_OK;
+}
+
 esp_err_t nvs_get_u8(nvs_handle_t h, const char *key, uint8_t *v)
 {
     assert(h == 7 && !strcmp(key,"reset_pending"));
@@ -101,7 +120,7 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
 }
 esp_err_t nvs_commit(nvs_handle_t h)
 {
-    assert(h == 7);
+    assert(h == 7 || (h >= 0 && h < 3));
     if (fail()) return ESP_FAIL;
     durable = flash;
     return ESP_OK;
@@ -305,11 +324,11 @@ static void recovery(void)
     const uint64_t custom = durable.lamp_input;
     for (int immediate = 0; immediate <= 1; ++immediate) {
         eager = immediate;
-        for (unsigned f = 1; f <= 11; ++f) {
-            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,custom,true};
+        for (unsigned f = 1; f <= 17; ++f) {
+            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,custom,true,{true,true,true}};
             cut = f;
             step = 0;
-            assert((settings_erase() == ESP_OK) == (f == 11));
+            assert((settings_erase() == ESP_OK) == (f == 17));
             flash = durable;
             bool started = flash.marker || !flash.network;
             cut = 0;
@@ -319,6 +338,7 @@ static void recovery(void)
             if (started) {
                 assert(!flash.network && !flash.lighting && !flash.ble && !flash.marker &&
                        !flash.lamp_input && !flash.maintenance);
+                assert(!flash.hap[0] && !flash.hap[1] && !flash.hap[2]);
                 assert(src == PREF_MISSING && pref_encode(p) == pref_encode(def));
                 expect_lamp(0, 0, 1, 100);
             } else {
@@ -348,7 +368,7 @@ static void recovery(void)
             assert(!flash.lighting && flash.network && !flash.marker);
         }
     }
-    puts("PASS 22 NVS cut points, maintenance and lamp-input erase, setup and reboot");
+    puts("PASS 34 NVS cut points, HomeKit, maintenance and lamp-input erase, setup and reboot");
     assert(hub_claim(HUB_SWITCHING) && !hub_claim(HUB_UPDATING) && !hub_claim(HUB_RESETTING));
     assert(settings_write_lamp_input(range) == ESP_ERR_INVALID_STATE);
     hub_ota_failed();
