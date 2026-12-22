@@ -1,42 +1,59 @@
 # SW2 样板 HomeKit 验收
 
-用户步骤见[固件 README](../../README.md)。以下命令均在 `software/aureveil-light-hub` 执行。验收结论分别标明运行环境，协议客户端通过不代表已经过 Home Assistant 或 Apple 家庭验收。
+用户步骤见[固件 README](../../README.md)。以下命令均在 `software/xuanhui-hub` 执行。验收结论分别标明运行环境，协议客户端通过不代表已经过 Home Assistant 或 Apple 家庭验收。
+
+## 配件身份与语言
+
+仅 8 串 SW2 样板构建包含 HomeKit。首次从旧工程迁移时，先记下灯具设置，在原控制平台移除旧配件，再通过 USB 完整烧录新工程。新命名空间不会读取原配对、网络或灯具设置。重新配网、设置功率和亮度范围后，用新的配对码加入苹果“家庭”或 Home Assistant。
+
+| 检查项 | 预期 |
+| --- | --- |
+| Accessory Name | 默认 `玄晖`，可切换为 `XuanHui`。名称不加型号或 MAC |
+| Manufacturer / Model | `XuanHui` / `XH-HUB-01` |
+| 单机 | `xuanhui-hub.local`，HTTP 与 HAP 的实例名均等于配件名 |
+| 多机 | `xuanhui-hub-xxxx.local`，实例名为 `玄晖 xxxx` 或 `XuanHui xxxx`，后缀取 STA MAC 末两字节的小写十六进制 |
+| mDNS | `_http._tcp` 端口 80，TXT 含 `model=XH-HUB-01`、`path=/`。`_hap._tcp` 端口 5556，TXT 的 `md` 为 `XH-HUB-01`，`id` 对应当前配件 |
+
+网页右上角只设置浏览器语言。要更改配件名，请登录后进入「设备管理 → 智能家居 → 配件名称」或 “Settings → Smart home → Accessory name”。确认后设备关灯并重启，已有的新工程配对、配对码和密钥保留。手动指定的名称或控制平台缓存可能影响页面显示，请用下方发现脚本核实广播。
 
 ## 协议与故障处理
 
-- `homekit.c` 只注册一个标准 Lightbulb。序列号来自 STA MAC，实例名含 MAC 末六位，固件版本取自 `sw2-8s-` 后的数字。HAP On、Brightness、ColorTemperature 对应灯控目标。200 和 370 mired 分别落在 5000 和 2700 K，中间四舍五入。0% 关灯并保留非零亮度，即使同批含 On=true。On=false 和非零亮度同时写入时更新关灯预设。
-- `homekit_policy.c` 验证整组写入，生成一个 `light_patch_t`，经 `power_light_view()` 一次提交。冲突的重复值、越界或与 Identify 混写会被拒绝。开灯沿复用 Web 准入条件。功率不足时保留用户目标，物理限亮见 `/api/light` 的 `power` 和 `output`。目标版本、采纳版本、渐变及 GPIO 回读继续分开。Identify 由电源任务临时执行，关灯时通过准入才允许短暂 1% 提示，亮灯时临时改变色温，不写入偏好。
+- [homekit.c](../../main/homekit.c) 只注册一个标准 Lightbulb。序列号为 STA MAC 的 12 位小写十六进制，固件版本取自 `sw2-8s-` 后的数字。HAP On、Brightness、ColorTemperature 对应灯控目标。200 和 370 mired 分别落在 5000 和 2700 K，中间四舍五入。0% 关灯并保留非零亮度，即使同批含 On=true。On=false 和非零亮度同时写入时更新关灯预设。
+- [homekit-policy.c](../../main/homekit-policy.c) 验证整组写入，生成一个 `light_patch_t`，经 `power_light_view()` 一次提交。冲突的重复值、越界或与 Identify 混写会被拒绝。开灯沿复用 Web 准入条件。功率不足时保留用户目标，物理限亮见 `/api/light` 的 `power` 和 `output`。目标版本、采纳版本、渐变及 GPIO 回读继续分开。Identify 由电源任务临时执行，关灯时通过准入才允许短暂 1% 提示，亮灯时临时改变色温，不写入偏好。
 - 主控任务优先级 7。HAP 工作者和 SDK 循环优先级 3，HAP HTTP 任务优先级 5。工作者每 120 ms 最多排一个回读，特征更新和通知在 HAP HTTP 任务执行。同一特征的待发事件合并，取最终目标，钳制或准入失败时向写入方纠正。断线、重启和重发现只同步现值，不排队重放。
 - 网络模块独占 mDNS 初始化和主机名。配网 STA 就绪后发布服务，掉线、换 IP、OTA 或停用时撤销 HAP 并关闭会话。Web 的 `_http._tcp` 独立保留。HAP 仅接受指向当前 STA IPv4 的连接。SDK 的反初始化不完整，运行中停用会保留监听任务、拒绝新连接，停用后重启则不会启动 SDK。启动失败不重复初始化，管理页报告异常，保留本地灯控、Web 和 OTA。应用完成正常启动确认后才启动 HAP。
 - 补丁取消 SDK 在未配对 10 分钟后撤销广播的行为，保持启用且联网时可发现，保留单次交换超时和失败次数限制。固定的 SDK 版本、归档校验、依赖锁、补丁位置见[开发构建](../../README.md#开发构建)。Web 使用 80 / 32768，HAP 使用 5556 / 32861。16 个 lwIP socket 中，两套 HTTPD 各预留 3 个内部 socket，客户端上限分别为 5 和 4，按上限合计 15。连接状态按 SDK 已验证会话统计，连接数与绑定数可以不同。
-- `homekit_store.c` 在 Wi-Fi 工作时用 `esp_random` 生成设备专属配对码和 Setup ID，校验后保存到 `hub_homekit`。SDK 仅可操作 `hap_main` 和 `hap_ctrl`。禁止 SDK 格式化共享分区。已有记录损坏时停止服务，不自动清空或换码。SW1 在原恢复出厂标记保护下清理三个命名空间。
-- 管理员登录后 `GET /api/homekit` 读取状态，响应禁止缓存。只有启用、在线且未配对时返回码和本地二维码载荷。POST 还需 `X-Hub-Request: 1`，传 `{"enabled":false}` 或 `{"enabled":true}` 切换。确认解除使用 `{"unpair":true,"confirm":true}`，复用 OTA 排他、渐灭、输出校验和偏好写入，只清除 `hap_ctrl`，随后重启。此操作会移除所有绑定，不要在有其他用户的设备上用来清理单个控制器。
+- [homekit-store.c](../../main/homekit-store.c) 在 Wi-Fi 工作时用 `esp_random` 生成设备专属配对码和 4 字符 Setup ID（大写英文字母和数字）。配对信息、启用标志和配件语言分别保存在 `xh_homekit` 下的 `xh_setup_v1`、`xh_enabled`、`xh_language`。SDK 的逻辑名称 `hap_main`、`hap_ctrl` 映射到 `xh_hap_main`、`xh_hap_ctrl`。SDK 无权格式化共享分区。已存配对信息损坏时停止服务，语言偏好缺失或不可读时默认中文。SW1 恢复出厂时清理三个命名空间。
+- 管理员登录后带 `X-XH-Session` 请求 `GET /api/homekit`，核对 `language`、`name`、`instance`、`manufacturer`、`model` 和在线、配对状态。响应禁止缓存。只有启用、在线且未配对时返回码和本地二维码载荷。POST 还需 `X-XH-Request: 1`，传 `{"enabled":false}` 或 `{"enabled":true}` 切换。更改名称单独传 `{"language":"zh"}` 或 `{"language":"en"}`，重复选择当前值直接返回状态。语言无效或混合多项操作返回 400。
+- 确认解除使用 `{"unpair":true,"confirm":true}`，复用 OTA 排他、渐灭、输出校验和偏好写入，只清除 `xh_hap_ctrl`，随后重启。此操作会移除所有绑定，不要在有其他用户的设备上用来清理单个控制器。
 
 ## 主机回归和构建
 
 ```sh
 source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
 idf.py build size
-idf.py -B build-load -DHUB_LOAD_BENCH=ON build size
-idf.py -B build-sw2 -DHUB_SW2_SAMPLE=ON build size
+idf.py -B build-load -DXH_LOAD_BENCH=ON build size
+idf.py -B build-sw2 -DXH_SW2_SAMPLE=ON -DXH_MULTI_DEVICE=OFF build size
 set -e
 for suite in board pd power light sw2 settings load api homekit; do
     sh "tests/$suite/run.sh"
 done
-sh tests/sw2/run_sample.sh
+sh tests/sw2/run-sample.sh
 for suite in power light sw2 settings load api homekit; do
     SANITIZE=1 sh "tests/$suite/run.sh"
 done
-SANITIZE=1 sh tests/sw2/run_sample.sh
+SANITIZE=1 sh tests/sw2/run-sample.sh
 node --test tests/web/*.test.mjs
 node tests/web/browser.mjs
 ```
 
-浏览器环境准备见 [Web 测试](../web/README.md)。以上回归均通过。主机覆盖全部 171 档 mired、六种字段顺序、重复和冲突写入、低压与未配置拒绝、渐灭、Identify、急停、保护与 OTA 排他。还覆盖一万次配对信息生成、旧 NVS 缺省、停用重启、命名空间隔离、34 个恢复出厂中断点、读写异常和上下线决策。启动失败和 IP 改变通过策略模拟。构建 SW2 后，主机测试还会编译已打补丁的 SDK 配对处理代码，注入存储失败，检查权限回退、最后一位管理员的删除顺序及其他绑定保留。尚未准备 SDK 时脚本会提示跳过该组。Web 单元测试 14 项，桌面和手机浏览器模拟共 49 项通过，使用合成配对数据。
+需要验证多机时另执行 `idf.py -B build-sw2 -DXH_SW2_SAMPLE=ON -DXH_MULTI_DEVICE=ON build`。该选项保留在构建缓存中，回到单机请显式传 `-DXH_MULTI_DEVICE=OFF`。两种样板包同名，请分别保存。
 
-### ESP-IDF 6.1 / ESP32-C3 构建记录
+浏览器环境准备见 [Web 测试](../web/README.md)。主机覆盖全部 171 档 mired、六种字段顺序、重复和冲突写入、低压与未配置拒绝、渐灭、Identify、急停、保护与 OTA 排他。还覆盖一万次配对信息生成、空 NVS 默认中文、双向切换语言后模拟重启并保留配对、停用重启、命名空间隔离、34 个恢复出厂中断点、读写异常和上下线决策。启动失败和 IP 改变通过策略模拟。构建 SW2 后，主机测试还会编译已打补丁的 SDK 配对处理代码，注入存储失败，检查权限回退、最后一位管理员的删除顺序及其他绑定保留。尚未准备 SDK 时脚本会提示跳过该组。浏览器模拟使用合成配对数据，覆盖界面与配件语言独立切换、取消和已配对时双向改名。
 
-单位为字节。每个 OTA 槽 1,740,800 字节，分区表和回滚配置保持不变。DRAM 总计按 `idf.py size`，包含驻 RAM 代码。
+### 改名前的 ESP-IDF 6.1 / ESP32-C3 构建记录
+
+此前 Web 单元测试 14 项、桌面和手机浏览器模拟 49 项通过。以下为当时的构建大小，当前镜像请看本次构建输出。单位为字节。每个 OTA 槽 1,740,800 字节，分区表和回滚配置保持不变。DRAM 总计按 `idf.py size`，包含驻 RAM 代码。
 
 | 构建 | 应用 bin | 单槽剩余 | DRAM 总计 | .data + .bss |
 | --- | ---: | ---: | ---: | ---: |
@@ -49,23 +66,38 @@ SW2 增加 177,264 字节 Flash，DRAM 增加 4,312 字节，其中静态数据�
 
 ## 局域网自动验收
 
-需要绑定的 Mac、钥匙串中已有管理员凭据、可信的同一局域网和已升级的 SW2 样板。脚本用系统 Python 核对 MAC 并登录，控制器环境只通过匿名管道接收短期会话。运行时会使浏览器原有的管理会话失效。先确认没有其他人操作，保持关灯。以下每次运行都核对绑定和实际固件，已有配对时不启动新配对。
+需要同一可信局域网、已运行玄晖 SW2 固件且启用 HomeKit 的样板，以及已执行 `./ota.py --setup 设备IP` 和 `./ota.py --check` 的 Mac。脚本用系统 Python 核对 MAC 并登录，控制器环境只通过匿名管道接收短期会话。运行时会使浏览器原有的管理会话失效。先确认没有其他人操作，保持关灯。以下每次运行都核对绑定和实际固件，已有配对时不启动新配对。
 
 ```sh
-/opt/homebrew/bin/python3.13 -m venv /private/tmp/av-hk-venv
-/private/tmp/av-hk-venv/bin/pip install aiohomekit==4.0.1
-controller=/private/tmp/av-hk-venv/bin/python
-/usr/bin/python3 -Bu tests/homekit/device.py --controller-python "$controller" --discover
+/opt/homebrew/bin/python3.13 -m venv /private/tmp/xh-hk-venv
+/private/tmp/xh-hk-venv/bin/pip install aiohomekit==4.0.1
+controller=/private/tmp/xh-hk-venv/bin/python
+/usr/bin/python3 -Bu tests/homekit/device.py --controller-python "$controller" --discover --expect-language zh
+```
+
+首次默认中文时执行上面的发现检查。若当前为英文，先改用 `--expect-language en`。该参数只断言当前语言，不修改设备。
+
+1. 在网页右上角切换界面语言，核对配件名称和广播保持不变。在配件名称设置中试一次取消，核对设备未重启。如当前配件名为英文，下两步按相反顺序执行。
+2. 确认切换为英文。待重启、重新入网且 HomeKit 在线后，运行 `/usr/bin/python3 -Bu tests/homekit/device.py --controller-python "$controller" --discover --expect-language en`。对照切换前的发现输出检查 `c#` 更新和 `sf` 保持。已配对时另核实原控制器可重新连接，配件 ID 和控制器数量保持，接口不暴露配对信息。
+3. 切回中文，等待服务稳定，再运行中文命令。多机版同时核对两项服务的相同实例后缀和主机名。避开启动、重新入网和服务刚启用时的主动广播，稍后再用空缓存复测。
+
+### 临时配对和灯控
+
+仅在未正式绑定控制器的测试样板上运行以下临时配对命令。已正式配对时只执行上面的发现检查。
+
+```sh
 /usr/bin/python3 -Bu tests/homekit/device.py --controller-python "$controller" --pair --toggle --hold 120
 ```
 
-- 不加测试选项只登录回读。单独使用 `--discover` 时新建空缓存，核对两项 mDNS 服务、同一主机、设备身份、端口和状态标志。未配对时还检查 Setup Hash 和二维码载荷。正式配对后只读检查服务与凭据隐藏，不发送管理写请求，也不创建控制器。测试稳定运行时的发现，请避开启动、重新入网和服务刚启用时的主动广播。
+- 不加测试选项只登录回读。单独使用 `--discover` 时新建空缓存，核对两项 mDNS 服务、同一主机、设备身份、端口和状态标志。未配对时还检查 Setup Hash 和二维码载荷。正式配对后只读检查服务与凭据隐藏，不发送管理写请求，也不创建控制器。
 - 配对测试使用内存临时身份，核对特征、事件、连续调色、预设和新会话。测试后还原预设，只有核实控制器列表中仅有本次身份才清理。不要强制中断，进程被杀或网络中断可能使内存中的身份丢失。
 - `--toggle` 先停用再启用。与 `--pair` 组合可加 `--hold 秒数` 检查并发访问。默认通过 HAP 移除临时身份。改用 `--unpair` 会走管理页解除路径并重启。
 - 单独选择 `--pair --light` 才会尝试点灯。现场看护、确认功率与低亮度限制后再运行。脚本要求最低亮度不超过 10%，先关灯写入并回读该预设，短暂点亮后以亮度 0 关灯。
-- `--pair --ota --reconnect --hold 65 --unpair` 会调用仓库 `./ota.py --sw2`，再尝试一次不存在的 Wi-Fi 并检查自动回退，需要路由器续租原 IP。此项会造成短时离线和两次重启。不要在已正式配对的设备上执行。
+- `--pair --ota --reconnect --hold 65 --unpair` 会调用仓库 `./ota.py --sw2`，核对重启后的配件 ID、语言和原控制器配对，再尝试一次不存在的 Wi-Fi 并检查自动回退，需要路由器续租原 IP。此项会造成短时离线和两次重启。不要在已正式配对的设备上执行。
 
 ## 8 串样板实测记录
+
+以下所有实测均来自改名前的样板。版本号 1.17 沿用至今，历史镜像哈希和实机结果只适用于当时的构建。新标识、配对存储、双语切换、重新发现和 OTA 后的配对保持仍需实机验收。
 
 ### 临时控制器与配对流程
 
@@ -113,7 +145,7 @@ controller=/private/tmp/av-hk-venv/bin/python
 - 再次 OTA，将对照版所在的 `ota_0` 覆盖为同一正式镜像，启动确认后在第 0、70、150、300 秒各检查一次，随后再独立复核两次。恢复正式镜像后合计 13 次空缓存发现均通过，均匹配绑定样板、Web 80、HAP 5556 和 `sf=0`。早先的间歇超时自行恢复，根因未确定。诊断计数与测试开关未包含在正式固件中。
 - 最终运行 `ota_0`，ELF SHA-256 前缀 `b7aa4b0c37ef`，应用镜像 SHA-256 前缀 `b29fd044deb6`。保留 1 个控制器和 1 条已验证会话。关灯，EN 低，暖冷 0/0，目标与采纳版本一致，预设 80%、3472 K、方向 1。偏好写入失败、DIM 故障、PDM 迟到与失配计数均为 0。
 
-## 待现场验证
+## 历史验收未覆盖的工况
 
 - HA 已有正式配对，未重做 HA 首次发现和输入配对码，也未在 Apple 家庭实际扫码。未覆盖 HA 连续拖动亮度、色温滑杆或测量真实按键到 HA 的延迟。
 - 没有切断样板电源、强制分配新 IP、制造回滚或执行破坏性的 SW1 恢复出厂。实际升级重启和原 IP 重连已测，其余以主机逻辑测试和现有启动机制为依据。未向实机注入 NVS / SDK 启动故障。

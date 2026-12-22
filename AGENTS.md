@@ -1,8 +1,16 @@
-# Aureveil Light 仓库约定
+# 玄晖（XuanHui）仓库约定
+
+## 工程与命名
+
+- 仓库标识为 `xuanhui`，短代号为 `XH`。工程和导出文件使用 `xuanhui-<模块>`，沿用现有修订号。硬件、结构、固件入口见[项目首页](README.md)。
+- 配件名为「玄晖」或「XuanHui」，控制台标题为「玄晖控制台」或「XuanHui Console」。网页语言与设备配件名独立设置。Hub 用于 PCB 型号和相关工程、网络标识，配件名不加 Hub。
+- 固件工程位于 [software/xuanhui-hub](software/xuanhui-hub/README.md)。设备身份和存储命名空间见 [identity.h](software/xuanhui-hub/main/identity.h)。项目宏用 `XH_`，日志标签用 `xh_`。变更设备身份时同步校对固件、网页、OTA 工具和发现测试。
 
 ## 固件测试
 
 优先自动完成编译、主机回归、OTA、状态回读和结果核对。需要现场接线、按键或外接仪表时，尽量合并操作，让脚本接手后续流程。记录实际覆盖的工况和缺少的测量数据。
+
+在固件目录按[开发构建](software/xuanhui-hub/README.md#开发构建)依次构建各版本。8 串 SW2 样板使用 `idf.py -B build-sw2 -DXH_SW2_SAMPLE=ON build`，首次跨工程迁移用 USB 完整烧录。再次更新该样板使用 `./ota.py --sw2`。对照[主机与实机验收](software/xuanhui-hub/README.md#主机与实机验收)区分模拟结果和实测记录。
 
 ## Git 提交信息
 

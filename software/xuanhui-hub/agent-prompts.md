@@ -1,8 +1,8 @@
-# Aureveil Light Hub 固件开发 Prompt
+# 玄晖固件开发 Prompt
 
 在能读到当前工作区的 agent 中，每次发送下面这句话，把 N 换成阶段号。也可以直接复制对应阶段的代码块。前 8 阶段可以在 Figma 交付前完成。阶段 9 需要设计稿，阶段 10 最后做。
 
-> 请读 software/aureveil-light-hub/AGENT_PROMPTS.md 的「共同约定」「实装与接线」和阶段 N，按该阶段的 Prompt 直接修改现有工程、测试并交付验收结果。只做这一阶段。
+> 请读 software/xuanhui-hub/agent-prompts.md 的「共同约定」「实装与接线」和阶段 N，按该阶段的 Prompt 直接修改现有工程、测试并交付验收结果。只做这一阶段。
 
 | 阶段 | 交付结果 | 最重要的验收点 |
 | --- | --- | --- |
@@ -19,15 +19,17 @@
 
 ## 共同约定
 
-- 在仓库根目录查看工作区，按当前磁盘文件开发，固件位于 `software/aureveil-light-hub/`。先读 README、CMake、sdkconfig.defaults 和本阶段涉及的源码，复用前序成果。硬件目录只读。保留已有工作，避免重新生成工程、改写构建产物或批量格式化。
-- 工程使用 ESP-IDF 6.1、C、ESP32-C3-FH4、4 MB Flash。已有 `main/network.c`、`web.c`、`ota.c`、`web/` 和 `pack_web.py`。保留配网、登录、mDNS、USB Serial/JTAG、双 OTA 槽及回滚路径。当前每槽 1700 KiB，以实际分区表为准。
+- 在仓库根目录查看工作区，按当前磁盘文件开发，固件位于 `software/xuanhui-hub/`。先读 README、CMake、sdkconfig.defaults 和本阶段涉及的源码，复用前序成果。硬件目录只读。保留已有工作，避免重新生成工程、改写构建产物或批量格式化。
+- 工程使用 ESP-IDF 6.1、C、ESP32-C3-FH4、4 MB Flash。已有 `main/network.c`、`web.c`、`ota.c`、`web/` 和 `pack-web.py`。保留配网、登录、mDNS、USB Serial/JTAG、双 OTA 槽及回滚路径。当前每槽 1700 KiB，以实际分区表为准。
+- 配件显示名为「玄晖」或「XuanHui」。控制台跟随浏览器或手动选择语言。HomeKit 配件名在「设备管理 → 智能家居」单独设置，切换后关灯重启并保留配对。核对 `_hap._tcp` 和 `_http._tcp` 的实例名、型号 `XH-HUB-01` 与主机名 `xuanhui-hub.local`。多机编译选项 `-DXH_MULTI_DEVICE=ON` 会为服务实例和主机名附加 STA MAC 末四位。
+- 8 串 SW2 样板使用 `idf.py -B build-sw2 -DXH_SW2_SAMPLE=ON build`，单次带载版使用 `idf.py -B build-load -DXH_LOAD_BENCH=ON build`。依次编译。分发各构建目录 `ota/` 下的 `xuanhui-hub-v<版本>.bin`，用镜像实际版本核验。首次从旧工程迁入须通过 USB 烧录、重新配网和配对。按各 README 的步骤重新验收，历史实测记录仅供对照。
 - 灯光控制模块统一处理用户意图，功率管理模块给出允许输出，只有板级驱动写 GPIO/LEDC。按键、Web、BLE、复位提示灯效均走同一输出链。网络、I²C 等待、NVS 写入与灯光更新解耦。出现掉电风险时优先降载。
 - 以下按键时间、记忆策略、Gamma、亮度默认值和预算余量均为建议初值，集中配置。实物色温、R4/R3 装配和 3 A 约束按下节执行。读数缺失时明确显示未知，严格区分请求值、协议能力、估算值与仪表实测值。
 - 每阶段直接完成实现。在固件目录按 README 激活 ESP-IDF，执行 `idf.py build` 和针对本阶段的可重复测试，报告改动文件、命令与结果、应用镜像大小和单槽余量。给出板测步骤、预期读数及尚待验证项。只有实际做过的测试才能写为通过。有条件时记录波形、PD 报文与功率计数据。
 
 ## 实装与接线
 
-依据当前 [Hub 原理图](../../hardware/aureveil-light-hub/aureveil-light-hub.kicad_sch)、[PCB](../../hardware/aureveil-light-hub/aureveil-light-hub.kicad_pcb)、[生产网表](../../hardware/aureveil-light-hub/production/netlist.ipc) 和用户提供的装配信息。**实物优先**。
+依据当前 [Hub 原理图](../../hardware/xuanhui-hub/xuanhui-hub.kicad_sch)、[PCB](../../hardware/xuanhui-hub/xuanhui-hub.kicad_pcb)、[生产网表](../../hardware/xuanhui-hub/production/xuanhui-hub-netlist-r1.0.ipc) 和用户提供的装配信息。**实物优先**。
 
 | 功能 | 接线与约束 |
 | --- | --- |
@@ -41,7 +43,7 @@
 ## 阶段 1 · 板级驱动与安全启动
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 1，遵守共同约定和实装接线。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 1，遵守共同约定和实装接线。
 
 在现有工程增加最小板级驱动。集中定义 GPIO，移除 main.c 的 hellow world 循环。在耗时初始化前让两路 DIM 为低并用 GPIO6 开漏禁止升压。将 GPIO6 配为可读回的开漏模式，预置安全输出，严禁推挽拉高。保持 GPIO5 的 R4 下拉选择和 USB 调试路径。
 
@@ -53,7 +55,7 @@
 ## 阶段 2 · CH224Q 握手、选档与 3 A 限制
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 2。先读实装接线、文末 CH224 手册第 5–7 页和阶段 1 代码。本阶段保持 PWM 为零。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 2。先读实装接线、文末 CH224 手册第 5–7 页和阶段 1 代码。本阶段保持 PWM 为零。
 
 用 ESP-IDF I²C master 在 GPIO8/3 实现 CH224Q 驱动与异步协商状态机。使用 7 位地址 0x22/0x23，有限超时、重试与退避。按实际手册版本解析 0x09 协议状态、0x50 当前 PD 档位可用电流（只读，50 mA/单位，仅 PD 有效）、0x60–0x8F 电源能力。0x0A 只写请求电压。保留原始字节用于诊断。验证能力区的适用条件、布局、长度、字节序和固定 PDO 类型，用有出处的原始样本测试。拒绝把空表、旧表、异常值或非固定 PDO 当成有效固定档。
 
@@ -71,7 +73,7 @@
 ## 阶段 3 · 动态功率预算与 PWM 限载
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 3，复用前两阶段。实现独立、可单测的功率管理模块，让所有灯光输出最终经过它。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 3，复用前两阶段。实现独立、可单测的功率管理模块，让所有灯光输出最终经过它。
 
 统一单位，按整机 USB 输入计算。Icap 取 3 A、有效档位可用电流、已知线材和板级限制中的最小值。处理缺失、过期、越限和零值。Vsafe 取可依赖的输入电压下界。初始预留 10% 输入余量，故 3 A 档的常规整机预算最多按 2.7 A 计算。再扣除主控、Wi-Fi/BLE 峰值和其他固定负载，使用保守的转换效率和板级持续功率上限。区分适配器档位功率与可供 LED 使用的功率。
 
@@ -94,7 +96,7 @@ k = P_need > 0 时取 min(1, P_led / P_need)，否则两路归零
 ## 阶段 4 · Gamma、混光与软开关
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 4。在已有驱动和功率管理之上实现统一灯光控制模块，提供设置开关、切换、设置亮度和色温、读取快照的接口。区分用户目标、渐变中间值和限载后实际输出。所有命令串行处理，避免多任务直接写 PWM。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 4。在已有驱动和功率管理之上实现统一灯光控制模块，提供设置开关、切换、设置亮度和色温、读取快照的接口。区分用户目标、渐变中间值和限载后实际输出。所有命令串行处理，避免多任务直接写 PWM。
 
 出厂关灯，记忆亮度 50%，色温 4000 K。亮度 1–100%，开关独立。色温为实物 2700–5000 K。先在感知亮度域插值，再对总亮度做一次可调 Gamma（初值 2.2，LUT 或等效算法），再分暖冷、按功率预算同比缩放、量化并复核上限。禁止对混光后的两个通道分别做 Gamma。低亮按可测最小有效脉宽校正，避免 1% 被取整成灭灯，供电限制优先。
 
@@ -108,7 +110,7 @@ k = P_need > 0 时取 min(1, P_led / P_need)，否则两路归零
 ## 阶段 5 · SW2 本地控制
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 5。实现可用模拟时钟测试的 SW2 状态机，只向统一灯控模块发送命令。建议每 10 ms 扫描、20–30 ms 去抖，时间按单调时钟累计。保护松手事件，队列繁忙时也能停止连续调节。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 5。实现可用模拟时钟测试的 SW2 状态机，只向统一灯控模块发送命令。建议每 10 ms 扫描、20–30 ms 去抖，时间按单调时钟累计。保护松手事件，队列繁忙时也能停止连续调节。
 
 中键稳定按下后暂不切换。按住不足 600 ms，在确认松开时切换一次开关。达到 600 ms 立即进入调色温，第一次向更冷方向增加，以约 500 K/s 连续调节。下一次有效长按与上一次实际调节方向相反。每次按住只选一次方向，到 2700 或 5000 K 停住，持续按住不折返。若起点已在边界且所选方向越界，改为向区间内部调节。松手即冻结当前色温，取消后续步进，绝不补发短按或继续追赶旧目标。短按、左右键和远端设置均不改变长按方向记忆。
 
@@ -120,9 +122,9 @@ k = P_need > 0 时取 min(1, P_led / P_need)，否则两路归零
 ## 阶段 6 · 灯光记忆与 SW1 恢复出厂
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 6。先读 network.c 中 hub 命名空间的 network blob、RAM 会话和当前 OTA 流程。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 6。先读 network.c 中 xuanhui 命名空间的 xh_network blob、RAM 会话和当前 OTA 流程。
 
-用版本化 NVS 数据保存用户亮度、目标色温和上次有效长按方向。停止调节并稳定约 2 秒后合并写入，只写变化值。上电默认关灯，开灯恢复记忆值。兼容仅有 network 的旧设备，缺失或损坏的灯光记录单独回退默认值。避免保存临时限亮结果、提示灯效、协议协商状态或动画帧。
+用版本化 NVS 数据保存用户亮度、目标色温和上次有效长按方向。停止调节并稳定约 2 秒后合并写入，只写变化值。上电默认关灯，开灯恢复记忆值。仅有 xh_network 时使用默认灯光配置，缺失或损坏的灯光记录单独回退默认值。避免保存临时限亮结果、提示灯效、协议协商状态或动画帧。
 
 SW1 是 GPIO9/BOOT。应用启动且首次稳定松开后才允许计时。运行时按住 5 秒主灯轻闪一下，8 秒轻闪两下提示可松手；在 8 秒至不足 13 秒期间松手并稳定释放 200 ms 才执行一次。早松、按住达到 13 秒、卡键均取消，等待再次释放。根据首次松开边沿确定窗口，去抖后再确认。闪灯使用临时覆盖并遵守功率预算，取消后恢复原状态。无灯电源时仍可执行并记录串口提示。
 
@@ -134,9 +136,9 @@ SW1 是 GPIO9/BOOT。应用启动且首次稳定松开后才允许计时。运�
 ## 阶段 7 · Wi-Fi 回归与灯光 API
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 7。复用现有 network.c、web.c、hub.h，先检查配网、登录、换网、断线重试和 mDNS，再针对实际缺口修改。未配网使用 Aureveil-Hub-XXXX 和 192.168.4.1，成功后切回 STA。已配网设备断线重试已保存配置，换网失败可恢复。灯光控制不等待联网。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 7。复用现有 network.c、web.c、xuanhui-hub.h，先检查配网、登录、换网、断线重试和 mDNS，再针对实际缺口修改。未配网使用 XuanHui-XXXX 和 192.168.4.1，成功后切回 STA。已配网设备断线重试已保存配置，换网失败可恢复。灯光控制不等待联网。
 
-新增受现有管理会话保护的 GET /api/light、POST /api/light。写操作使用 X-Hub-Session 和 X-Hub-Request: 1。支持部分更新，例如 {"on":true,"brightness":60,"cct_k":3500}。校验类型、范围和请求长度，非法请求整体拒绝，重复设置幂等。调参数时未传 on 则保持开关意图。提供状态版本，支持滑杆高频更新合并并保留最后一个值。
+新增受现有管理会话保护的 GET /api/light、POST /api/light。写操作使用 X-XH-Session 和 X-XH-Request: 1。支持部分更新，例如 {"on":true,"brightness":60,"cct_k":3500}。校验类型、范围和请求长度，非法请求整体拒绝，重复设置幂等。调参数时未传 on 则保持开关意图。提供状态版本，支持滑杆高频更新合并并保留最后一个值。
 
 读取接口返回目标开关、亮度、色温、实际输出或估算亮度、渐变状态和版本。附带供电摘要，包含协议、请求档、可用电流、预算、限亮比例及原因、数据可信度。没有测量来源的电压、电流和瓦数注明推定或未知。保留 /api/status 的配网与重启核验兼容性。不要暴露口令、摘要或会话密钥。本阶段交付接口和示例，Figma 页面留到阶段 9。
 
@@ -146,7 +148,7 @@ SW1 是 GPIO9/BOOT。应用启动且首次稳定松开后才允许计时。运�
 ## 阶段 8 · Web OTA 与灯控、供电联调
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 8。检查 main/ota.c、web.c、main.c、web/hub.js、sdkconfig.defaults 和实际分区表，在已有上传、镜像校验、重启核验及回滚流程上补齐联动。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 8。检查 main/ota.c、web.c、main.c、web/xuanhui-hub.js、sdkconfig.defaults 和实际分区表，在已有上传、镜像校验、重启核验及回滚流程上补齐联动。
 
 仅允许已登录管理员上传本项目 ESP32-C3 应用 .bin。按备用槽实际容量限制，分块写入并校验后才切换启动分区。保留同版本不同镜像更新、上传进度、重启后 boot ID、目标槽、镜像标识和 valid 状态核验。错误和掉线要释放更新锁并保留可启动固件。
 
@@ -160,9 +162,9 @@ OTA、恢复出厂和换网互斥。写 Flash 前平滑关灯并禁止高负载�
 ## 阶段 9 · 按 Figma 实现设备 Web 页面
 
 ```text
-请执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 9。设计稿链接或节点为【在这里粘贴 Figma 链接和节点】。先读取相关画板、组件、变量、资源和交互状态，列出对应现有接口。若尚未提供可访问的设计稿，请先索取链接再开始视觉实现。
+请执行 software/xuanhui-hub/agent-prompts.md 阶段 9。设计稿链接或节点为【在这里粘贴 Figma 链接和节点】。先读取相关画板、组件、变量、资源和交互状态，列出对应现有接口。若尚未提供可访问的设计稿，请先索取链接再开始视觉实现。
 
-在 main/web/ 现有 HTML、CSS、JS 和 pack_web.py 构建链上实现设计稿。保留配网、登录、换网、退出、固件上传与重启结果核验。落实开关、亮度、2700–5000 K 色温、设备返回的供电状态和功率限制反馈。限亮时保留用户目标并说明实际输出受限的原因。设计稿与实装范围不一致时以实物约束为准，指出差异。
+在 main/web/ 现有 HTML、CSS、JS 和 pack-web.py 构建链上实现设计稿。保留配网、登录、换网、退出、固件上传与重启结果核验。落实开关、亮度、2700–5000 K 色温、设备返回的供电状态和功率限制反馈。限亮时保留用户目标并说明实际输出受限的原因。设计稿与实装范围不一致时以实物约束为准，指出差异。
 
 所有页面资源随固件压缩打包，手机直连热点、没有互联网也能使用。滑杆拖动限频、松手发送最终值，旧响应不得覆盖新值。通过轻量轮询或现有同步机制反映实体按键操作。处理加载、断线、重新登录、更新失败及回滚状态。
 
@@ -172,9 +174,9 @@ OTA、恢复出厂和换网互斥。写 Flash 前平滑关灯并禁止高负载�
 ## 阶段 10 · BLE 本地控制
 
 ```text
-请最后执行 software/aureveil-light-hub/AGENT_PROMPTS.md 阶段 10。基于 ESP-IDF NimBLE 实现 BLE GATT 本地灯控。先评估双 OTA 槽余量、RAM、Wi-Fi 共存和无线峰值功耗。复用已有灯光指令、功率预算和状态快照。
+请最后执行 software/xuanhui-hub/agent-prompts.md 阶段 10。基于 ESP-IDF NimBLE 实现 BLE GATT 本地灯控。先评估双 OTA 槽余量、RAM、Wi-Fi 共存和无线峰值功耗。复用已有灯光指令、功率预算和状态快照。
 
-定义稳定的服务与特征 UUID、协议版本、字段长度、字节序、错误码和读写通知示例。支持读取状态、设置开关/亮度/2700–5000 K 色温、订阅按键/Web/BLE 引起的状态变化和限亮摘要。控制写入要求加密且已授权绑定。建议由已登录的管理页开启 60 秒配对窗口，只接纳一次新绑定，超时关闭，已绑定手机可离线重连。SW1 恢复出厂同步清除绑定。BLE 首版范围为灯控与状态，沿用现有 Wi-Fi 配网和 Web OTA。
+BLE 广播名使用 XuanHui-XXXX。定义稳定的服务与特征 UUID、协议版本、字段长度、字节序、错误码和读写通知示例。支持读取状态、设置开关/亮度/2700–5000 K 色温、订阅按键/Web/BLE 引起的状态变化和限亮摘要。控制写入要求加密且已授权绑定。建议由已登录的管理页开启 60 秒配对窗口，只接纳一次新绑定，超时关闭，已绑定手机可离线重连。SW1 恢复出厂同步清除绑定。BLE 首版范围为灯控与状态，沿用现有 Wi-Fi 配网和 Web OTA。
 
 验证输入合法性、断线重连、状态通知限频以及 OTA 时的互斥。启用 BLE 后重新核算系统功耗预留，检查无线并发下的限亮行为。新固件本地自检覆盖已启用的 BLE 初始化。
 

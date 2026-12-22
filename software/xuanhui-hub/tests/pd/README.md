@@ -1,29 +1,29 @@
 # 阶段 2 · CH224Q 协商与板测
 
-本阶段只做空载协商。两路 PWM 始终为零，程序不释放 GPIO6，不接灯板。3 A 是 USB-C 整机输入上限，包含控制器和 Wi-Fi。下文分别记录电源公布的能力、芯片命令、推定状态、线上请求和仪表读数。
+本项使用玄晖普通版，只做空载协商。两路 PWM 始终为零，程序不释放 GPIO6，不接灯板。3 A 是 USB-C 整机输入上限，包含控制器和 Wi-Fi。下文分别记录电源公布的能力、芯片命令、推定状态、线上请求和仪表读数。
 
 ## 复测
 
-在 `software/aureveil-light-hub/` 执行以下命令。
+在 `software/xuanhui-hub/` 执行以下命令。
 
 ```sh
 sh tests/board/run.sh
 sh tests/pd/run.sh
 source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
-idf.py build
-python -m esptool --chip esp32c3 image-info build/aureveil-light-hub.bin
+idf.py -B build build
+python -m esptool --chip esp32c3 image-info build/xuanhui-hub.bin
 python "$IDF_PATH/components/partition_table/gen_esp32part.py" build/partition_table/partition-table.bin
 ```
 
-在已绑定的 Mac 上，`./ota.py` 会构建并通过 Wi-Fi 更新应用。单独运行 `/usr/bin/python3 tests/pd/read.py 3` 可每秒读取一次，共三次。脚本复用 [OTA 登录配置](../../README.md#macos-一键-ota)，先核对设备地址和 MAC，再登录、读取 `GET /api/pd` 并退出。仅在可信局域网使用，HTTP 未加密，登录会使原有浏览器会话失效。诊断接口只复制快照，不访问总线，也不写档位。
+核对 ESP32-C3 应用描述符中的工程名为 `xuanhui-hub`。首次迁移按[固件说明](../../README.md)通过 USB 烧录、配网并重新绑定。后续在已绑定的 Mac 上，`./ota.py` 会构建并通过 Wi-Fi 更新应用。单独运行 `/usr/bin/python3 -B tests/pd/read.py 3` 可每秒读取一次，共三次。脚本复用 [OTA 登录配置](../../README.md#macos-一键-ota)，先核对设备地址和 MAC，再登录、读取 `GET /api/pd` 并退出。仅在可信局域网使用，HTTP 未加密，登录会使原有浏览器会话失效。诊断接口只复制快照，不访问总线，也不写档位。
 
 | 文件 | 职责 |
 | --- | --- |
 | [board.h](../../main/board.h)、[ch224q.c](../../main/ch224q.c) | 引脚、I²C 主机、地址探测、连续采样、固定电压写入 |
-| [pd_policy.c](../../main/pd_policy.c) | 帧校验、选择、重试、证据失效和推定 |
+| [pd-policy.c](../../main/pd-policy.c) | 帧校验、选择、重试、证据失效和推定 |
 | [pd.c](../../main/pd.c)、[main.c](../../main/main.c)、[CMakeLists.txt](../../main/CMakeLists.txt) | 独立任务、切档前关断、状态快照及变更事件、启动和构建依赖 |
 | [web.c](../../main/web.c)、[read.py](read.py) | 登录保护的诊断接口、只读采样 |
-| [test_pd.c](test_pd.c)、[test_ch224q.c](test_ch224q.c) | 直接编译生产代码，用原始帧和模拟总线注入错误、拔插及降档 |
+| [test-pd.c](test-pd.c)、[test-ch224q.c](test-ch224q.c) | 直接编译生产代码，用原始帧和模拟总线注入错误、拔插及降档 |
 
 ## 数据来源与判定
 
@@ -49,7 +49,7 @@ python "$IDF_PATH/components/partition_table/gen_esp32part.py" build/partition_t
 
 ## 采样与状态
 
-每 100 ms 采样，连续三次且至少稳定 200 ms 才能请求。先调用 `board_off()`，再写电压。确认写入后重新采样，至少等待 350 ms。若 1.5 s 后电流仍不符，标记回退或超限。稳定的同一组能力最多尝试三次，重试间隔 2 s、4 s。协议失效、供电能力变化、I²C 失联或样本达到 800 ms 时撤销旧证据。通过 `HUB_PD_CHANGED` 通知订阅方，后续灯控还须每次从 `pd_snapshot()` 检查有效期。I²C 和网络互不等待。
+每 100 ms 采样，连续三次且至少稳定 200 ms 才能请求。切档前发布请求状态，调用 `power_wait_off()` 等待功率任务确认本次采样对应的 EN 低、双路 PWM 归零，再写电压。100 ms 内不能确认时终止请求。确认写入后重新采样，至少等待 350 ms。若 1.5 s 后电流仍不符，标记回退或超限。稳定的同一组能力最多尝试三次，重试间隔 2 s、4 s。协议失效、供电能力变化、I²C 失联或样本达到 800 ms 时撤销旧证据。状态变化由 `xh_pd` 记录，并在 `XH_PD_EVENTS` 上发布 `XH_PD_CHANGED`。灯控任务每次调用 `pd_snapshot()` 时还会检查有效期。I²C 和网络互不等待。
 
 - `selected_position` 是从 1 开始的候选序号，`selected_mv` 是选择结果。`last_attempt_mv` 是最近尝试，`requested_mv` 仅表示本轮 0x0A 写入获 ACK。只有 `0x50` 改变或能力消息 ID 变化且重读稳定，才考虑推定。单独出现协议有效位、短暂掉线后恢复或 ACK 都不够。
 - `inferred` 表示电流与目标精确相符且只匹配一个合规固定档。`ambiguous` 表示有多档可能，只保留可能档位中最低的标称电压 `nominal_floor_mv`。0x50 精度为 50 mA，落在相邻量化范围且可能高估、可能匹配被剔除的档位或没有新证据时为 `unproven`，无下界。实际 VBUS 和 RDO 电流没有板载读数，`measured_vbus_mv` 和 `rdo_ma` 保持 `null`。
@@ -57,7 +57,7 @@ python "$IDF_PATH/components/partition_table/gen_esp32part.py" build/partition_t
 
 ## 2026-12-11 样板记录
 
-以下切档试验时 R1、R2 均断开，GPIO6 与 U7 的 EN 隔离。用户确认 C6、C24 实装耐压均为 50 V，阶段 1 测得 U7 第 3 脚和 R21、R22 信号端对地均为 0 V。见[板级记录](../board/README.md)。这些稳态读数未覆盖本次切档瞬态。升压关闭时 VBUS 仍可能经 L4、D4 传到标注为 +36V 的输出端。后续[空载升压试验](../power/README.md)已恢复 R2，R1 仍断开，实装分压对应约 33.18 V。
+以下为迁移前的实测，玄晖固件尚未复测。切档试验时 R1、R2 均断开，GPIO6 与 U7 的 EN 隔离。用户确认 C6、C24 实装耐压均为 50 V，阶段 1 测得 U7 第 3 脚和 R21、R22 信号端对地均为 0 V。见[板级记录](../board/README.md)。这些稳态读数未覆盖本次切档瞬态。升压关闭时 VBUS 仍可能经 L4、D4 传到标注为 +36V 的输出端。后续[空载升压试验](../power/README.md)已恢复 R2，R1 仍断开，实装分压对应约 33.18 V。
 
 1. ESP-IDF 6.1 构建通过，镜像 1,006,320 字节。两个应用分区各 1,700 KiB，每槽剩余 734,480 字节（717.27 KiB，42.19%）。镜像校验和、校验哈希、运行分区和设备报告的 ELF 哈希均已核对。最终 Wi-Fi OTA 从 `ota_1` 到 `ota_0`，已确认有效，ELF SHA-256 前缀 `4d75e5e747f4`。
 2. Mac USB-C 供电。0x22 应答，0x09 = 0x88，0x50 = 0x3C。原始能力帧为 `a1 1f 2c 91 01 2f e2 ad cd 25`，其后 38 个 00，CRC-32 为 `0x25cdade2`。只有位置 1 的 5 V / 3 A，额定 15 W。已请求 5 V，证据不足，状态 `unproven`，无电压下界，保持关灯。
@@ -65,7 +65,7 @@ python "$IDF_PATH/components/partition_table/gen_esp32part.py" build/partition_t
 
 ### 多档充电器空载实测
 
-换用 PD 充电器后，Hub 在地址 0x22 读出 `0x09 = 0x88`、`0x50 = 0x3C`。本次能力帧为 `a1 67 2c 91 81 08 2c d1 02 00 2c b1 04 00 2c 41 06 00 3c 32 dc c0 3c 2d a4 c1 57 bc f4 7e`，随后 18 个 00。CRC-32 已独立核对，完整 48 字节已收入 [test_pd.c](test_pd.c)。
+换用 PD 充电器后，样板在地址 0x22 读出 `0x09 = 0x88`、`0x50 = 0x3C`。本次能力帧为 `a1 67 2c 91 81 08 2c d1 02 00 2c b1 04 00 2c 41 06 00 3c 32 dc c0 3c 2d a4 c1 57 bc f4 7e`，随后 18 个 00。CRC-32 已独立核对，完整 48 字节已收入 [test-pd.c](test-pd.c)。
 
 固定 PDO 位置 1–4 分别为 5、9、15、20 V，每档均公布 3 A。位置 5、6 为非固定 PDO，未使用。无 12 V 固定档，未发出 12 V 测试命令。所有固定档的 0x50 均相同，诊断不能单凭该字段区分电压。下表电压来自用户在同一测点的万用表读数。
 

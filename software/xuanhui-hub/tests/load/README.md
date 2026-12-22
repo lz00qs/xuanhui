@@ -4,7 +4,7 @@
 
 ## 构建、部署与复测
 
-在固件根目录执行。每次运行脚本会重新登录已绑定的设备，之前的管理会话会失效。仅用于可信局域网。
+在 `software/xuanhui-hub/` 执行。先完成离线测试并独立构建 `load-bench-7`。普通版和 SW2 样板版均不含 `/api/bench`。
 
 ```sh
 sh tests/board/run.sh
@@ -15,11 +15,19 @@ sh tests/sw2/run.sh
 sh tests/settings/run.sh
 sh tests/load/run.sh
 SANITIZE=1 sh tests/load/run.sh
+source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
+idf.py -B build-load -DXH_LOAD_BENCH=ON build
+```
+
+首次迁移先按[固件说明](../../README.md)通过 USB 烧录玄晖固件，配网并[重新绑定](../../README.md#macos-一键-ota)。仅在可信局域网上执行以下命令，保持输出关闭。每次登录会使原管理会话失效。
+
+```sh
+./ota.py --check
 ./ota.py --load-bench
 /usr/bin/python3 -B tests/load/bench.py check --samples 5
 ```
 
-测试版通过 `idf.py -B build-load -DHUB_LOAD_BENCH=ON build` 单独编译，版本为 `load-bench-7`。常规构建不包含测试命令、弱上拉或测试控制器。结束全部带载试验后，在输出关断且灯板已断电拆下的条件下重新给 Hub 供电，执行 `./ota.py` 恢复普通版，再运行 `/usr/bin/python3 -B tests/power/verify.py 5`。
+`check` 应确认运行镜像与 `build-load/xuanhui-hub.bin` 一致，拒绝匿名读取和准备命令，五次采样均为空闲禁灯状态。结束全部带载试验后，确认输出关断，断电拆下灯板，重新给控制板供电。执行 `./ota.py` 恢复普通版，再运行 `/usr/bin/python3 -B tests/power/verify.py 5`。
 
 空闲时可[验证灯光 API](../api/README.md)。准备和执行带载试验期间拒绝远端目标写入，断网仍中止试验。空闲断网不再清除本地开关意图。
 
@@ -29,16 +37,14 @@ SANITIZE=1 sh tests/load/run.sh
 
 1. 拔掉全部电源，确认 C34 正端对 GND 接近 0 V 再接灯板或改动仪表。不要带电插拔。万用表用直流电压档测 C34。示波器用已补偿的 ×10 探头，地夹仅接板上 GND。禁止将地夹接到灯负端、SW 或采样电阻两端。
 2. 测升压时 CH1 接 EN，CH2 接 C34 正端。正常上电后保持不按键，灯应全暗，EN 低，C34 接近 20 V。检查冷启动是否误闪。若电压异常、灯珠异常亮、器件发热或异响，立即断电。用高速单次采样检查启动和关断过冲。C34 达到 38 V 停止试验。进一步提高占空比或延长测试前，应复核[暖路 DIM 下冲](../power/README.md#双路-pwm)和实际带载峰值。
-3. 每次只准备一项。先运行 `check` 核对本次启动标识、EN、PWM、镜像和自检，确认 C34 待机实测在 19–21 V。每项命令都要填入同一次启动的读数，不能把 PD 请求值当成实测值。以下变量由操作员按读数填写。
+3. 每次只准备一项。先运行 `check` 核对本次启动标识、EN、PWM、镜像和自检，确认 C34 待机实测在 19–21 V。每条准备命令都要填入同一次启动的读数，不能把 PD 请求值当成实测值。将输出中的 `boot` 和本次实测毫伏值分别赋给 `BOOT`、`C34_MV`。每次重新启动都要更新这两项。
 
 ```sh
 /usr/bin/python3 -B tests/load/bench.py check --samples 3
 /usr/bin/python3 -B tests/load/bench.py boost --boot "$BOOT" --standby-mv "$C34_MV"
-/usr/bin/python3 -B tests/load/bench.py status
-/usr/bin/python3 -B tests/load/bench.py stop
 ```
 
-4. 显示 `armed` 后，在两分钟内短按 SW2 中键一次并松开，建议持续 0.1–0.5 秒。固定脚本启动后按任意键停止。**`local` 模式使用 SW2 控灯，须按 SW1 才能急停**，详见[阶段 5 验收](../sw2/README.md)。每次观察完成后读 `status`，检查 `result`、`saw_en`、`seen_warm`、`seen_cool`、`en_ms`、`pwm_ms` 与即时 EN、PWM。待机至少 5 秒且 C34 回到约 20 V 后才可准备下一项。如停止不及时，直接拔电。
+4. 固定脚本显示 `armed` 后，在两分钟内短按 SW2 中键一次并松开，建议持续 0.1–0.5 秒。启动后按任意键停止。**`local` 模式使用 SW2 控灯，须按 SW1 才能急停**，详见[阶段 5 验收](../sw2/README.md)。`hints` 由 SW1 触发，必须先确认演练保护。每次观察完成后运行 `/usr/bin/python3 -B tests/load/bench.py status`，检查 `result`、`saw_en`、`seen_warm`、`seen_cool`、`en_ms`、`pwm_ms` 与即时 EN、PWM。待机至少 5 秒且 C34 回到约 20 V 后才可准备下一项。如停止不及时，直接拔电。
 
 | 模式 | EN 与 PWM | 通过标准 |
 |---|---|---|
@@ -51,19 +57,19 @@ SANITIZE=1 sh tests/load/run.sh
 | `local` | 最多约 5 秒，接受本次 SW2 手势，SW1 急停 | 先完成 boost，检查短按、调光、调色、归零与超时 |
 | `hints` | 按住 SW1 后第 4.2 秒开始约 5 秒的升压窗口，SW2 急停 | 先完成 boost，5 秒闪一次、8 秒闪两次，演练不清除配置 |
 
-`completed` 只说明固件观测到了预定的控制时序。每级都需要操作员检查仪表和灯珠，再决定是否继续。必须先完成本次启动的 `boost`，10% 还要求同色 2% 已完成，`sweep` 和 `reverse` 要求 `mix` 已完成。上电、取消、供电证据变化或中止均清除前置记录。主动 `stop` 也会清除记录，正常完成后无需额外发送。
+`completed` 只说明固件观测到了预定的控制时序。每级都需要操作员检查仪表和灯珠，再决定是否继续。必须先完成本次启动的 `boost`，10% 还要求同色 2% 已完成，`sweep` 和 `reverse` 要求 `mix` 已完成。上电、取消、供电证据变化或中止均清除前置记录。仅在要取消时运行 `/usr/bin/python3 -B tests/load/bench.py stop`，该操作会清除前置记录。正常完成后将示例的 `boost` 改为下一项模式并更新实测值。
 
 混光、调色、反向和本地控制均运行[阶段 4 灯控算法](../light/README.md)，合计占空比硬上限为 819/8192，现场准备方式与 `boost` 一致。查看 `both_seen`、`changes`、`peak_total` 和 `zero_tail`。两路各自的最大值可能发生在不同时间，合计峰值以 `peak_total` 为准。
 
 ## 控制边界
 
-- 登录保护的 `POST /api/bench` 只接受本次启动标识、固定模式与人工记录的待机电压，或同一启动下的停止命令。每次都需现场短按。状态通过 `GET /api/pd` 的 `bench` 字段读取。
+- 登录保护的 `POST /api/bench` 只接受本次启动标识、固定模式与人工记录的待机电压，或同一启动下的停止命令。每项试验都需按对应模式现场触发，停止命令直接生效。状态通过 `GET /api/pd` 的 `bench` 字段读取。
 - 测试版本在功率任务中使用专用控制器，普通标定表保持空白。原充电器的 5、9、15、20 V 四档同为 3 A，ACK 无法辨认实际档位。测试以人工测量为前提，只在这组固定档位、请求 20 V、可用 3 A、连续稳定 1.5 秒后允许准备。控制器没有独立的实时电压、电流或温度采样。
 - PD 变化、样本达到 300 ms、控制间隔超过 80 ms、Wi-Fi 断开事件、EN 低或按键中止均撤销试验，不自动重试。EN 仅在试验期间使用开漏和片内弱上拉。板级错误锁定到复位。额外的软件定时器在计划窗口外 250 ms 仍未停止时触发重启，不能代替硬件限流与现场断电。
 
 ## 首次部署记录
 
-以下是阶段 4 之前的单色试验记录。现场补充单色 10% 时充电头显示约 2.5 W，未区分冷暖。此数值仅作为该工况的整机输入参考，未扣除控制器待机消耗，也没有测量 LED 电流。
+以下是改名前、阶段 4 之前的单色试验记录。玄晖版尚未在实板上复测。现场补充单色 10% 时充电头显示约 2.5 W，未区分冷暖。此数值仅作为该工况的整机输入参考，未扣除控制器待机消耗，也没有测量 LED 电流。
 
 - ESP-IDF 6.1 普通版、测试版均构建成功。分区表相同。普通版 1,013,888 字节且镜像中没有测试路由。测试版 1,017,808 字节，单槽剩余 722,992 字节。两版应用镜像校验通过。
 - 板级、PD、动态限载及带载控制主机测试通过。PD、动态限载和带载测试另通过 AddressSanitizer 与 UndefinedBehaviorSanitizer。测试输入包含首次升级前实机读取的 CH224Q 能力帧。

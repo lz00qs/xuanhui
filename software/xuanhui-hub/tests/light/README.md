@@ -2,10 +2,10 @@
 
 ## 控制链
 
-- [light.h](../../main/light.h) 提供 `light_set_power`、`light_toggle`、`light_set_brightness`、`light_set_cct`、`light_snapshot`。亮度 1–100%，色温 2700–5000 K，越界拒绝。默认关、50%、4000 K。关灯时调参数只改变记忆，同一启动期间保留。跨启动持久化留给阶段 6。
-- [power.c](../../main/power.c) 用短临界区串行更新目标，连续切换逐次生效。控制任务每 10 ms 取最新目标，快照对应最近完成的控制帧。按键长短按语义和网络写接口分别留给阶段 5、7。
+- [light.h](../../main/light.h) 提供 `light_set_power`、`light_toggle`、`light_set_brightness`、`light_set_cct`、`light_snapshot`。亮度 1–100%，色温 2700–5000 K，越界拒绝。默认关、50%、4000 K。关灯时调参数只改变记忆，跨启动保留规则见[灯光偏好](../settings/README.md)。
+- [power.c](../../main/power.c) 用短临界区串行更新目标，连续切换逐次生效。控制任务每 10 ms 取最新目标，快照对应最近完成的控制帧。另见 [SW2 操作](../sw2/README.md)和[灯光 API](../api/README.md)。
 - [light.c](../../main/light.c) 在感知域按单调时间插值。开灯 350 ms、关灯 300 ms、亮度或色温调整 180 ms。中断从上帧衔接，被限制时由已发出的合计计数反推起始亮度。关灯时修改记忆不会延长关断。未就绪或故障立即清空当前帧，保留用户目标。
-- [power_control.c](../../main/power_control.c) 在实际预算下预检目标，双路零时释放 EN，回读高且等待对应标定时间后才启动渐变。正常关灯先发零，再等一次零回读才拉低 EN。故障可立即关断。功率和相位均按可能跨周期锁存的组合检查。
+- [power-control.c](../../main/power-control.c) 在实际预算下预检目标，双路零时释放 EN，回读高且等待对应标定时间后才启动渐变。正常关灯先发零，再等一次零回读才拉低 EN。故障可立即关断。功率和相位均按可能跨周期锁存的组合检查。
 - 受保护的 `GET /api/pd` 中，`light.target_*` 是意图，`level_pct/frame_k` 是插值，`raw_warm/raw_cool` 是限幅前计算值。实际预算、允许值、已发命令和上一周期的寄存器回读见 `power`。预检时 `power.requested_*` 可指向将来的目标。光学色温 `measured_k` 未知，硬件未直接采集 LED 电流。
 
 ## 可复算轨迹
@@ -14,7 +14,7 @@
 
 有效通道的最小计数之和为 M。总请求为 `M + round((P−M) × (B/100)^2.2)`，零亮度独立返回双零。按冷光比取最近整数，暖路取差，低亮时在总量内纠正最小脉宽。低亮混光比例可能偏离理想色温。功率管理用同一个比例缩小两路，向下取整，再去掉不足最小计数的脉冲。单路最大 8191。不能在限载后补亮。
 
-以下仅为主机测试，假定暖、冷最小计数分别为 3、4，供电充足。表格给出限载后的暖 / 冷计数。实际脉宽按 `500 µs × 计数 / 8192` 换算。
+以下为普通版的主机测试。[SW2 样板固件](../sw2/sample.md)使用独立曲线和脉冲密度调制，不适用下表。测试假定暖、冷最小计数分别为 3、4，供电充足。表格给出限载后的暖 / 冷计数。实际脉宽按 `500 µs × 计数 / 8192` 换算。
 
 | 亮度 | 2700 K | 4000 K | 5000 K |
 | --- | --- | --- | --- |
@@ -29,19 +29,27 @@
 
 ## 复测
 
-在固件目录执行，网络操作需要已绑定的 Hub 和本机凭据。
+在 `software/xuanhui-hub/` 运行主机测试并分别编译普通版和单次带载版。
 
 ```sh
-for group in board pd power light load; do sh tests/$group/run.sh || break; done
-for group in power light load; do SANITIZE=1 sh tests/$group/run.sh || break; done
+for group in board pd power light load; do sh tests/$group/run.sh || exit 1; done
+for group in power light load; do SANITIZE=1 sh tests/$group/run.sh || exit 1; done
 source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
-idf.py build
-idf.py -B build-load -DHUB_LOAD_BENCH=ON build
+idf.py -B build build
+idf.py -B build-load -DXH_LOAD_BENCH=ON build
+```
+
+以下命令会向已绑定的 8 串试验板上传带载版。首次迁移先通过 USB 烧录玄晖固件，完成[配网及绑定](../../README.md#首次配网)。确认[带载条件](../load/README.md)后再执行。
+
+```sh
+./ota.py --check
 ./ota.py --load-bench
 /usr/bin/python3 -B tests/load/bench.py check --samples 3
 ```
 
 普通版没有试验路由，五档标定均未启用。实机试验使用[独立带载版与现场检查步骤](../load/README.md)。测试版使用相同的渐变、Gamma 和分光代码，由现场电压、PD 快照、按键和限时控制器约束，用独立计数上限替代未知的功率数值。每路 163 是已观察到点亮的保守起点，真实最短有效脉宽仍待测。合计上限 819，不能据此推算长期功率或满亮度。
+
+每项使用本次启动标识和现场测得的待机电压，按[带载脚本说明](../load/README.md#从断电开始)分别准备，完成后读回 `bench`。
 
 1. 本次启动先做 `boost`。按键确认后 5 秒升压，双路应全暗。
 2. `mix` 以 25% 感知亮度、4000 K 为目标，升压等待 500 ms 后渐亮。预计峰值暖 205、冷 494，合计 699/8192，约 8.53%。4.02 秒开始渐暗，4.32 秒归零，4.5 秒结束控制窗口。时间自升压等待结束起算，存在任务采样误差。
@@ -49,7 +57,9 @@ idf.py -B build-load -DHUB_LOAD_BENCH=ON build
 4. `reverse` 在 1.1 和 2.3 秒开始渐暗，各 200 ms 后从中途反向渐亮，最后自动熄灭。运行时按任意键均为急停。
 5. 后续补测需在断电放电后接好仪器。逐次核对 EN 与 DIM 时序、双路 2 kHz、脉宽、错相和暖路下冲，另测输入电流峰值、温升和色温。功率标定后再逐级检查上表 6 档及低亮死区。普通版保留 [阶段 3 的标定要求](../power/README.md)。
 
-## 本轮记录
+## 迁移前的阶段 4 记录
+
+下列镜像和实测数据来自旧固件，玄晖版尚未做带载复测。
 
 五组主机测试均通过。功率、灯控、带载三组通过 AddressSanitizer 和 UndefinedBehaviorSanitizer。ESP-IDF 6.1 普通版 1,021,248 字节，单槽余 719,552 字节。带载版 1,026,032 字节，单槽余 714,768 字节，两版镜像校验均通过。
 
