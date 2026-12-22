@@ -753,7 +753,7 @@
 			(uuid "d69124f2-a05b-4b5c-8583-c5b228cf4eec")
 		)
 		(instances
-			(project "aureveil-light-plug"
+			(project "xuanhui-plug"
 				(path "/b1d19b9d-2f53-446b-9c10-a191bf6cdd1f"
 					(reference "TP4")
 					(unit 1)
@@ -833,7 +833,7 @@
 			(uuid "871b7779-756c-48b3-9306-952d70fa567b")
 		)
 		(instances
-			(project "aureveil-light-plug"
+			(project "xuanhui-plug"
 				(path "/b1d19b9d-2f53-446b-9c10-a191bf6cdd1f"
 					(reference "TP1")
 					(unit 1)
@@ -911,7 +911,7 @@
 			(uuid "30421578-621d-4061-921a-2a05f5feddcd")
 		)
 		(instances
-			(project "aureveil-light-plug"
+			(project "xuanhui-plug"
 				(path "/b1d19b9d-2f53-446b-9c10-a191bf6cdd1f"
 					(reference "#PWR01")
 					(unit 1)
@@ -991,7 +991,7 @@
 			(uuid "793fafda-30ff-4df1-b7d1-df8f7e05e610")
 		)
 		(instances
-			(project "aureveil-light-plug"
+			(project "xuanhui-plug"
 				(path "/b1d19b9d-2f53-446b-9c10-a191bf6cdd1f"
 					(reference "TP3")
 					(unit 1)
@@ -1071,7 +1071,7 @@
 			(uuid "598ddd5c-01db-4d99-ba40-7253ba5cfa4b")
 		)
 		(instances
-			(project "aureveil-light-plug"
+			(project "xuanhui-plug"
 				(path "/b1d19b9d-2f53-446b-9c10-a191bf6cdd1f"
 					(reference "TP2")
 					(unit 1)
@@ -1149,7 +1149,7 @@
 			(uuid "43e1afdb-e156-4408-b3f0-0da686e7c42d")
 		)
 		(instances
-			(project "aureveil-light-plug"
+			(project "xuanhui-plug"
 				(path "/b1d19b9d-2f53-446b-9c10-a191bf6cdd1f"
 					(reference "#FLG01")
 					(unit 1)
@@ -1242,7 +1242,7 @@
 			(uuid "2599d1b2-1c02-42df-bad3-77e011e9860e")
 		)
 		(instances
-			(project "aureveil-light-plug"
+			(project "xuanhui-plug"
 				(path "/b1d19b9d-2f53-446b-9c10-a191bf6cdd1f"
 					(reference "J2")
 					(unit 1)

@@ -220,7 +220,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/a27d53f4-5d19-43eb-986f-aa0561aa009a")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -365,7 +365,7 @@
 		(property ki_fp_filters "SSOP*3.9x4.9mm*P1mm*EP2.1x3.3mm*")
 		(path "/45c869cc-1b5c-4e8c-b3ac-3bd2a3b71917")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -633,7 +633,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/383c0b4a-82b5-45a3-87af-79fb76b145f0")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -791,7 +791,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/3fc0f0fe-7340-422e-a8dc-fadfdd5830a4")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -962,7 +962,7 @@
 		(property ki_fp_filters "Choke_* *Coil* Inductor_* L_*")
 		(path "/e746e18f-57d1-418e-abeb-949266072375")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1231,7 +1231,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/58c0a2cd-ea5c-42c1-bdfd-71bd4bcc60c7")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1389,7 +1389,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/e530a1e6-28d8-4cfe-a557-40429784705d")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1547,7 +1547,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/9fd000f5-aa04-4aa1-a08c-9b779bc98c24")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1705,7 +1705,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/d7f45be1-f78c-40f2-b167-15879f363e77")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1855,7 +1855,7 @@
 		)
 		(path "/f1f17f3c-ed64-48c1-b30d-40d9f5f8e5ef")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2127,7 +2127,7 @@
 		)
 		(path "/2a858ba4-fafb-4619-a8c2-bd205b696c16")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2430,7 +2430,7 @@
 		(property ki_fp_filters "D*SMA*")
 		(path "/ab4fe2d0-efa6-49a2-b9bf-0b1657a6b5cc")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2706,7 +2706,7 @@
 		)
 		(path "/838fb3c7-65dc-41f2-b0e7-65c186c4c4ee")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3454,7 +3454,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/02d2ab4e-0141-4384-a2cd-b7210ca9e3a7")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3612,7 +3612,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/112bc659-8f74-4f97-859f-08e2ff828548")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3770,7 +3770,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/dadb0a24-3f33-4821-8b1d-542e957dd2ec")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3928,7 +3928,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/6d242df5-8709-4ee7-9a88-5d65bd6b0891")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4086,7 +4086,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/6a45b845-e0de-482b-931d-62be5fa350d0")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4244,7 +4244,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/15388601-44ee-415a-83f6-e3f918e94ebb")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4405,7 +4405,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/4ca8da8f-21e5-449d-90d2-53549485ef01")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4555,7 +4555,7 @@
 		(property ki_fp_filters "D*SMA*")
 		(path "/028afac6-9577-49a8-a54a-fdfdb2e185c8")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4844,7 +4844,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/2f833865-9005-4cc4-9da3-f54d58d0e62e")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5002,7 +5002,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/7d37edf1-00b6-4f17-b9ad-aab27627a6b2")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5160,7 +5160,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/c6ca2b9a-6fe3-429d-b165-6f999d4ef3fa")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5310,7 +5310,7 @@
 		(property ki_fp_filters "USB*C*Receptacle*")
 		(path "/a3ad1b50-978c-4306-b544-11c2345024aa")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5762,7 +5762,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/d8b03ac4-32f9-45fb-a9b6-a62d535b400c")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5920,7 +5920,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/6fc5a045-5120-4207-9a40-a1a321369840")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6078,7 +6078,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/0b59cda2-1652-47fa-a2b9-38d618d9994f")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6236,7 +6236,7 @@
 		(property ki_fp_filters "CP_*")
 		(path "/92ca45b4-e4c9-4219-aa81-2afb7e64a3ee")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6682,7 +6682,7 @@
 		)
 		(path "/ceefac61-d1ce-40a7-8f4b-0d2c91a2af4c")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6891,7 +6891,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/7ec2fddd-d62c-424e-b2b6-03000ce1c363")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7041,7 +7041,7 @@
 		(property ki_fp_filters "UQFN*1.4x1.8mm*P0.4mm*")
 		(path "/a389bc7f-a10a-47cf-a3d5-cc2baed761d7")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7371,7 +7371,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/e2c1a2ec-5fac-4be5-b353-92bf8ba288a4")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7541,7 +7541,7 @@
 		(property ki_fp_filters "Crystal*")
 		(path "/1bc1742c-979f-4547-8ef7-0d2806add890")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7723,7 +7723,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/563ba574-0578-4244-8dbb-d285bbff5d61")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7881,7 +7881,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/81203c07-ea52-43b7-8788-beef90a686ef")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8039,7 +8039,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/f288e2e0-8f30-4c58-920f-43bb8edd8dc1")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8209,7 +8209,7 @@
 		)
 		(path "/765bb8fa-fa25-4fa0-bb86-c59d703daa1d")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8871,7 +8871,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/8be2de22-f930-4a24-a802-f64f7cdd3de8")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -9029,7 +9029,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/be96ced4-6550-422a-9ec1-3922f4522568")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -9187,7 +9187,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/aede73f6-19c6-4eef-9b84-04396f893f25")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -9360,7 +9360,7 @@
 		(property ki_fp_filters "Choke_* *Coil* Inductor_* L_*")
 		(path "/054db7bc-fe5e-4b09-8e10-f5c9a925f98d")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -9661,7 +9661,7 @@
 		(property ki_fp_filters "D*SMA*")
 		(path "/993414eb-77f2-4bb7-9b46-ba40065ac8c5")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -9949,7 +9949,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/e0a5baac-fc22-419f-a49e-134219e30bd5")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -10107,7 +10107,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/1995e5ed-afb0-412f-81ca-b5314a8cf576")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -10251,7 +10251,7 @@
 		)
 		(path "/ae9bb432-8f94-4e09-a593-30bceae36e07")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -10664,7 +10664,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/c7babc91-188b-4870-849a-ebbb172b98a5")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -10822,7 +10822,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/c77ad67b-7003-47a6-ac00-c7322a55db0a")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -10980,7 +10980,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/fd495f00-c7c2-4678-9f8d-04a889f1db6e")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11138,7 +11138,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/d98764ce-54cb-4a9c-9ab0-4f2a90cdeff9")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11309,7 +11309,7 @@
 		(property ki_fp_filters "Choke_* *Coil* Inductor_* L_*")
 		(path "/b9170b5b-dab8-4e32-922d-d1fc4c6ab01d")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11618,7 +11618,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/d1cd190c-e370-4aea-8834-282a027c4eae")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11778,7 +11778,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/f19005a6-1efd-40a6-b4e4-c78ebcb4c0a7")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -11936,7 +11936,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/d5a836f6-ace3-4d1c-a10a-37936634447a")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -12086,7 +12086,7 @@
 		)
 		(path "/9fb5d421-d631-48ce-9a44-686bd0220fa4")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -12846,7 +12846,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/b61725a6-e4c4-4e74-8a6d-00f825e3cf6e")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13004,7 +13004,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/fdc79d72-4d1a-42cc-9bce-78a061f98c06")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13162,7 +13162,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/709acd82-a43e-407d-bcf5-a90c92d86be8")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13311,7 +13311,7 @@
 		)
 		(path "/c8b995d6-a1aa-4b7e-86aa-2aba8204319f")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13596,7 +13596,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/27a8e450-3485-42f9-ae32-543fbb2f3216")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13754,7 +13754,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/8ce44d43-ffc9-4f58-9fb7-389e5eea240b")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -13912,7 +13912,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/5261e29f-f529-4681-8fee-8f9c03473549")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14070,7 +14070,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/6b7421dc-72a5-44ac-a20d-1578870bb8d3")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14230,7 +14230,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/1f145640-1e3c-4573-bbc2-0592523454e0")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14401,7 +14401,7 @@
 		(property ki_fp_filters "Choke_* *Coil* Inductor_* L_*")
 		(path "/ebd66d6b-f6de-4bfb-835b-7f196b90038e")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14541,7 +14541,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/280c6d0f-8dc4-4c35-8ad8-96df4be8b859")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14699,7 +14699,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/253a3aca-2c23-443a-9eac-feb72f0a135c")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -14857,7 +14857,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/f5c3b402-9e5a-4d53-a051-16171f85e191")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15015,7 +15015,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/c599258f-705c-4bcb-8b01-c91b74e15165")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15175,7 +15175,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/95b4d069-56db-4940-adee-80d194d77ca8")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15333,7 +15333,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/a28b8ec7-600a-4317-a279-4b6f0ea7c25a")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15504,7 +15504,7 @@
 		(property ki_fp_filters "Choke_* *Coil* Inductor_* L_*")
 		(path "/e2e4ab23-e5f8-4764-8a93-a23894b898f5")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -15813,7 +15813,7 @@
 		(property ki_fp_filters "SOT?23*")
 		(path "/860d15af-ab9e-4796-ab1d-a2072ab34673")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -16175,7 +16175,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/d2f351bb-f902-4bc6-97db-d804be74f2ca")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -16333,7 +16333,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/0328cb37-65d6-45cb-a1b8-3cec299e691a")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -16491,7 +16491,7 @@
 		(property ki_fp_filters "QFN*1EP*5x5mm*P0.5mm*EP3.7x3.7mm*")
 		(path "/742e1284-c722-4d45-902d-7a9efd28b4a6")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17255,7 +17255,7 @@
 		(property ki_fp_filters "C_*")
 		(path "/ab74a154-3890-48c7-a2ea-576387131dd6")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17413,7 +17413,7 @@
 		(property ki_fp_filters "SOT?23*")
 		(path "/8a05cff6-6d26-4f06-92a3-1095dbb52ce9")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17795,7 +17795,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/c0f27b8c-062c-4d23-b0c2-cc3fca20891d")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -17953,7 +17953,7 @@
 		(property ki_fp_filters "R_*")
 		(path "/fb4f5fb4-a63e-4561-980f-ca9faca515ae")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -18108,7 +18108,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/208ffb81-2e11-47c5-9267-cd9a83993ff0")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -18223,7 +18223,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/38444ea8-86e3-4ccf-ad3c-537d5a519ebd")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -18338,7 +18338,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/9860fa54-79b7-4271-99c8-2f63a41894f5")
 		(sheetname "/")
-		(sheetfile "aureveil-light-hub.kicad_sch")
+		(sheetfile "xuanhui-hub.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -27537,7 +27537,7 @@
 			(justify mirror)
 		)
 	)
-	(gr_text "aureveil-light-hub-v1.0"
+	(gr_text "xuanhui-hub-v1.0"
 		(at 151.35 94.01 0)
 		(layer "B.SilkS")
 		(uuid "f52e05b4-c721-4146-9414-878b6ddbae9b")

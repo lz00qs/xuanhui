@@ -214,7 +214,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -332,7 +332,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -569,7 +569,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -674,7 +674,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -792,7 +792,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -1042,7 +1042,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -1279,7 +1279,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -1384,7 +1384,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -1502,7 +1502,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -1752,7 +1752,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2002,7 +2002,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2239,7 +2239,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -2357,7 +2357,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2607,7 +2607,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -2857,7 +2857,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -3107,7 +3107,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -3357,7 +3357,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -3607,7 +3607,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -3857,7 +3857,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -4094,7 +4094,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -4212,7 +4212,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -4462,7 +4462,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -4699,7 +4699,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -4817,7 +4817,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -5067,7 +5067,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -5304,7 +5304,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -5422,7 +5422,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -5672,7 +5672,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -5922,7 +5922,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -6172,7 +6172,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -6422,7 +6422,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -6659,7 +6659,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -6777,7 +6777,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -7027,7 +7027,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -7264,7 +7264,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -7382,7 +7382,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -7632,7 +7632,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -7882,7 +7882,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -8132,7 +8132,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -8382,7 +8382,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -8632,7 +8632,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -8882,7 +8882,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -9132,7 +9132,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -9382,7 +9382,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -9632,7 +9632,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -9882,7 +9882,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -10132,7 +10132,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -10382,7 +10382,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -10632,7 +10632,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -10882,7 +10882,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -11132,7 +11132,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -11369,7 +11369,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -11487,7 +11487,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -11737,7 +11737,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -11987,7 +11987,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -12237,7 +12237,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -12474,7 +12474,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -12579,7 +12579,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -12697,7 +12697,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -12934,7 +12934,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -13052,7 +13052,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -13284,7 +13284,7 @@
 			)
 		)
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -13696,7 +13696,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -13933,7 +13933,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -14051,7 +14051,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -14301,7 +14301,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -14538,7 +14538,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -14656,7 +14656,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -14906,7 +14906,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -15156,7 +15156,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -15406,7 +15406,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -15656,7 +15656,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -15906,7 +15906,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -16156,7 +16156,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -16393,7 +16393,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -16511,7 +16511,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -16761,7 +16761,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -17011,7 +17011,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -17248,7 +17248,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -17366,7 +17366,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -17616,7 +17616,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -17866,7 +17866,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -18116,7 +18116,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -18366,7 +18366,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -18616,7 +18616,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -18853,7 +18853,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -18958,7 +18958,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -19076,7 +19076,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -19326,7 +19326,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -19563,7 +19563,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -19668,7 +19668,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -19786,7 +19786,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -20036,7 +20036,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -20286,7 +20286,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -20536,7 +20536,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -20773,7 +20773,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -20891,7 +20891,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -21128,7 +21128,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -21246,7 +21246,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -21496,7 +21496,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -21746,7 +21746,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -21996,7 +21996,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -22233,7 +22233,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -22351,7 +22351,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -22588,7 +22588,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -22706,7 +22706,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -22956,7 +22956,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -23206,7 +23206,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -23443,7 +23443,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -23561,7 +23561,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -23811,7 +23811,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -24061,7 +24061,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -24311,7 +24311,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -24548,7 +24548,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -24648,7 +24648,7 @@
 			)
 		)
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -25047,7 +25047,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -25165,7 +25165,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -25402,7 +25402,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -25507,7 +25507,7 @@
 		)
 		(property ki_fp_filters "Pin* Test*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -25625,7 +25625,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -25875,7 +25875,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -26125,7 +26125,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -26375,7 +26375,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -26625,7 +26625,7 @@
 		)
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
@@ -27725,7 +27725,7 @@
 			)
 		)
 	)
-	(gr_text "aureveil-light-light_board-V2.0"
+	(gr_text "xuanhui-bar-V2.0"
 		(at 145.834447 84.62384 0)
 		(layer "B.SilkS")
 		(uuid "5f030315-7b84-48d6-8946-62bca17ae459")
@@ -27738,7 +27738,7 @@
 			(justify mirror)
 		)
 	)
-	(gr_text "aureveil-light-light_board-V2.0"
+	(gr_text "xuanhui-bar-V2.0"
 		(at 145.834447 110.62384 0)
 		(layer "B.SilkS")
 		(uuid "58b9c9cf-5bcb-4c56-aa90-11e95b02862d")
@@ -27751,7 +27751,7 @@
 			(justify mirror)
 		)
 	)
-	(gr_text "aureveil-light-light_board-V2.0"
+	(gr_text "xuanhui-bar-V2.0"
 		(at 145.834447 136.62384 0)
 		(layer "B.SilkS")
 		(uuid "b81f9720-c8a0-489e-94fe-000d6ca4ea20")

@@ -146,7 +146,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/96e2966d-1ee7-4d94-bf2a-bb185cbb9052")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -258,7 +258,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/255f071b-b202-4202-9920-9c9806d53549")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -370,7 +370,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/8e22c030-e656-4706-bcbc-689db813306f")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -482,7 +482,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/0dbe457a-26c7-4f72-bf5d-03aeb751e80b")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -589,7 +589,7 @@
 		)
 		(path "/ae9bb432-8f94-4e09-a593-30bceae36e07")
 		(sheetname "/")
-		(sheetfile "aureveil-light-plug.kicad_sch")
+		(sheetfile "xuanhui-plug.kicad_sch")
 		(units
 			(unit
 				(name "A")

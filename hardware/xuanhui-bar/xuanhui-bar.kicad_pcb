@@ -204,7 +204,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/0016a080-8daf-4c69-91d2-41c2c17c55ee")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -461,7 +461,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/33c7fb09-ee89-4553-9d2c-7a0fd5bfed70")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -718,7 +718,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/1c47adca-0aa2-40e9-8924-3a471d95b85f")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -962,7 +962,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/f2ed9b2d-1f42-4c49-a6d1-91afe678fbb2")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1087,7 +1087,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/b2d7cde3-4954-463d-aecc-f17a52f16891")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1344,7 +1344,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/19674caf-3078-4a28-9bb3-dcd2fb904618")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1601,7 +1601,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/592ba5c0-f8f1-4269-a0d2-6c7e013e17b1")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -1858,7 +1858,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/86f15dbc-c069-4359-a524-cc3764e20dac")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2102,7 +2102,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/e62d2952-51cf-49fe-8805-04e5f8f69b26")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2227,7 +2227,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/ba243b66-dfe5-43b1-bb7e-5eb30cfdcd6e")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2484,7 +2484,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/11faa837-6db9-4c60-adc7-e88a0d4a7297")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2741,7 +2741,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/41cac561-95d0-450b-b6fc-01f5af20789f")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -2998,7 +2998,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/9bbbdfa5-cdfb-4f9b-bb55-77631c894cb3")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3255,7 +3255,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/40445159-2480-415b-953a-1b84b1828e6a")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3499,7 +3499,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/fc952694-e51e-4eee-bbc0-c294578f1eaa")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3624,7 +3624,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/894a242c-693e-4b10-bd3c-e53fbba01e52")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -3881,7 +3881,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/b510fa6a-4743-4bfa-ae1d-aeb218fdc0b5")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4138,7 +4138,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/367f25ba-2f46-4e92-9aa9-923cb2edc83b")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4395,7 +4395,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/540f06f7-bb33-4bcc-98ae-1402fe81f577")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4652,7 +4652,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/b8ffb466-cb9f-4cb0-9967-f9e9060745da")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -4909,7 +4909,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/80aa7fc3-fb84-4c60-b1ca-3616eb4bf4de")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5166,7 +5166,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/088317ec-801e-4bcb-b40a-084778681329")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5423,7 +5423,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/87a2caa8-8c1a-4fc0-9d25-d2bd62051e38")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5667,7 +5667,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/d57bfe81-e748-47a1-ba73-021210363bb3")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -5792,7 +5792,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/ab9aa8e0-12f2-4dc5-9968-1bea81fd255c")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6049,7 +6049,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/0e222756-4ad7-40e8-8520-21028c23a1cf")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6293,7 +6293,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/255f071b-b202-4202-9920-9c9806d53549")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6405,7 +6405,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/37211151-5acb-4aed-bde7-94f33e19b03e")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6530,7 +6530,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/0fc4a589-8d02-48d7-8b72-090a12d45baa")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6774,7 +6774,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/60d118ee-befc-4a72-847e-29bac0fcbc7b")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -6899,7 +6899,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/ae7d685d-9d9c-4797-a6be-72f9c7651132")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7143,7 +7143,7 @@
 		(property ki_fp_filters "Pin* Test*")
 		(path "/8c4e24a1-ea52-4670-a863-41477dd6819c")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7268,7 +7268,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/58e71fe1-1b00-4cfc-aaca-e19fa8cdf299")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7525,7 +7525,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/ccad2827-1161-476f-a7fa-136219facdda")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -7782,7 +7782,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/276d3f38-9688-4ada-978c-795f5c8c6873")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8039,7 +8039,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/e096d486-33e6-4b58-ba04-68de0883c65b")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8296,7 +8296,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/56a55a34-4797-4db4-ab78-a5e351c5821a")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8553,7 +8553,7 @@
 		(property ki_fp_filters "LED* LED_SMD:* LED_THT:*")
 		(path "/50738cff-46ed-4bb4-ad3f-cd609d7ea42e")
 		(sheetname "/")
-		(sheetfile "aureveil-light-light_board.kicad_sch")
+		(sheetfile "xuanhui-bar.kicad_sch")
 		(units
 			(unit
 				(name "A")
@@ -8857,7 +8857,7 @@
 			)
 		)
 	)
-	(gr_text "aureveil-light-light_board-V2.0"
+	(gr_text "xuanhui-bar-V2.0"
 		(at 145.834447 104.53384 0)
 		(layer "B.SilkS")
 		(uuid "1de48a30-9dd0-4055-b275-8737ee434f86")

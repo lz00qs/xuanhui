@@ -1,13 +1,9 @@
 .DS_Store
 *.lck
 
-# KiCad local settings and automatic project backups
+# KiCad local settings, automatic project backups and analysis
 *.kicad_prl
 /hardware/*/*-backups/
-
-/hardware/aureveil-light-controller/analysis
-hardware/aureveil-light-controller/.history/
-hardware/aureveil-light-led_driver/.history/
-/hardware/.history
-/hardware/aureveil-light-hub/.history
-hardware/aureveil-light-light_board/.history/
+/hardware/.history/
+/hardware/*/.history/
+/hardware/xuanhui-*/analysis/

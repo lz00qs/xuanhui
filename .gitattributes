@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# IPC-D-356 records are padded to 80 columns.
+hardware/**/production/*.ipc whitespace=-blank-at-eol

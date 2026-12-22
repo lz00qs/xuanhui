@@ -2045,7 +2045,7 @@
 			(uuid "033c213a-b827-4ace-94d4-f23f7228eb57")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D26")
 					(unit 1)
@@ -2138,7 +2138,7 @@
 			(uuid "eba859c2-b331-4ab1-b89d-216217241a88")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D9")
 					(unit 1)
@@ -2231,7 +2231,7 @@
 			(uuid "3b539cb6-d99d-4baf-a0fb-b0356bb34838")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D17")
 					(unit 1)
@@ -2324,7 +2324,7 @@
 			(uuid "f01b6d0e-c34f-47b1-99a7-628ca9323be6")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D27")
 					(unit 1)
@@ -2417,7 +2417,7 @@
 			(uuid "f62ae9d5-770c-4687-be88-eb821cf68e2a")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D14")
 					(unit 1)
@@ -2510,7 +2510,7 @@
 			(uuid "72e4d9d2-e475-4ad2-b1c0-1b7a57f02399")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D8")
 					(unit 1)
@@ -2603,7 +2603,7 @@
 			(uuid "320bedfc-2f60-441d-a6b2-6878afcad0b1")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D3")
 					(unit 1)
@@ -2680,7 +2680,7 @@
 			(uuid "871b7779-756c-48b3-9306-952d70fa567b")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP2")
 					(unit 1)
@@ -2773,7 +2773,7 @@
 			(uuid "386dfe1d-cdeb-4584-b953-abdbc0018415")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D18")
 					(unit 1)
@@ -2866,7 +2866,7 @@
 			(uuid "3907064a-6aca-4672-9d69-f36e052acb06")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D11")
 					(unit 1)
@@ -2959,7 +2959,7 @@
 			(uuid "1a1ed59c-30c3-4717-a493-f2dd781a36f0")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D19")
 					(unit 1)
@@ -3036,7 +3036,7 @@
 			(uuid "7c65cf2a-d009-4ef2-ab0b-a93d94a23358")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP6")
 					(unit 1)
@@ -3129,7 +3129,7 @@
 			(uuid "bd52e5da-9a1d-4438-b2a3-f5779833804b")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D28")
 					(unit 1)
@@ -3222,7 +3222,7 @@
 			(uuid "8eb25767-883b-472d-abe4-9eb10b5d3a63")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D16")
 					(unit 1)
@@ -3315,7 +3315,7 @@
 			(uuid "ab8918a9-f9b0-4ed5-9839-1c8e580e5514")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D5")
 					(unit 1)
@@ -3408,7 +3408,7 @@
 			(uuid "432ab296-25ab-439c-98d8-2fe734858316")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D4")
 					(unit 1)
@@ -3501,7 +3501,7 @@
 			(uuid "e9257abc-635a-4ee2-a73c-a17b34d91269")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D21")
 					(unit 1)
@@ -3594,7 +3594,7 @@
 			(uuid "e129e297-5612-4e42-ba14-b8edb309ebf0")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D25")
 					(unit 1)
@@ -3687,7 +3687,7 @@
 			(uuid "40c130c4-0e8c-4171-995b-fc748de56777")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D15")
 					(unit 1)
@@ -3764,7 +3764,7 @@
 			(uuid "d79f7945-497e-4898-9959-148c7010cf42")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP5")
 					(unit 1)
@@ -3857,7 +3857,7 @@
 			(uuid "9c95f15a-44e2-4e20-94a5-bc7a673ac843")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D29")
 					(unit 1)
@@ -3950,7 +3950,7 @@
 			(uuid "271eeaf1-e34d-4fa8-b265-28ef2786dcb9")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D30")
 					(unit 1)
@@ -4043,7 +4043,7 @@
 			(uuid "43c3d5cb-b7f6-40b9-86ab-8e8a7bf10016")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D22")
 					(unit 1)
@@ -4136,7 +4136,7 @@
 			(uuid "289eb9fd-1e82-486b-a05f-0f4d6cd3c5ee")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D10")
 					(unit 1)
@@ -4213,7 +4213,7 @@
 			(uuid "b278ac49-c3ea-42bf-8a88-a8d2f9062ce7")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP1")
 					(unit 1)
@@ -4306,7 +4306,7 @@
 			(uuid "a862c44a-6b3c-4730-b38e-83e53d426492")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D2")
 					(unit 1)
@@ -4399,7 +4399,7 @@
 			(uuid "8634ae2e-3048-4bff-aa8a-50f8139193b1")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D1")
 					(unit 1)
@@ -4492,7 +4492,7 @@
 			(uuid "71a99a84-554a-4826-9bdc-0582012774f4")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D13")
 					(unit 1)
@@ -4585,7 +4585,7 @@
 			(uuid "7286efdb-e7b8-4d17-ab83-9011e281e642")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D23")
 					(unit 1)
@@ -4678,7 +4678,7 @@
 			(uuid "54e7dba2-1de3-4b56-a062-355383683f55")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D6")
 					(unit 1)
@@ -4771,7 +4771,7 @@
 			(uuid "d30402f2-18b0-4733-81e9-d3a90e3ec0c2")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D24")
 					(unit 1)
@@ -4864,7 +4864,7 @@
 			(uuid "f9336a49-f872-4270-85ea-a27eec4679cd")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D7")
 					(unit 1)
@@ -4957,7 +4957,7 @@
 			(uuid "a51a1885-8eb8-47bd-904a-9961dab1a9ff")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D12")
 					(unit 1)
@@ -5036,7 +5036,7 @@
 			(uuid "edaacbbc-c869-44b6-a6ab-d2b2029d25d7")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP3")
 					(unit 1)
@@ -5129,7 +5129,7 @@
 			(uuid "1630052b-9d2b-416f-961e-9159a55adb51")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "D20")
 					(unit 1)
@@ -5208,7 +5208,7 @@
 			(uuid "feda4d1d-4db2-4aaa-a32e-1e1615806b71")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP7")
 					(unit 1)
@@ -5287,7 +5287,7 @@
 			(uuid "eb8ef16c-c17b-4147-b8c7-6ae3ce242df2")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP8")
 					(unit 1)
@@ -5366,7 +5366,7 @@
 			(uuid "9f410969-ef38-44cc-bed7-016f9ef91558")
 		)
 		(instances
-			(project "aureveil-light-light_board"
+			(project "xuanhui-bar"
 				(path "/1e56884e-1e3b-4152-8d3e-30fd7deb76a0"
 					(reference "TP4")
 					(unit 1)

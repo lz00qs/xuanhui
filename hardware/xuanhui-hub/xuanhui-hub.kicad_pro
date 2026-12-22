@@ -597,7 +597,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "aureveil-light-hub.kicad_pro",
+    "filename": "xuanhui-hub.kicad_pro",
     "version": 3
   },
   "net_settings": {
@@ -635,7 +635,7 @@
       "netlist": "",
       "plot": "",
       "specctra_dsn": "",
-      "step": "aureveil-light-hub.step",
+      "step": "xuanhui-hub-pcb-r1.0.step",
       "vrml": ""
     },
     "page_layout_descr_file": ""
@@ -646,7 +646,7 @@
       "method": 0,
       "sort_order": 0
     },
-    "bom_export_filename": "${PROJECTNAME}.csv",
+    "bom_export_filename": "${PROJECTNAME}-bom-r1.0.csv",
     "bom_fmt_presets": [],
     "bom_fmt_settings": {
       "field_delimiter": ",",
@@ -765,8 +765,8 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "aureveil-light-hub.kicad_sch",
-        "name": "aureveil-light-hub",
+        "filename": "xuanhui-hub.kicad_sch",
+        "name": "xuanhui-hub",
         "uuid": "42964d8f-447f-40cc-a0bb-f9f08be0f200"
       }
     ],
@@ -776,7 +776,7 @@
   "sheets": [
     [
       "42964d8f-447f-40cc-a0bb-f9f08be0f200",
-      "aureveil-light-hub"
+      "xuanhui-hub"
     ]
   ],
   "text_variables": {},
