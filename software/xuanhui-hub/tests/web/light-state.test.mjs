@@ -118,9 +118,41 @@ test("brightness range follows device settings without changing the estimated su
     assert.equal(supply(95,100).state, "limited");
 });
 
-test("a lower target stops claiming clipping before the old PWM frame catches up", async () => {
-    const ui = {document: {addEventListener() {}}, notice: (_, title, detail) => title + detail};
+function lightUI() {
+    const ui = {
+        document: {addEventListener() {}}, tr: zh => zh,
+        notice: (_, title, detail) => title + detail,
+        heading: (title, _, action) => title + action, btn: (_, label) => label, icon: () => ""
+    };
     vm.runInNewContext(source + "\n" + controls, ui);
+    return ui;
+}
+
+test("light controls and power messages follow the language without changing readings", () => {
+    const ui = lightUI();
+    assert.match(ui.lightControls(), /玄晖.*设备管理.*aria-label="亮度".*暖光.*自然光.*冷光/s);
+    ui.tr = (_, en) => en;
+    const markup = ui.lightControls();
+    assert.match(markup, /XuanHui.*Settings.*aria-label="Brightness".*aria-label="Light".*Color temperature.*Warm.*Neutral.*Cool/s);
+    assert.doesNotMatch(markup, /Hub|\p{Script=Han}/u);
+    const view = {...initial, power:{...power, protocol:"pd"}};
+    const info = ui.describeSupply(view);
+    const supply = ui.supplyText(view, info);
+    assert.equal(supply.protocol, "USB PD");
+    assert.equal(supply.request, "PD Request 15 V · 2 A");
+    assert.match(supply.note, /about 84%.*100%/);
+    assert.match(ui.supplyText({...view, on:false}, {...info, capPct:0}).note, /below 1%/);
+    for (const state of ["normal","limited","weak","unset","waiting","fault","unavailable","offline","loading"]) {
+        const copy = ui.supplyText(view, {...info, state});
+        assert.doesNotMatch(copy.name + copy.note, /undefined|\p{Script=Han}/u);
+    }
+    ui.tr = zh => zh;
+    assert.match(ui.lightControls(), /玄晖.*暖光/s);
+    assert.match(ui.supplyText(view, info).note, /预计亮度约 84%.*100% 设定/);
+});
+
+test("a lower target stops claiming clipping before the old PWM frame catches up", async () => {
+    const ui = lightUI();
     const {client, reply, last} = harness();
     const copy = (view = last()) => ui.supplyText(view, ui.describeSupply(view));
     client.start();

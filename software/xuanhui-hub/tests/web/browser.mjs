@@ -46,7 +46,7 @@ async function until(check, description, timeout = 7000) {
     throw Error("Timeout: " + description);
 }
 
-// Mirror pack_web.py's URI map. No file lookup is based on a request path.
+// Mirror pack-web.py's URI map. No file lookup is based on a request path.
 async function readAssets() {
     const files = new Map();
     const types = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"};
@@ -68,12 +68,14 @@ const dummy = Buffer.alloc(20480);
 dummy[0] = 0xe9;
 dummy.writeUInt16LE(5, 12);
 dummy.writeUInt32LE(0xabcd5432, 32);
+dummy.write("mock-v9.1", 48);
 dummy.write("xuanhui-hub", 80);
 dummy.fill(0xcd, 176, 208);
 const assets = await readAssets();
 const out = await mkdtemp(join(tmpdir(), "xuanhui-web-"));
 const profile = await mkdtemp(join(tmpdir(), "xuanhui-chrome-"));
-const dummyFile = join(profile, "TEST-ONLY-NOT-FIRMWARE.bin");
+const dummyFile = join(profile, "xuanhui-hub-vmock-v9.1.bin");
+const otherFile = join(profile, "other-device.bin");
 const password = "simulated-password", token = "0123456789abcdef".repeat(2);
 const wifi = "Mock 2.4 GHz";
 
@@ -84,6 +86,7 @@ function newHub() {
         ota: "ok", otaCount: 0, settings: {full_mw: 36000, idle_mw: 1000, min_pct: 1, max_pct: 100},
         light: {on: false, brightness: 53, cct_k: 3286, version: 1},
         status: {
+            project: "xuanhui-hub", model: "XH-HUB-01", hostname: "xuanhui-hub.local",
             connecting: false, recovery_ap: false, ssid: wifi, ip: "192.0.2.48", error: "",
             version: "mock-v9", image: "ab".repeat(32), boot: "1111222233334444",
             slot: "ota_0", target: "ota_1", capacity: 1740800, valid: true
@@ -167,6 +170,7 @@ async function upload(h, data, reply) {
     h.session = false;
     if (h.ota !== "rollback") {
         Object.assign(h.status, {image: "cd".repeat(32), version: "mock-v9.1", slot: "ota_1", target: "ota_0"});
+        if (["project", "model", "version"].includes(h.ota)) h.status[h.ota]="wrong";
     }
     reply(200, {accepted: true});
 }
@@ -179,7 +183,9 @@ async function mockAPI(h, req, route, reply) {
     const data = Buffer.concat(chunks);
     if (post && req.headers["x-xh-request"] !== "1") return reply(403, "missing guard");
     const body = post && route !== "ota" ? JSON.parse(data.toString()) : null;
-    const log = {view: view.id, route, method: req.method, auth};
+    const lang = req.headers["x-xh-language"];
+    assert(["zh", "en"].includes(lang));
+    const log = {view: view.id, route, method: req.method, auth, lang};
     if (route === "light" && post) log.body = body;
     report.traffic.push(log);
     if (h.offline) {
@@ -191,7 +197,7 @@ async function mockAPI(h, req, route, reply) {
             homekit: auth, lamp_power: auth ? h.settings : undefined});
     }
     if (route === "login" && post) {
-        if (body.password !== password) return reply(401, "密码不正确");
+        if (body.password !== password) return reply(401, lang === "en" ? "Incorrect admin password." : "密码不正确");
         h.session = true;
         return reply(200, {token});
     }
@@ -214,8 +220,16 @@ async function mockAPI(h, req, route, reply) {
         return reply(200, {});
     }
     if (route === "homekit") {
+        if (post && body.language) {
+            assert.deepEqual(body, {language: h.language === "en" ? "zh" : "en"});
+            h.language = body.language;
+            h.session = false;
+            return reply(200, {restarting:true});
+        }
         if (post) h.disabled = !body.enabled;
-        return reply(200, {enabled: !h.disabled, name:"玄晖",
+        const name = h.language === "en" ? "XuanHui" : "玄晖";
+        return reply(200, {enabled: !h.disabled, name, instance:name, language:h.language || "zh",
+            manufacturer:"XuanHui", model:"XH-HUB-01",
             online: !h.disabled, paired: !!h.paired, sessions: h.paired ? 1 : 0,
             ...(!h.paired && !h.disabled ? {code:"573-82-614", payload:"X-HM://0077Q6WNZTEST"} : {})});
     }
@@ -316,6 +330,9 @@ function onMessage(event) {
 
 async function launch() {
     await writeFile(dummyFile, dummy);
+    const other = Buffer.from(dummy);
+    other.write("other-board", 80);
+    await writeFile(otherFile, other);
     await new Promise((resolve, reject) => {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", resolve);
@@ -407,13 +424,13 @@ async function shot(label, size = view) {
     assert.equal(png.readUInt32BE(20), size.height, "PNG height: " + key);
 }
 
-async function openFresh(options = {}) {
+async function openFresh(options = {}, locale = "#zh") {
     await send("Page.navigate", {url: "about:blank"});
     await send("Storage.clearDataForOrigin", {origin, storageTypes: "all"});
     hub = Object.assign(newHub(), options);
     hub.settings = {min_pct: 1, max_pct: 100, ...hub.settings};
     await viewport(view);
-    await send("Page.navigate", {url: origin + "/"});
+    await send("Page.navigate", {url: origin + "/" + locale});
     await seen(hub.configured ? "#admin" : "#networks");
 }
 
@@ -930,6 +947,58 @@ async function setup() {
     pass("hidden SSID Wi-Fi change");
 }
 
+async function languages() {
+    await openFresh({paired:true});
+    assert.equal(await page(() => document.title), "玄晖控制台");
+    await click("#language");
+    await expectText(/Admin password/);
+    assert.equal(await page(() => document.title), "XuanHui Console");
+    assert.equal(await page(() => localStorage.getItem("xh-language")), "en");
+    await fill("#admin", "wrong");
+    await submit("#admin");
+    await expectText(/Incorrect admin password/);
+    await login();
+    await expectText(/XuanHui/);
+    assert.doesNotMatch(await page(() => document.querySelector("main").innerText), /[\u4e00-\u9fff]/);
+    await shot("english-light");
+    await management();
+    await click("#lamp-power");
+    await expectText(/Brightness range/);
+    await shot("english-power");
+    await click("#back");
+    await click("#homekit");
+    await expectText(/HomeKit paired/);
+    await expectText(/玄晖/);
+    await shot("english-accessory");
+    assert(!hub.language, "web language must not change the accessory name");
+    await page(() => { window.confirm = () => false; });
+    await click("#hk-language");
+    assert(!hub.language && hub.session);
+    await page(() => { window.confirm = () => true; });
+    await click("#hk-language");
+    await expectText(/Accessory name saved/);
+    assert.equal(hub.language, "en");
+    assert(hub.paired && !hub.session);
+    await click("#retry");
+    await login();
+    await management();
+    await click("#homekit");
+    await expectText(/Change to 玄晖/);
+    assert.equal(await page(() => document.querySelector(".panel .name").textContent), "XuanHui");
+    await click("#hk-language");
+    await expectText(/Accessory name saved/);
+    assert.equal(hub.language, "zh");
+    assert(hub.paired && !hub.session);
+    await click("#language");
+    await expectText(/管理密码/);
+    assert.equal(await page(() => localStorage.getItem("xh-language")), "zh");
+    await openFresh({configured:false}, "#en");
+    await seen(".network");
+    await expectText(/Set up XuanHui/);
+    await shot("english-setup");
+    pass("console language independent of accessory, cancel, paired rename in both directions");
+}
+
 async function ota(mode) {
     await openFresh({ota: mode});
     await login();
@@ -937,14 +1006,27 @@ async function ota(mode) {
     await click("#firmware");
     await seen("#file");
     if (mode === "ok") await shot("firmware");
-    const {root} = await send("DOM.getDocument");
-    const {nodeId} = await send("DOM.querySelector", {nodeId: root.nodeId, selector: "#file"});
-    await send("DOM.setFileInputFiles", {nodeId, files: [dummyFile]});
+    async function choose(path) {
+        const {root} = await send("DOM.getDocument");
+        const {nodeId} = await send("DOM.querySelector", {nodeId: root.nodeId, selector: "#file"});
+        await send("DOM.setFileInputFiles", {nodeId, files: [path]});
+    }
+    if (mode === "ok") {
+        await choose(dummyFile);
+        await enabled("#install");
+        await choose(otherFile);
+        await expectText(/请选择 xuanhui-hub-v/);
+        assert(await page(() => document.querySelector("#install").disabled));
+        assert.equal(hub.otaCount, 0);
+        pass("wrong project rejected after replacing a valid image");
+    }
+    await choose(dummyFile);
     await enabled("#install");
     if (mode === "ok") await shot("firmware-selected");
     await click("#install");
     await until(() => hub.otaCount === 1, "mock OTA binary uploaded");
-    const result = {ok: /固件更新成功/, rollback: /回退|回滚/, error: /模拟 OTA 写入失败/};
+    const result = {ok: /固件更新成功/, rollback: /回退|回滚/, error: /模拟 OTA 写入失败/,
+        project: /项目或型号不匹配/, model: /项目或型号不匹配/, version: /镜像与本次目标不符/};
     await expectText(result[mode]);
     await shot("ota-" + mode);
     assert(!await page(() => sessionStorage.getItem("xh-update")));
@@ -969,6 +1051,7 @@ try {
     console.log("SIMULATED HUB. Screenshots and report:", out);
     await launch();
     for (view of views) {
+        await scenario("languages", languages);
         await scenario("brightness range", brightnessRange);
         await scenario("switch", switchControl);
         await scenario("controls", controls);
@@ -977,7 +1060,7 @@ try {
         await scenario("settings", settings);
         await scenario("setup", setup);
         if (!flags.has("--skip-ota")) {
-            for (const mode of view.mobile ? ["ok", "error", "rollback"] : ["ok"]) {
+            for (const mode of view.mobile ? ["ok", "error", "rollback", "model"] : ["ok", "version", "project"]) {
                 await scenario("ota-" + mode, () => ota(mode));
             }
         }

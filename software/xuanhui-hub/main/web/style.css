@@ -191,3 +191,16 @@ progress::-webkit-progress-bar {background:var(--subtle)} progress::-webkit-prog
 #hk-hint {color:var(--secondary)}
 #hk-qr {align-self:center;border-radius:8px;max-width:100%}
 #hk-unpair {color:var(--error)}
+
+#language {position:absolute;right:max(12px,env(safe-area-inset-right));top:2px;font-size:13px}
+#hk-language {padding:5px 10px;min-height:36px}
+#hk-language:lang(en) {word-break:keep-all}
+:lang(en) .heading {gap:8px}
+:lang(en) .heading button {padding-inline:8px}
+:lang(en) .line > span {min-width:0}
+:lang(en) .limit-fields label {min-height:40px}
+@media(max-width:600px) {
+ body {padding-top:48px}
+ :lang(en) .config h2 {font-size:15px}
+ :lang(en) .management .line {gap:10px}
+}

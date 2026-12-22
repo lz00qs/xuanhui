@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../../main/web/xuanhui-hub.js", import.meta.url), "utf8");
-const old = {boot: "hub-a", configured: true, connecting: false, ssid: "Home", ip: "192.0.2.10"};
+const old = {boot: "xh-a", configured: true, connecting: false, ssid: "Home", ip: "192.0.2.10"};
 const next = {...old, ssid: "home", ip: "192.0.2.11"};
 
 // Exercise the real submit handler with immediate poll timers and no browser or network.
@@ -18,7 +18,7 @@ async function submit(statuses, {before = old, target = next.ssid, acknowledged 
         return elements.get(key);
     }
     const context = {
-        before, sessionStorage: {getItem: () => null},
+        before, tr: zh => zh, sessionStorage: {getItem: () => null},
         document: {querySelector, getElementById: id => querySelector("#" + id),
             createElement: querySelector},
         fetch: () => new Promise(() => {}), // Keep the automatic startup at loadIcons().
@@ -67,8 +67,18 @@ test("a lost reply still permits a verified handoff or first setup", async () =>
 });
 
 test("wrong network, changed boot, missing address and reported failure cannot pass", async () => {
-    for (const status of [old, {...next, boot: "hub-b"}, {...next, ip: ""}]) {
+    for (const status of [old, {...next, boot: "xh-b"}, {...next, ip: ""}]) {
         assert.match(await submit([status], {acknowledged: true}), /请确认设备连接/);
     }
     assert.match(await submit([{...next, error: "连接失败"}]), /未能完成配网/);
+});
+
+test("setup uses only a valid single or multi-device local address", async () => {
+    for (const hostname of ["xuanhui-hub.local", "xuanhui-hub-1a2b.local"]) {
+        const html = await submit([next], {before: {...old, hostname}});
+        assert.ok(html.includes(`href="http://${hostname}"`));
+    }
+    const unsafe = await submit([next], {before: {...old, hostname: "untrusted.local"}});
+    assert.ok(unsafe.includes('href="http://xuanhui-hub.local"'));
+    assert.ok(!unsafe.includes("untrusted"));
 });
