@@ -1,3 +1,6 @@
 ~$*.SLDASM
 ~$*.SLDPRT
 ~$*.SLDDRW
+~$*.sldasm
+~$*.sldprt
+~$*.slddrw

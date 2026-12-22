@@ -1,4 +1,4 @@
-# Aureveil Light Hub 外壳
+# 玄晖控制板外壳
 
 [返回机械装配](../README.md)
 
@@ -6,8 +6,8 @@
 
 | 螺柱位置 | 螺丝从哪面装 | 壳高 | 标称旋入深度 | SOLIDWORKS | A1 mini · 0.4 mm |
 | --- | --- | ---: | ---: | --- | --- |
-| [上盖螺柱](lid-posts/README.md) | 从底面拧入上盖 | 14.2 mm | 4.6 mm | [装配体](lid-posts/solidworks/hub-lid-posts.SLDASM) | [试装件](lid-posts/3mf/hub-lid-posts-m2-test-A1mini-0.4.3mf) · [整套](lid-posts/3mf/hub-lid-posts-A1mini-0.4.3mf) |
-| [底盖螺柱](base-posts/README.md) | 从顶面拧入底盖 | 13.2 mm | 2.4 mm | [装配体](base-posts/solidworks/hub-base-posts.SLDASM) | [试装件](base-posts/3mf/hub-base-posts-m2-test-A1mini-0.4.3mf) · [整套](base-posts/3mf/hub-base-posts-A1mini-0.4.3mf) |
+| [上盖螺柱](lid-posts/README.md) | 从底面拧入上盖 | 14.2 mm | 4.6 mm | [装配体](lid-posts/solidworks/xuanhui-hub-lid-posts.sldasm) | [试装件](lid-posts/3mf/xuanhui-hub-fit-lid-posts-m2-a1mini-0p4mm.3mf) · [整套](lid-posts/3mf/xuanhui-hub-lid-posts-a1mini-0p4mm.3mf) |
+| [底盖螺柱](base-posts/README.md) | 从顶面拧入底盖 | 13.2 mm | 2.4 mm | [装配体](base-posts/solidworks/xuanhui-hub-base-posts.sldasm) | [试装件](base-posts/3mf/xuanhui-hub-fit-base-posts-m2-a1mini-0p4mm.3mf) · [整套](base-posts/3mf/xuanhui-hub-base-posts-a1mini-0p4mm.3mf) |
 
 两套方案都采用齐边角座。上盖螺柱方案的顶面没有螺钉沉孔，螺纹咬合较长，角座局部为 SW2 和 PH 接口让位。底盖螺柱方案的四个角座截面相同，壳体较薄，底面没有螺钉沉孔。两套方案均未实物试打，建议先用对应试装件验证锁紧手感。
 
@@ -19,8 +19,8 @@
 
 | 方案 | 外底面至 PCB 背面 | 散热片突出量（不含导热层） | A1 mini 开窗试装件 |
 | --- | ---: | ---: | --- |
-| 上盖螺柱 | 4.2 mm | 5.8 mm | [7 分 58 秒，2.26 g](lid-posts/3mf/hub-lid-posts-heat-test-A1mini-0.4.3mf) |
-| 底盖螺柱 | 3.6 mm | 6.4 mm | [8 分钟，2.30 g](base-posts/3mf/hub-base-posts-heat-test-A1mini-0.4.3mf) |
+| 上盖螺柱 | 4.2 mm | 5.8 mm | [7 分 58 秒，2.26 g](lid-posts/3mf/xuanhui-hub-fit-lid-posts-heat-a1mini-0p4mm.3mf) |
+| 底盖螺柱 | 3.6 mm | 6.4 mm | [8 分钟，2.30 g](base-posts/3mf/xuanhui-hub-fit-base-posts-heat-a1mini-0p4mm.3mf) |
 
 先打印对应的 52 mm 长底盖截段，试件包含完整窗口和 PH 端两处角座。冷却后将散热片从外侧穿入，确认四边不顶住、平底能贴近板背。过紧时只调整底盖中“散热片开口”草图的长宽，保留中心位置和螺丝孔距。实际贴合高度需在整壳中确认。
 
@@ -34,12 +34,14 @@
 
 | 目录 | 用途 |
 | --- | --- |
-| `solidworks/` | 打开 SLDASM 查看装配，编辑 SLDPRT 修改外壳。移动时将装配体与两个零件放在一起。 |
-| `3mf/` | `m2-test` 用于螺钉试装，`heat-test` 用于散热片试配。以 `A1mini-0.4.3mf` 结尾的工程带打印参数，其余为可自行配置的通用模型。 |
+| `solidworks/` | 打开 `.sldasm` 查看装配，编辑 `.sldprt` 修改外壳。移动时将装配体与两个零件放在一起。 |
+| `3mf/` | `xuanhui-hub-fit-` 开头的文件是试装件。`-m2` 用于螺钉试装，`-heat` 用于散热片试配。以 `-a1mini-0p4mm.3mf` 结尾的工程带打印参数，其余为通用模型。 |
 | `stl/` | 单独打印上盖或底盖，导入单位选 mm。 |
 | `step/` | 在其他 CAD 软件中查看或修改单个实体。 |
 
 ## 透明 PETG 打印
+
+两套外壳的 12 个 3MF 文件只改了文件名，内部标题和部分打印预设仍有旧名。请在 Bambu Studio 中核对模型和以下参数，更新项目标题和相应预设名称，重新切片并另存。下文的试切数据均来自改名前的工程。
 
 - 两套外壳的长宽均为 89.1 × 27.6 mm，尺寸不含 SW2 拨杆。USB-C 在左端，PH2.0 四针灯线接口在右端。顶面有 SW1（BOOT）操作孔和 11 条圆头通风槽。D2 上方为完整的 1.8 mm 透明顶板，无传感器开窗。
 - 上下盖均以外表面贴热床，开口朝上。贴床边为 0.6 mm × 45° 倒角，接缝两侧各为 0.4 mm × 45° 倒角。两壳之间的装配间隙仍为 0.2 mm。
@@ -51,6 +53,8 @@
 
 ## PCB 与装配
 
-板框 84.5 × 23 mm，四个 Ø2.2 通孔的中心距为 80.5 × 19 mm，孔中心距相邻板边均为 2 mm。板厚按 [KiCad PCB](../../hardware/aureveil-light-hub/aureveil-light-hub.kicad_pcb) 标称 1.6 mm 设计。[PCB STEP](../../hardware/aureveil-light-hub/aureveil-light-hub.step) 板体厚 1.51 mm，装配中上下各留 0.045 mm。两套装配体各自内嵌 155 个 PCB 实体，采用示意配色，均未建螺钉。更新 PCB 时，在对应方案的装配体内替换内嵌参考件并复核。
+板框 84.5 × 23 mm，四个 Ø2.2 通孔的中心距为 80.5 × 19 mm，孔中心距相邻板边均为 2 mm。板厚按 [Hub 控制板 KiCad PCB](../../hardware/xuanhui-hub/xuanhui-hub.kicad_pcb) 标称 1.6 mm 设计。[PCB STEP](../../hardware/xuanhui-hub/xuanhui-hub-pcb-r1.0.step) 板体厚 1.51 mm，装配中上下各留 0.045 mm。两套装配体各自内嵌 155 个 PCB 实体，采用示意配色，均未建螺钉。
+
+改名后尚未重连两套装配。请分别打开对应的装配体，将上下盖引用指向同目录内的两个零件，核对内嵌 PCB。仓内 PCB STEP 仍保留早期内部名称。重新导出时保留坐标系和单位，在两套装配体内分别替换参考件，按各自的验证记录核对平移量。强制重建后复查干涉、螺钉孔位、开关行程和插头间隙。
 
 断电装配，确认 PCB 能平放。按对应方案的装配说明对角逐步手拧到贴合，保留约 0.2 mm 接缝。装好后检查 SW2 左右拨动、中按和回弹，确认可用细绝缘棒操作 SW1。试插实际线材，在相同照明下对比装壳前后的 D2 读数。首次带载需实测温升，保持通风槽无遮挡。

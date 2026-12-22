@@ -1,15 +1,20 @@
-# 2611 型材 170° 桥架
+# 玄晖 2611 型材 170° 桥架
 
-先打印[单孔试装件](print/bridge-170-fit.3mf)，确认螺丝能夹紧、定位筋能入槽，再打印[完整桥架](print/bridge-170.3mf)。两件都已侧放，导入后保留方向，水滴形孔的尖端朝上。
+[返回机械装配](../README.md)
 
-![桥架及装配局部，按 SOLIDWORKS 模型绘制](bridge-170.png)
+先打印[单孔试装件](print/xuanhui-bridge-fit-170-single-hole.3mf)，确认螺丝能夹紧、定位筋能入槽，再打印[完整桥架](print/xuanhui-bridge-170.3mf)。两件都已侧放，导入后保留方向，水滴形孔的尖端朝上。
+
+![桥架及装配局部，按 SOLIDWORKS 模型绘制](xuanhui-bridge-170.png)
 
 | 对象 | SOLIDWORKS 2025 | STEP | 通用 3MF | STL |
 | --- | --- | --- | --- | --- |
-| 桥架 | [零件](solidworks/bridge-170.SLDPRT) | [STEP](step/bridge-170.step) | [主件](print/bridge-170.3mf) | [主件](print/bridge-170.stl) |
-| 单孔试装件 | [零件](solidworks/bridge-170-fit.SLDPRT) | [STEP](step/bridge-170-fit.step) | [试装件](print/bridge-170-fit.3mf) | [试装件](print/bridge-170-fit.stl) |
-| CM 扁平头螺丝 | [零件](solidworks/CM-M6x6-304.SLDPRT) | [STEP](step/CM-M6x6-304.step) | — | — |
-| CM 装配检查 | [装配体](solidworks/aureveil-2611-170-CM.SLDASM) | [独立 STEP](step/aureveil-2611-170-CM.step) | — | — |
+| 桥架 | [零件](solidworks/xuanhui-bridge-170.sldprt) | [STEP](step/xuanhui-bridge-170.step) | [主件](print/xuanhui-bridge-170.3mf) | [主件](print/xuanhui-bridge-170.stl) |
+| 单孔试装件 | [零件](solidworks/xuanhui-bridge-fit-170-single-hole.sldprt) | [STEP](step/xuanhui-bridge-fit-170-single-hole.step) | [试装件](print/xuanhui-bridge-fit-170-single-hole.3mf) | [试装件](print/xuanhui-bridge-fit-170-single-hole.stl) |
+| CM 扁平头螺丝 | [零件](solidworks/xuanhui-bridge-170-cm-m6x6-304.sldprt) | [STEP](step/xuanhui-bridge-170-cm-m6x6-304.step) | — | — |
+| CM 装配检查 | [装配体](solidworks/xuanhui-bridge-170-2611-cm.sldasm) | [独立 STEP](step/xuanhui-bridge-170-2611-cm.step) | — | — |
+| 圆柱包络对照 | [装配体](solidworks/xuanhui-bridge-170-2611-envelope.sldasm) | [独立 STEP](step/xuanhui-bridge-170-2611-envelope.step) | — | — |
+
+两套装配的 STEP 和两件 STL 仍保留改名前的内部名称。重导前先按下文核对装配引用，导出 STL 时保留打印方向和毫米单位。
 
 ## 打印方向
 
@@ -26,12 +31,14 @@
 4. 完整装配时每根型材先滑入两颗方螺母，再安装出线堵头。螺丝中心沿型材距裸端面 12 和 45 mm，间距 33 mm。先带上四颗螺丝，量准两裸端面顶部之间的 100 mm 间距，再交替锁紧。定位筋限制横向摆动，纵向位置靠夹紧保持。
 5. 每根型材长 500 mm，两端各上扬 5°，侧视夹角 170°。堵头每侧占长 13 mm，按外形包络估算，中间约留 74.1 mm。装线后检查插头和弯线余量。仅支撑两外端时，先在低处观察整灯点亮升温后的下挠与松动，再决定是否需要额外支撑或防坠措施。
 
-## 模型核对
+## 装配引用与复验
+
+在 SOLIDWORKS 中分别打开两套装配体，核对本目录的桥架、[500 mm 型材](solidworks/xuanhui-bridge-170-rail-2611-500.sldprt)、[方螺母](solidworks/xuanhui-bridge-170-square-10x2.sldprt)和上级目录的 [2611 出线堵头](../parts/xuanhui-bar-2611-end-cap-cable.sldprt)。CM 版使用表中的扁平头螺丝，对照版使用[圆柱包络螺丝](solidworks/xuanhui-bridge-170-m6x6-envelope.sldprt)。修复缺失引用后按 `Ctrl+Q` 重建，重新打开并检查干涉。型材按原型材截面另建，装配未包含灯板、导线和外端支座。
+
+## 改名前的模型核对记录
 
 主件两端各搭接 55 mm，中部桥体厚 22 mm，宽 26 mm。主件和试装件均为 SOLIDWORKS 原生单实体。验证装配体中 13 个零件按计算位置固定，重开后实体干涉检查为 0 处，贴合面不计入干涉。
 
 CM 版按商品图标注建模。螺丝材质为 AISI 304，螺纹 M6×1，头下长 6 mm，头径 12 mm，头厚 1.4 mm，内六角对边 4 mm。头径与孔座之间名义单边间隙为 1 mm。图中未标注内六角孔深，模型取 1 mm 作示意。头部外缘未倒圆，螺纹用光杆与光孔代替。
 
-分别沿四个孔轴插入对边 4 mm、直段长 25 mm 的内六角工具模型，检查结果为 0 处干涉。靠近桥架中间的两颗螺丝头顶面沿孔轴距孔口约 15.4 mm，外侧两颗约 6.7 mm。工具仅用于检查，未包含在交付装配体中。旧版 [圆柱包络装配](solidworks/aureveil-2611-170.SLDASM)保留供对比，使用直径 12 mm、高 4 mm 的简化螺丝头。
-
-装配引用本目录下的 500 mm 型材、桥架、紧固件和上级 [2611 出线堵头](../parts/2611堵头.SLDPRT)。型材按原型材截面另建。装配未包含灯板、导线和外端支座。单独传递装配几何时可使用独立 STEP。
+分别沿四个孔轴插入对边 4 mm、直段长 25 mm 的内六角工具模型，检查结果为 0 处干涉。靠近桥架中间的两颗螺丝头顶面沿孔轴距孔口约 15.4 mm，外侧两颗约 6.7 mm。工具仅用于检查，未包含在交付装配体中。圆柱包络装配保留供对比，使用直径 12 mm、高 4 mm 的简化螺丝头。
