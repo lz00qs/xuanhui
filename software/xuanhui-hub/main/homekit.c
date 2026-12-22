@@ -18,14 +18,14 @@
 #include "hap_platform_httpd.h"
 #include "lwip/sockets.h"
 #include <stdatomic.h>
-#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Small extensions to the pinned SDK. Only access live HAP objects on its
 // HTTP server task. The power task never waits on this task or the network.
-int hap_hub_publish(bool enable);
-int hap_hub_sessions(void);
-void hap_hub_retry_notifications(void);
+int hap_xh_publish(bool enable);
+int hap_xh_sessions(void);
+void hap_xh_retry_notifications(void);
 int hap_char_correct(hap_char_t *hc, hap_val_t *val);
 char *hap_get_acc_id(void);
 
@@ -189,15 +189,15 @@ static void refresh(void *arg)
         size_t n = CONFIG_HAP_HTTP_MAX_OPEN_SOCKETS;
         if (httpd_get_client_list(server, &n, sockets) == ESP_OK)
             for (size_t i = 0; i < n; ++i) shutdown(sockets[i], SHUT_RDWR);
-        if (hap_hub_publish(false) == HAP_SUCCESS) published_ip[0] = 0;
-    } else if (action == HK_PUBLISH && hap_hub_publish(true) == HAP_SUCCESS) {
+        if (hap_xh_publish(false) == HAP_SUCCESS) published_ip[0] = 0;
+    } else if (action == HK_PUBLISH && hap_xh_publish(true) == HAP_SUCCESS) {
         strlcpy(published_ip, net.ip, sizeof(published_ip));
         online = true;
     }
     controllers = hap_get_paired_controller_count();
-    sessions = hap_hub_sessions();
+    sessions = hap_xh_sessions();
     if (online) {
-        hap_hub_retry_notifications();
+        hap_xh_retry_notifications();
         light_view_t view;
         power_light_view(NULL, &view);
         sync_target(view.target, NULL, false);
@@ -229,6 +229,11 @@ static void worker(void *arg)
     }
 }
 
+bool homekit_english(void)
+{
+    return homekit_store_english();
+}
+
 void homekit_start(void)
 {
     uint8_t mac[6];
@@ -250,20 +255,40 @@ bool homekit_enable(bool enable)
     return true;
 }
 
-bool homekit_unpair(void)
+// Hold the same update fence through shutdown, the final NVS commit and
+// reboot. A language change never clears controllers or setup material.
+static bool begin_restart(void)
 {
-    if (!started || !enabled || !controllers || !network_claim_ota()) return false;
-    // Reuse OTA exclusion, fade, readback and preference flush. Reboot drops
-    // verified sessions and reloads the empty controller list before advertising.
+    if (!initialized || !network_claim_ota()) return false;
     unsigned generation = xh_ota_generation();
     if (pd_wait_request_idle() != ESP_OK || power_wait_idle(generation) != ESP_OK ||
-        settings_wait_ota(generation) != ESP_OK || power_wait_idle(generation) != ESP_OK ||
-        homekit_store_unpair() != ESP_OK) {
+        settings_wait_ota(generation) != ESP_OK || power_wait_idle(generation) != ESP_OK) {
+        xh_ota_failed();
+        return false;
+    }
+    return true;
+}
+
+static bool finish_restart(esp_err_t result)
+{
+    if (result != ESP_OK) {
         xh_ota_failed();
         return false;
     }
     online = false;
     return true;
+}
+
+bool homekit_set_language(const char *language)
+{
+    if (!language || (strcmp(language, "zh") && strcmp(language, "en"))) return false;
+    return begin_restart() && finish_restart(homekit_store_language(!strcmp(language, "en")));
+}
+
+bool homekit_unpair(void)
+{
+    if (!started || !enabled || !controllers) return false;
+    return begin_restart() && finish_restart(homekit_store_unpair());
 }
 
 cJSON *homekit_status(void)
@@ -273,6 +298,10 @@ cJSON *homekit_status(void)
     bool active = started && enabled && online && homekit_store_healthy();
     unsigned paired = controllers;
     cJSON_AddStringToObject(o, "name", xh_name());
+    cJSON_AddStringToObject(o, "language", !strcmp(xh_name(), XH_NAME_EN) ? "en" : "zh");
+    cJSON_AddStringToObject(o, "instance", xh_instance_name());
+    cJSON_AddStringToObject(o, "model", XH_MODEL);
+    cJSON_AddStringToObject(o, "manufacturer", XH_MANUFACTURER);
     cJSON_AddBoolToObject(o, "enabled", enabled);
     cJSON_AddBoolToObject(o, "online", active);
     cJSON_AddBoolToObject(o, "failed", fault || !homekit_store_healthy());

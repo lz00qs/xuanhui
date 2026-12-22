@@ -16,6 +16,11 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ota
 
+XH_NAMES = {"zh": "玄晖", "en": "XuanHui"}
+XH_MANUFACTURER = "XuanHui"
+XH_MODEL = "XH-HUB-01"
+XH_HOSTNAME = "xuanhui-hub.local"
+
 
 def check(condition, why):
     if not condition:
@@ -73,8 +78,14 @@ class Hub:
         self.token = ""
         status = self.api("status")
         check(self.ip == status["ip"] and
+              status["project"] == "xuanhui-hub" and status["model"] == XH_MODEL and
               status["version"].startswith("sw2-8s-") and status["valid"] and
               status["configured"] and not status["connecting"], "wrong device, version or network")
+        self.revision = status["version"].removeprefix("sw2-8s-")
+        self.serial = self.mac.replace(":", "").lower()
+        suffix = self.serial[-4:]
+        self.hostname = status["hostname"]
+        check(self.hostname in (XH_HOSTNAME, f"xuanhui-hub-{suffix}.local"), "wrong hostname")
         if self.control:
             os.write(self.control, b"login\n")
             verified, self.token = json.loads(input())
@@ -87,6 +98,14 @@ class Hub:
         self.boot = status["boot"]
         self.lamp = current["lamp_power"]
         self.homekit = current.get("homekit")
+        check(self.homekit, "HomeKit not available on this firmware")
+        info = self.api("homekit")
+        self.language = info["language"]
+        check(self.language in XH_NAMES, "invalid accessory language")
+        self.name = XH_NAMES[self.language]
+        self.instance = self.name if self.hostname == XH_HOSTNAME else f"{self.name} {suffix}"
+        check(info["name"] == self.name and info["instance"] == self.instance,
+              "accessory name or instance does not match language")
         print("SW2", status["version"], status["slot"], "valid", status["valid"], "lamp", self.lamp)
 
     def reconnect(self):
@@ -121,7 +140,7 @@ class Hub:
         print("off, EN low, warm/cool 0/0", self.idle(), "ready", self.light()["power"]["web_start_ready"])
         if self.homekit:
             h = self.api("homekit")
-            print("HAP", {k: h[k] for k in ("enabled", "online", "failed", "controllers", "sessions",
+            print("HAP", {k: h[k] for k in ("language", "name", "enabled", "online", "failed", "controllers", "sessions",
                            "start_heap", "pairing_min", "free_heap", "min_heap", "largest", "http_stack", "worker_stack", "loop_stack") if k in h})
 
 
@@ -141,19 +160,28 @@ async def discover(h, info):
     try:
         d = await c.async_find(info["id"], timeout=15)
         s = d.description
-        check(s.name == info["name"] and s.address == h.ip and s.port == 5556 and
+        check(info["name"] == h.name and info["language"] == h.language and
+              info["manufacturer"] == XH_MANUFACTURER and 1 <= s.config_num <= 65535 and
+              s.name == info["instance"] == h.instance and s.model == info["model"] == XH_MODEL and
+              s.address == h.ip and s.port == 5556 and
               int(s.category) == 5 and int(s.status_flags) == int(not info["paired"]),
               "discovery did not match bound device")
         service = AsyncServiceInfo(HAP_TYPE_TCP, s.name + "." + HAP_TYPE_TCP)
-        check(await service.async_request(zc.zeroconf, 3000), "missing TXT")
+        check(await service.async_request(zc.zeroconf, 3000) and
+              service.server == h.hostname + "." and h.ip in service.parsed_addresses() and
+              service.properties.get(b"md") == XH_MODEL.encode() and
+              service.properties.get(b"id") == info["id"].encode(), "HAP mDNS or TXT mismatch")
         web_type = "_http._tcp.local."
         web = AsyncServiceInfo(web_type, s.name + "." + web_type)
         check(await web.async_request(zc.zeroconf, 3000) and web.port == 80 and
-              h.ip in web.parsed_addresses() and web.server == service.server, "Web mDNS mismatch")
+              h.ip in web.parsed_addresses() and web.server == service.server and
+              web.properties.get(b"model") == XH_MODEL.encode() and
+              web.properties.get(b"path") == b"/", "Web mDNS mismatch")
         if not info["paired"]:
             expected = hashlib.sha512((info["payload"][-4:] + info["id"]).encode()).digest()[:4]
             check(service.properties[b"sh"] == base64.b64encode(expected), "setup hash mismatch")
-        print("PASS mDNS _http._tcp", web.port, "_hap._tcp", s.port, "sf", int(s.status_flags))
+        print("PASS mDNS _http._tcp", web.port, "_hap._tcp", s.port,
+              "c#", s.config_num, "sf", int(s.status_flags))
         yield c, d
     finally:
         await c.async_stop()
@@ -186,8 +214,14 @@ async def wait_for(test, reason, seconds=6):
     raise RuntimeError(reason)
 
 
-async def enumerate_light(p):
+async def enumerate_light(h, p):
     db = await p.list_accessories_and_characteristics()
+    info = [s for a in db for s in a["services"] if s["type"].startswith("0000003E-")]
+    check(len(db) == len(info) == 1, "expected one accessory information service")
+    values = {int(x["type"][:8], 16): x.get("value") for x in info[0]["characteristics"]}
+    check(values.get(0x20) == XH_MANUFACTURER and values.get(0x21) == XH_MODEL and
+          values.get(0x23) == h.name and values.get(0x30) == h.serial and
+          values.get(0x52) == h.revision, "wrong HomeKit identity or firmware revision")
     lights = [(a["aid"], s) for a in db for s in a["services"] if s["type"].startswith("00000043-")]
     check(len(lights) == 1, "expected a single lightbulb")
     aid, light = lights[0]
@@ -201,7 +235,7 @@ async def enumerate_light(p):
 
 
 async def exercise(h, p, original, illuminate):
-    fields = await enumerate_light(p)
+    fields = await enumerate_light(h, p)
     on, level, temp = fields
     events = {}
     p.dispatcher_connect(events.update)
@@ -265,11 +299,13 @@ def contract(h):
         ("GET", "", None, 401), ("POST", "", {"enabled":False}, 401),
         ("POST", h.token, {"enabled":False}, 403),
         ("POST", h.token, {"unpair":True}, 400),
+        ("POST", h.token, {"language":"invalid"}, 400),
+        ("POST", h.token, {"language":h.language, "unpair":True}, 400),
     ]:
         conn = http.client.HTTPConnection(h.ip, 80, timeout=5)
         try:
             headers = {"X-XH-Session":session, "Connection":"close"}
-            if "unpair" in (body or {}) or not session:
+            if code != 403:
                 headers["X-XH-Request"] = "1"
             conn.request(method, "/api/homekit", json.dumps(body) if body else None, headers)
             response = conn.getresponse()
@@ -277,7 +313,7 @@ def contract(h):
             response.read()
         finally:
             conn.close()
-    print("PASS admin session, request header and explicit unpair confirmation")
+    print("PASS admin session, request header, language validation and explicit unpair confirmation")
 
 
 async def verify(h, args):
@@ -293,7 +329,7 @@ async def verify(h, args):
             await asyncio.sleep(.6)
             off = h.api("homekit")
             check(not off["online"] and "code" not in off and "payload" not in off, "disabled credentials")
-            check(socket.gethostbyname("xuanhui-hub.local") == h.ip, "Web mDNS unavailable")
+            check(socket.gethostbyname(h.hostname) == h.ip, "Web mDNS unavailable")
         finally:
             h.api("homekit", {"enabled":True})
         await wait_for(lambda: h.api("homekit")["online"], "HAP did not restart")
@@ -315,7 +351,7 @@ async def verify(h, args):
             data = p.pairing_data.copy()
             await p.close()
             p = c.load_pairing("temporary", data)
-            fields = await enumerate_light(p)
+            fields = await enumerate_light(h, p)
             check(not (await p.get_characteristics(fields))[fields[0]]["value"], "replayed ON")
             print("PASS fresh encrypted session")
             if args.ota:
@@ -329,9 +365,10 @@ async def verify(h, args):
                 await asyncio.sleep(5)
                 h.login()
                 check(h.idle() == original, "OTA changed preset")
-                check(h.api("homekit")["id"] == info["id"], "OTA changed HAP identity")
+                check(h.api("homekit")["id"] == info["id"] and h.language == info["language"],
+                      "OTA changed HAP identity or language")
                 p = c.load_pairing("temporary", data)
-                await enumerate_light(p)
+                await enumerate_light(h, p)
                 print("PASS OTA and pair verify with same controller")
             if args.reconnect:
                 await p.close()
@@ -340,7 +377,7 @@ async def verify(h, args):
                 check(h.idle() == original, "reconnect changed preset")
                 async with discover(h, h.api("homekit")):
                     p = c.load_pairing("temporary", data)
-                    fields = await enumerate_light(p)
+                    fields = await enumerate_light(h, p)
                     print("PASS persistent pairing across Wi-Fi recovery")
             if args.hold:
                 await asyncio.sleep(.5)
@@ -399,6 +436,7 @@ def main():
     parser.add_argument("--control-fd", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--toggle", action="store_true")
     parser.add_argument("--discover", action="store_true", help="check mDNS, also works alone on paired devices")
+    parser.add_argument("--expect-language", choices=XH_NAMES, help="check accessory language without changing it")
     parser.add_argument("--pair", action="store_true", help="pair only an unpaired device, restore and remove")
     parser.add_argument("--light", action="store_true", help="attended low output test")
     parser.add_argument("--ota", action="store_true", help="repeat SW2 OTA while paired")
@@ -414,6 +452,8 @@ def main():
     h = Hub(args.control_fd)
     h.login()
     try:
+        if args.expect_language:
+            check(h.language == args.expect_language, "unexpected accessory language")
         h.report()
         if args.pair or args.discover or args.toggle:
             asyncio.run(verify(h, args))

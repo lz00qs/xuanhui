@@ -556,9 +556,17 @@ static esp_err_t homekit_request(httpd_req_t *r, cJSON *body)
     cJSON *enable = cJSON_GetObjectItemCaseSensitive(body, "enabled");
     cJSON *reset = cJSON_GetObjectItemCaseSensitive(body, "unpair");
     cJSON *confirm = cJSON_GetObjectItemCaseSensitive(body, "confirm");
+    cJSON *language = cJSON_GetObjectItemCaseSensitive(body, "language");
     bool restart = false;
     if (cJSON_IsBool(enable) && cJSON_GetArraySize(body) == 1) {
         if (homekit_enable(cJSON_IsTrue(enable))) return json_reply(r, homekit_status());
+    } else if (language && cJSON_GetArraySize(body) == 1) {
+        const char *value = cJSON_GetStringValue(language);
+        if (!value || (strcmp(value, "zh") && strcmp(value, "en")))
+            return web_error(r, "400 Bad Request", "语言仅支持 zh 或 en", "Use zh or en for the language.");
+        const char *name = !strcmp(value, "en") ? XH_NAME_EN : XH_NAME;
+        if (!strcmp(xh_name(), name)) return json_reply(r, homekit_status());
+        restart = homekit_set_language(value);
     } else if (cJSON_IsTrue(reset) && cJSON_IsTrue(confirm) && cJSON_GetArraySize(body) == 2) {
         restart = homekit_unpair();
     } else return web_error(r, "400 Bad Request", "请确认 HomeKit 操作", "Check the requested HomeKit action.");

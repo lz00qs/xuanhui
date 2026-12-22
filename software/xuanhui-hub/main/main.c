@@ -64,6 +64,9 @@ void app_main(void)
         ESP_LOGE("xh_main", "NVS init or recovery failed (%s), preserving contents", esp_err_to_name(flash));
         vTaskDelay(pdMS_TO_TICKS(2000));
     }
+#ifdef XH_SW2_SAMPLE
+    xh_set_language(homekit_english());
+#endif
     network_start();
     // Event loop is ready. A missing adapter or CH224Q never blocks maintenance.
     if (board_err == ESP_OK) {

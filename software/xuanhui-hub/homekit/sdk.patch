@@ -20,7 +20,7 @@ index 9751536..145c18c 100644
 -git_describe(ESP_HOMEKIT_VERSION ${COMPONENT_DIR})
 -message(STATUS "ESP HomeKit SDK Project commit: " ${ESP_HOMEKIT_VERSION})
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_char.c b/components/homekit/esp_hap_core/src/esp_hap_char.c
-index 129b82c..e7193d7 100644
+index 129b82c..561f841 100644
 --- a/components/homekit/esp_hap_core/src/esp_hap_char.c
 +++ b/components/homekit/esp_hap_core/src/esp_hap_char.c
 @@ -96,0 +97 @@ hap_char_t * hap_get_pending_notif_char()
@@ -43,7 +43,7 @@ index 129b82c..e7193d7 100644
 +    return hap_char_update_val(hc, val);
 +}
 +
-+void hap_hub_retry_notifications(void)
++void hap_xh_retry_notifications(void)
 +{
 +    if (hap_event_queue && uxQueueMessagesWaiting(hap_event_queue))
 +        hap_send_event(HAP_INTERNAL_EVENT_TRIGGER_NOTIF);
@@ -74,25 +74,39 @@ index 9f480a7..404ecac 100644
 @@ -134,0 +137 @@ void hap_controller_remove(hap_ctrl_data_t *ctrl_data)
 +    return HAP_SUCCESS;
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_database.c b/components/homekit/esp_hap_core/src/esp_hap_database.c
-index b0662fb..85bc632 100644
+index b0662fb..d366326 100644
 --- a/components/homekit/esp_hap_core/src/esp_hap_database.c
 +++ b/components/homekit/esp_hap_core/src/esp_hap_database.c
 @@ -231,2 +230,0 @@ int hap_acc_setup_init()
 -    } else {
 -        ESP_MFI_DEBUG(ESP_MFI_DEBUG_INFO, "Setup ID: %s", hap_priv.setup_id);
-@@ -269,0 +268 @@ int hap_database_init(void)
+@@ -260,0 +259,13 @@ int hap_acc_setup_init()
++    /* Renaming an already paired accessory invalidates controller metadata,
++     * even if the firmware revision and the pairing identity are unchanged. */
++    uint8_t previous[65];
++    size_t size = sizeof(previous);
++    const uint8_t *name = (const uint8_t *)hap_priv.primary_acc.name;
++    size_t length = strlen(hap_priv.primary_acc.name);
++    bool known = hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, "xh_name",
++                                  previous, &size) == HAP_SUCCESS;
++    if (!known || size != length || memcmp(previous, name, length)) {
++        if (known) hap_increment_and_save_config_num();
++        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, "xh_name", name, length))
++            return HAP_FAIL;
++    }
+@@ -269,0 +281 @@ int hap_database_init(void)
 +        if (val_size != sizeof(id)) return HAP_FAIL;
-@@ -271 +270,2 @@ int hap_database_init(void)
+@@ -271 +283,2 @@ int hap_database_init(void)
 -        hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA, hap_priv.ltska, &val_size);
 +        if (hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA,
 +                hap_priv.ltska, &val_size) || val_size != sizeof(hap_priv.ltska)) return HAP_FAIL;
-@@ -273 +273,2 @@ int hap_database_init(void)
+@@ -273 +286,2 @@ int hap_database_init(void)
 -        hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA, hap_priv.ltpka, &val_size);
 +        if (hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA,
 +                hap_priv.ltpka, &val_size) || val_size != sizeof(hap_priv.ltpka)) return HAP_FAIL;
-@@ -277 +277,0 @@ int hap_database_init(void)
+@@ -277 +290,0 @@ int hap_database_init(void)
 -        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_ACC_ID, id, sizeof(id));
-@@ -281,2 +281,6 @@ int hap_database_init(void)
+@@ -281,2 +294,6 @@ int hap_database_init(void)
 -        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA, hap_priv.ltska, sizeof(hap_priv.ltska));
 -        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA, hap_priv.ltpka, sizeof(hap_priv.ltpka));
 +        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA,
@@ -102,7 +116,7 @@ index b0662fb..85bc632 100644
 +        /* Publish the identity only after both keys are committed. */
 +        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_ACC_ID, id, sizeof(id))) return HAP_FAIL;
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_ip_services.c b/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
-index d87c1e8..d15a009 100644
+index d87c1e8..b60917e 100644
 --- a/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
 +++ b/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
 @@ -657,2 +657,7 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
@@ -154,13 +168,13 @@ index d87c1e8..d15a009 100644
 +#include <stdatomic.h>
 +static atomic_bool published = true;
 +
-+int hap_hub_publish(bool enable)
++int hap_xh_publish(bool enable)
 +{
 +    published = enable;
 +    return enable ? hap_mdns_announce(false) : hap_mdns_deannounce();
 +}
 +
-+int hap_hub_sessions(void)
++int hap_xh_sessions(void)
 +{
 +    int n = 0;
 +    for (int i = 0; i < HAP_MAX_SESSIONS; ++i)
@@ -172,10 +186,14 @@ index d87c1e8..d15a009 100644
 -            vTaskDelay(2000 / hap_platform_os_get_msec_per_tick());
 @@ -1599,0 +1630 @@ int hap_mdns_announce(bool first)
 +    if (!published) return HAP_SUCCESS;
-@@ -1686 +1717 @@ int hap_mdns_announce(bool first)
+@@ -1683,0 +1715 @@ int hap_mdns_announce(bool first)
++        extern const char *xh_instance_name(void);
+@@ -1685,2 +1717,2 @@ int hap_mdns_announce(bool first)
+-            hap_priv.primary_acc.name, "_hap", "_tcp", hap_platform_httpd_get_port(), txt, i);
 -        first_announce_done = true;
++            xh_instance_name(), "_hap", "_tcp", hap_platform_httpd_get_port(), txt, i);
 +        first_announce_done = ret == HAP_SUCCESS;
-@@ -1705 +1736 @@ int hap_ip_services_start()
+@@ -1705 +1737 @@ int hap_ip_services_start()
 -    hap_register_http_handlers();
 +    if (hap_register_http_handlers() != HAP_SUCCESS) return HAP_FAIL;
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_main.c b/components/homekit/esp_hap_core/src/esp_hap_main.c
