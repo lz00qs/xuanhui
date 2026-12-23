@@ -42,7 +42,7 @@ python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.
 
 ## 二、实机验收指南
 
-多数实机脚本依赖先在 `firmware/` 目录通过 `./ota.py --setup <设备IP>` 绑定目标设备（见[烧录与 OTA](../../docs/ota-and-recovery.md)）。调用登录接口的脚本会替换浏览器现有的管理会话。
+多数实机脚本依赖先在 `firmware/` 目录通过 `./ota.py --setup <设备IP>` 绑定目标设备（见[烧录与 OTA 教程](../../README.md#三固件编译与烧录教程)）。调用登录接口的脚本会替换浏览器现有的管理会话。
 
 ### 板级驱动测试
 

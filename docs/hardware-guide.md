@@ -1,6 +1,6 @@
 # 硬件架构与电气规格
 
-本文整理 [Hub 主控板](../hardware/xuanhui-hub/xuanhui-hub.kicad_pro)与 [Bar 灯条](../hardware/xuanhui-bar/xuanhui-bar.kicad_pro) 的系统链路、引脚定义、调光规格、功率约束与安全须知，供硬件复刻与固件开发对照。打板与元器件采购见 [hardware/README.md](../hardware/README.md)，整灯装配接线见[装配与接线指南](assembly.md)。
+本文整理 [Hub 主控板](../hardware/xuanhui-hub/xuanhui-hub.kicad_pro)与 [Bar 灯条](../hardware/xuanhui-bar/xuanhui-bar.kicad_pro) 的系统链路、引脚定义、调光规格、功率约束与安全须知，供硬件复刻与固件开发对照。打板与元器件采购见 [hardware/README.md](../hardware/README.md)，整灯装配接线见[项目首页](../README.md#二焊接与接线教程)。
 
 ## 系统链路
 
@@ -28,7 +28,7 @@
 
 > **启动绑带提醒**：GPIO2、GPIO8、GPIO9 参与 ESP32-C3 启动绑带采样。需要按住 SW1（GPIO9）上电进入下载模式时，切勿同时拨动 SW2 左键（GPIO2，朝 USB-C）。
 
-**灯板接口（J2）**：Hub J2 的 1–4 脚依次为 `CLED− / CLED+ / WLED− / WLED+`，Plug J2 依次为 `WLED+ / WLED− / CLED+ / CLED−`，两端使用反向线连接，详见[装配与接线指南](assembly.md#1-整机串联路径与板座定义)。
+**灯板接口（J2）**：Hub J2 的 1–4 脚依次为 `CLED− / CLED+ / WLED− / WLED+`，Plug J2 依次为 `WLED+ / WLED− / CLED+ / CLED−`，两端使用反向线连接，详见[项目首页接线说明](../README.md#1-整机串联路径与-j2-板座定义)。
 
 ## USB PD 与 3 A 输入约束
 

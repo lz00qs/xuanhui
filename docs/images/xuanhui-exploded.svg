@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" role="img" aria-labelledby="title desc">
+  <title id="title">玄晖双 400 mm 整灯与控制盒爆炸组装图</title>
+  <desc id="desc">上半部分展示双 400 mm 2611 铝型材灯头、170° 桥架、M6×6 螺丝与方螺母、L 形角码、NB-35 支架、8 块 Bar 2.0、3 块 Plug、10 cm 同向线、50 cm 反向线与扩散罩的装配顺序；下半部分展示 Hub 控制盒上盖、主板、底盖、电绝缘导热垫、双 20×20×10 散热片与 4 颗 M2×8 螺钉的堆叠关系。</desc>
+  <style>
+    text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #183142; font-size: 14px; }
+    .h1 { font-size: 21px; font-weight: 700; }
+    .h2 { font-size: 15px; font-weight: 700; }
+    .note { font-size: 13px; fill: #4d6473; }
+    .accent { fill: #c24b08; font-weight: 700; }
+    .teal { fill: #124a54; font-weight: 700; }
+    .center { text-anchor: middle; }
+    .right { text-anchor: end; }
+    .axis { stroke: #7f98a6; stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+    .callout { stroke: #5a7484; stroke-width: 1.3; fill: none; }
+    .rail { fill: #dce5ea; stroke: #4c6473; stroke-width: 1.8; }
+    .bridge { fill: #cbe5ef; stroke: #1d6f8a; stroke-width: 1.8; }
+    .bar { fill: #ffffff; stroke: #6a8291; stroke-width: 1.5; }
+    .plug { fill: #e6f4ee; stroke: #2c7a5b; stroke-width: 1.6; }
+    .cap { fill: #eef2f5; stroke: #647c8a; stroke-width: 1.4; }
+    .diffuser { fill: #f7fafb; stroke: #8aa2b0; stroke-width: 1.5; stroke-dasharray: 6 3; }
+    .bracket { fill: #d0d7dd; stroke: #3a4c57; stroke-width: 1.8; }
+    .cable { stroke: #d95716; stroke-width: 4.5; fill: none; stroke-linecap: round; }
+    .pcb { fill: #2b7a57; stroke: #184e36; stroke-width: 1.8; }
+    .case { fill: #e9f2f5; fill-opacity: 0.85; stroke: #3b6b7c; stroke-width: 1.8; }
+    .pad { fill: #f6e3b4; stroke: #b07d1c; stroke-width: 1.6; }
+    .sink { fill: #2c3740; stroke: #11181e; stroke-width: 1.5; }
+    .screw { fill: #607582; stroke: #253640; stroke-width: 1.2; }
+  </style>
+
+  <rect width="1200" height="880" fill="#ffffff"/>
+
+  <!-- ================= PART 1: LAMP HEAD EXPLODED VIEW ================= -->
+  <text x="36" y="38" class="h1">一、双 400 mm 灯头与支架爆炸组装示意</text>
+  <text x="36" y="60" class="note">两段型材内端顶面间距 100 mm、每侧上扬 5°（夹角 170°）；右臂距内端 80 mm 处装 L 形角码连接 NB-35 支架</text>
+
+  <!-- Fasteners above bridge -->
+  <g id="bridge-screws">
+    <g transform="translate(470,94)"><rect x="-8" y="0" width="16" height="5" rx="2" class="screw"/><rect x="-3" y="5" width="6" height="12" class="screw"/></g>
+    <g transform="translate(525,94)"><rect x="-8" y="0" width="16" height="5" rx="2" class="screw"/><rect x="-3" y="5" width="6" height="12" class="screw"/></g>
+    <g transform="translate(675,94)"><rect x="-8" y="0" width="16" height="5" rx="2" class="screw"/><rect x="-3" y="5" width="6" height="12" class="screw"/></g>
+    <g transform="translate(730,94)"><rect x="-8" y="0" width="16" height="5" rx="2" class="screw"/><rect x="-3" y="5" width="6" height="12" class="screw"/></g>
+    <text x="600" y="86" class="center h2">4 × M6×6 CM 扁平头螺丝（不加垫圈）</text>
+  </g>
+
+  <!-- 170° Bridge -->
+  <polygon points="445,130 755,130 755,164 655,164 655,156 545,156 545,164 445,164" class="bridge"/>
+  <circle cx="470" cy="147" r="6" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.5"/>
+  <circle cx="525" cy="147" r="6" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.5"/>
+  <circle cx="675" cy="147" r="6" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.5"/>
+  <circle cx="730" cy="147" r="6" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.5"/>
+  <text x="600" y="147" class="center teal">170° 桥架（3D 打印）</text>
+
+  <!-- Vertical dashed axes from bridge screws to rails -->
+  <path class="axis" d="M470,112 V214 M525,112 V214 M675,112 V214 M730,112 V214"/>
+
+  <!-- L-Bracket + NB-35 on right arm -->
+  <g id="bracket-nb35">
+    <g transform="translate(820,124)"><rect x="-8" y="0" width="16" height="5" rx="2" class="screw"/><rect x="-3" y="5" width="6" height="12" class="screw"/></g>
+    <path d="M800,168 H874 V128 H886 V180 H800 Z" class="bracket"/>
+    <rect x="894" y="136" width="14" height="22" rx="2" class="screw"/>
+    <path d="M908,147 H946 L996,102 L1012,114 L956,161 H908 Z" fill="#2b333a" stroke="#11161a" stroke-width="1.5"/>
+    <path class="axis" d="M820,142 V214 M886,147 H894"/>
+    <text x="820" y="114" class="center note">M6×6 + 方螺母</text>
+    <text x="1035" y="102" class="h2">NB-35 双节支架</text>
+    <text x="975" y="180" class="note">32×65 L 形角码 + 1/4″-20 螺母</text>
+    <text x="820" y="198" class="center note">距内端 80 mm</text>
+  </g>
+
+  <!-- 5 Square Nuts in rail top slots -->
+  <g fill="#4c6473">
+    <rect x="462" y="206" width="16" height="8" rx="1"/>
+    <rect x="517" y="206" width="16" height="8" rx="1"/>
+    <rect x="667" y="206" width="16" height="8" rx="1"/>
+    <rect x="722" y="206" width="16" height="8" rx="1"/>
+    <rect x="812" y="206" width="16" height="8" rx="1"/>
+  </g>
+  <text x="348" y="214" class="right note">预装 M6 方螺母（左 2 颗、右 3 颗）</text>
+  <path class="callout" d="M356,210 H458"/>
+
+  <!-- Two 400 mm 2611 Aluminum Rails -->
+  <rect x="115" y="220" width="430" height="32" rx="3" class="rail"/>
+  <text x="330" y="241" class="center h2">左臂 2611 铝型材（400 mm）</text>
+  <rect x="655" y="220" width="430" height="32" rx="3" class="rail"/>
+  <text x="870" y="241" class="center h2">右臂 2611 铝型材（400 mm）</text>
+
+  <!-- 100 mm gap indicator -->
+  <path d="M548,236 H652" stroke="#1d6f8a" stroke-width="1.5"/>
+  <path d="M555,231 L548,236 L555,241 M645,231 L652,236 L645,241" fill="none" stroke="#1d6f8a" stroke-width="1.5"/>
+  <text x="600" y="229" class="center teal">100 mm</text>
+
+  <!-- End caps -->
+  <rect x="78" y="223" width="24" height="26" rx="3" class="cap"/>
+  <text x="90" y="212" class="center note">实心堵头</text>
+  <rect x="553" y="258" width="24" height="22" rx="2" class="cap"/>
+  <rect x="623" y="258" width="24" height="22" rx="2" class="cap"/>
+  <rect x="1098" y="223" width="24" height="26" rx="3" class="cap"/>
+  <text x="1110" y="212" class="center note">出线堵头</text>
+
+  <!-- Exploded LED Bars + 3 Plugs + Cables -->
+  <path class="axis" d="M160,252 V298 M500,252 V298 M700,252 V298 M1040,252 V298"/>
+
+  <!-- Left Arm: 4 Bars (#8..#5) + Left Inner Plug -->
+  <g id="left-bars">
+    <rect x="115" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="160" y="323" class="center note">Bar #8 末板</text>
+    <path d="M115,310 H102 V326 H115" stroke="#c24b08" stroke-width="2.5" fill="none"/>
+    <text x="95" y="322" class="right accent">回接</text>
+
+    <rect x="213" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="258" y="323" class="center note">Bar #7</text>
+
+    <rect x="311" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="356" y="323" class="center note">Bar #6</text>
+
+    <rect x="409" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="454" y="323" class="center note">Bar #5</text>
+
+    <rect x="507" y="302" width="38" height="32" rx="3" class="plug"/>
+    <text x="526" y="323" class="center teal" style="font-size:12px">Plug</text>
+  </g>
+
+  <!-- Center 10 cm Same-direction Cable -->
+  <path class="cable" d="M545,318 C568,318 578,332 600,332 C622,332 632,318 655,318"/>
+  <text x="600" y="354" class="center accent">10 cm 同向跨接线</text>
+  <text x="600" y="294" class="center note">中央出线堵头 × 2</text>
+
+  <!-- Right Arm: Right Inner Plug + 4 Bars (#4..#1) + Right Outer Plug -->
+  <g id="right-bars">
+    <rect x="655" y="302" width="38" height="32" rx="3" class="plug"/>
+    <text x="674" y="323" class="center teal" style="font-size:12px">Plug</text>
+
+    <rect x="701" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="746" y="323" class="center note">Bar #4</text>
+
+    <rect x="799" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="844" y="323" class="center note">Bar #3</text>
+
+    <rect x="897" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="942" y="323" class="center note">Bar #2</text>
+
+    <rect x="995" y="302" width="90" height="32" rx="3" class="bar"/>
+    <text x="1040" y="323" class="center note">Bar #1 首板</text>
+
+    <rect x="1093" y="302" width="38" height="32" rx="3" class="plug"/>
+    <text x="1112" y="323" class="center teal" style="font-size:12px">Plug</text>
+  </g>
+
+  <!-- 50 cm Reverse Cable going to Control Box -->
+  <path class="cable" d="M1131,318 C1160,318 1164,376 1110,392 C1068,404 1018,404 985,404"/>
+  <text x="1038" y="424" class="center accent">50 cm 反向线 → 接控制盒 Hub J2</text>
+
+  <!-- Bottom Diffusers -->
+  <rect x="115" y="372" width="430" height="22" rx="3" class="diffuser"/>
+  <text x="330" y="388" class="center note">400 mm 扩散罩（卡入左臂底槽）</text>
+  <rect x="655" y="372" width="315" height="22" rx="3" class="diffuser"/>
+  <text x="812" y="388" class="center note">400 mm 扩散罩（卡入右臂底槽）</text>
+
+  <!-- Divider -->
+  <line x1="36" y1="446" x2="1164" y2="446" stroke="#d0dde4" stroke-width="2"/>
+
+  <!-- ================= PART 2: HUB CONTROL BOX EXPLODED VIEW ================= -->
+  <text x="36" y="482" class="h1">二、Hub 控制盒堆叠爆炸图（lid-posts 上盖螺柱推荐方案）</text>
+  <text x="36" y="504" class="note">4 颗 M2×8 螺钉从底面穿过 PCB 拧入上盖螺柱，底部开窗处经电绝缘导热垫独立粘接双散热片</text>
+
+  <!-- Vertical alignment guide axes for the 4 M2 mounting holes -->
+  <path class="axis" d="M220,540 V842 M640,540 V842"/>
+
+  <!-- Layer 1: Lid -->
+  <g id="hub-lid">
+    <rect x="195" y="522" width="470" height="44" rx="8" class="case"/>
+    <g fill="#ffffff" stroke="#3b6b7c" stroke-width="1.2">
+      <rect x="440" y="532" width="7" height="24" rx="3"/>
+      <rect x="455" y="532" width="7" height="24" rx="3"/>
+      <rect x="470" y="532" width="7" height="24" rx="3"/>
+      <rect x="485" y="532" width="7" height="24" rx="3"/>
+      <rect x="500" y="532" width="7" height="24" rx="3"/>
+      <rect x="515" y="532" width="7" height="24" rx="3"/>
+      <rect x="530" y="532" width="7" height="24" rx="3"/>
+      <rect x="545" y="532" width="7" height="24" rx="3"/>
+      <rect x="560" y="532" width="7" height="24" rx="3"/>
+      <rect x="575" y="532" width="7" height="24" rx="3"/>
+      <rect x="590" y="532" width="7" height="24" rx="3"/>
+    </g>
+    <circle cx="385" cy="544" r="5" fill="#ffffff" stroke="#3b6b7c" stroke-width="1.4"/>
+    <text x="305" y="549" class="center teal">上盖（透明 PETG）</text>
+    <path class="callout" d="M665,544 H720"/>
+    <text x="732" y="540" class="h2">1. 上盖（lid-posts-lid）</text>
+    <text x="732" y="560" class="note">顶面无螺钉孔，含 SW1 细针孔、11 条通风槽与四角 Ø1.8 mm 螺柱</text>
+  </g>
+
+  <!-- Layer 2: Hub PCB -->
+  <g id="hub-pcb">
+    <rect x="208" y="602" width="444" height="36" rx="4" class="pcb"/>
+    <rect x="198" y="610" width="26" height="20" rx="2" fill="#bcc8cf" stroke="#33434c" stroke-width="1.3"/>
+    <rect x="268" y="634" width="34" height="9" rx="3" fill="#2c3740"/>
+    <rect x="318" y="610" width="38" height="20" rx="2" fill="#1f282e"/>
+    <rect x="445" y="608" width="34" height="24" rx="2" fill="#3a454d"/>
+    <rect x="492" y="608" width="34" height="24" rx="2" fill="#3a454d"/>
+    <circle cx="552" cy="620" r="10" fill="#cfd8de" stroke="#3a454d" stroke-width="1.2"/>
+    <rect x="626" y="610" width="28" height="20" rx="2" fill="#ffffff" stroke="#536875" stroke-width="1.3"/>
+    <text x="184" y="625" class="right note">USB-C</text>
+    <text x="285" y="658" class="center note">SW2 拨轮</text>
+    <path class="callout" d="M665,620 H720"/>
+    <text x="732" y="616" class="h2">2. Hub 1.0 主控板（84.5 × 23 mm）</text>
+    <text x="732" y="636" class="note">元件面朝上；左端 USB-C，右端 PH2.0 接 50 cm 反向线</text>
+  </g>
+
+  <!-- Layer 3: Base -->
+  <g id="hub-base">
+    <rect x="195" y="676" width="470" height="38" rx="8" class="case"/>
+    <rect x="425" y="683" width="176" height="24" rx="2" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="513" y="700" class="center note">40.6 × 20.6 mm 散热窗</text>
+    <text x="305" y="700" class="center teal">底盖（透明 PETG）</text>
+    <path class="callout" d="M665,695 H720"/>
+    <text x="732" y="691" class="h2">3. 底盖（lid-posts-base）</text>
+    <text x="732" y="711" class="note">四角带 Ø4.6 mm 沉孔；底部开窗覆盖 U5/U6/U7 发热区</text>
+  </g>
+
+  <!-- Layer 4: Thermal insulation pad -->
+  <g id="hub-pad">
+    <rect x="430" y="740" width="166" height="14" rx="2" class="pad"/>
+    <path class="callout" d="M604,747 H720"/>
+    <text x="732" y="745" class="h2">4. 电绝缘导热垫（必须安装）</text>
+    <text x="732" y="764" class="note">隔离散热片与板背焊盘（距 TP1/TP2 仅约 0.55 mm，防短路）</text>
+  </g>
+
+  <!-- Layer 5: Dual 20x20x10 Heatsinks -->
+  <g id="hub-heatsinks">
+    <rect x="430" y="778" width="80" height="34" rx="2" class="sink"/>
+    <path d="M442,788 V812 M454,788 V812 M466,788 V812 M478,788 V812 M490,788 V812 M502,788 V812" stroke="#7d8f9c" stroke-width="1.5"/>
+    <rect x="516" y="778" width="80" height="34" rx="2" class="sink"/>
+    <path d="M528,788 V812 M540,788 V812 M552,788 V812 M564,788 V812 M576,788 V812 M588,788 V812" stroke="#7d8f9c" stroke-width="1.5"/>
+    <path class="callout" d="M604,795 H720"/>
+    <text x="732" y="792" class="h2">5. 2 × 铝散热片（20 × 20 × 10 mm）</text>
+    <text x="732" y="811" class="note">鳍片朝外，经导热背胶/导热垫独立粘接固定（外壳窗口不夹持）</text>
+  </g>
+
+  <!-- Layer 6: 4 x M2x8 screws from bottom -->
+  <g id="hub-screws">
+    <g transform="translate(220,830)"><rect x="-3" y="0" width="6" height="14" class="screw"/><rect x="-7" y="14" width="14" height="6" rx="1.5" class="screw"/></g>
+    <g transform="translate(640,830)"><rect x="-3" y="0" width="6" height="14" class="screw"/><rect x="-7" y="14" width="14" height="6" rx="1.5" class="screw"/></g>
+    <path class="callout" d="M652,842 H720"/>
+    <text x="732" y="840" class="h2">6. 4 × M2×8 螺钉（从底面拧入）</text>
+    <text x="732" y="859" class="note">对角逐步手拧至上下盖贴合（标称旋入深度 4.6 mm）</text>
+  </g>
+</svg>

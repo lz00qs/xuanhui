@@ -2,7 +2,7 @@
 
 本目录包含双 400 mm 整灯的 SOLIDWORKS 总装、2611 铝型材基础零件，以及可 3D 打印的 170° 桥架与 Hub 控制板外壳。各独立打印模块均采用 `solidworks/`（源文件）、`step/`（通用 CAD 交换文件）与 `print/`（`.3mf` / `.stl` 打印文件）三级结构。
 
-整机备料与接线见 [xuanhui-bom.xlsx](../hardware/xuanhui-bom.xlsx) 与[装配与接线指南](../docs/assembly.md)。
+整机备料与装配教程见 [xuanhui-bom.xlsx](../hardware/xuanhui-bom.xlsx) 与[项目首页](../README.md)。
 
 ## 目录一览
 
