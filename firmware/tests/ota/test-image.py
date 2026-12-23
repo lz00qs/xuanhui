@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ota
 
 
-def fixture(project=b"xuanhui-hub", version=b"sw2-8s-1.17", chip=5):
+def fixture(project=b"xuanhui-hub", version=b"8s-1.17", chip=5):
     # Synthetic header only. Never written to disk or sent to a device.
     data = bytearray(288)
     data[0], data[12] = 0xe9, chip
@@ -22,7 +22,7 @@ def fixture(project=b"xuanhui-hub", version=b"sw2-8s-1.17", chip=5):
 class ImageTest(unittest.TestCase):
     def test_identity_and_version(self):
         data = fixture()
-        self.assertEqual(ota.image_version(data), "sw2-8s-1.17")
+        self.assertEqual(ota.image_version(data), "8s-1.17")
         for invalid in [fixture(project=b"xuanhui-bar"), fixture(chip=1), fixture(version=b""),
                         fixture(version=b"1/2"), fixture(version=b"x"*32), data[:288],
                         data[:-1] + bytes([data[-1] ^ 1])]:
@@ -31,7 +31,7 @@ class ImageTest(unittest.TestCase):
 
     def test_package_names(self):
         for version, label in [("1.2.3", "1.2.3"), ("v1.2.3", "1.2.3"),
-                               ("sw2-8s-1.17", "sw2-8s-1.17"), ("load-bench-7", "load-bench-7")]:
+                               ("8s-1.17", "8s-1.17"), ("load-bench-7", "load-bench-7")]:
             self.assertEqual(ota.package_path(ota.IMAGE, version).name, f"xuanhui-hub-v{label}.bin")
 
     def test_built_packages(self):

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Browser smoke test on the pinned macOS SW2 prototype. OTA requires --install."""
+"""Browser smoke test on the pinned macOS 8S prototype. OTA requires --install."""
 import argparse
 from contextlib import suppress
 import json
@@ -18,8 +18,8 @@ def identify():
     state = ota.api(ip, "status")
     check(state["ip"] == ip and state["configured"] and state["valid"] and not state["connecting"]
           and {state["slot"], state["target"]} == {"ota_0", "ota_1"}
-          and state["version"].startswith("sw2-8s-") and ota.mac_at(ip) == binding["mac"],
-          "SW2 binding/firmware mismatch")
+          and state["version"].startswith("8s-") and ota.mac_at(ip) == binding["mac"],
+          "8S binding/firmware mismatch")
     return ip, binding["mac"], state
 
 
@@ -64,7 +64,7 @@ def login(browser, viewport, report):
 def install(page, before, image, report):
     data = image.read_bytes()
     version = ota.image_version(data)
-    check(len(data) <= before["capacity"] and re.fullmatch(r"sw2-8s-[\w.-]+", version)
+    check(len(data) <= before["capacity"] and re.fullmatch(r"8s-[\w.-]+", version)
           and data[176:208].hex() != before["image"], "unexpected or duplicate image")
     page.click("#manage")
     page.click("#firmware")
@@ -89,7 +89,7 @@ def install(page, before, image, report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--install", type=Path, help="upload this SW2 application via the real firmware page")
+    parser.add_argument("--install", type=Path, help="upload this 8S application via the real firmware page")
     parser.add_argument("--desktop", action="store_true")
     args = parser.parse_args()
     report = Path(tempfile.mkdtemp(prefix="xuanhui-board-"))

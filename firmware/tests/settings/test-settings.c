@@ -3,7 +3,7 @@
 #include <string.h>
 #include "settings-store.h"
 #include "nvs.h"
-#include "sw2.h"
+#include "wheel.h"
 
 typedef struct {
     bool network, lighting, ble, calibration, other;
@@ -237,11 +237,11 @@ static void preferences(void)
     flash = durable;
     assert(settings_open(&out,&source) == ESP_OK && source == PREF_VALID && flash.network);
     assert(pref_encode(out) == pref_encode(chosen));
-    sw2_t s = {0};
+    wheel_t s = {0};
     light_target_t t = {.brightness_pct = out.pct, .cct_k = out.k};
     s.report.last_direction = out.direction;
     assert(!t.on);
-    for (int i = 0; i < 1800; i += 10) sw2_scan(&s,&t,i >= 100 && i < 1710 ? SW2_MIDDLE : 0,i);
+    for (int i = 0; i < 1800; i += 10) wheel_scan(&s,&t,i >= 100 && i < 1710 ? WHEEL_MIDDLE : 0,i);
     assert(t.on && t.cct_k == 3611 && t.brightness_pct == 73 && s.report.last_direction == -1);
     puts("PASS network-only migration, 19200 corruptions, type repair, cold boot and next direction");
     pref_tracker_t tracker = {.candidate = def, .stored = def};
@@ -357,14 +357,14 @@ static void recovery(void)
             expect_lamp(0, 0, 1, 100);
             assert(src == PREF_MISSING && p.pct == 50 && p.k == 4000 && p.direction == 0);
             light_target_t target = {.brightness_pct = p.pct, .cct_k = p.k};
-            sw2_t sw2 = {.report.last_direction = p.direction};
-            for (int t = 0; t < 100; t += 10) sw2_scan(&sw2, &target, 0, t);
+            wheel_t wheel = {.report.last_direction = p.direction};
+            for (int t = 0; t < 100; t += 10) wheel_scan(&wheel, &target, 0, t);
             assert(!target.on);
             // First long press after a real erase must not inherit the old +1.
             for (int t = 100; t < 1800; t += 10)
-                sw2_scan(&sw2, &target, t < 1710 ? SW2_MIDDLE : 0, t);
+                wheel_scan(&wheel, &target, t < 1710 ? WHEEL_MIDDLE : 0, t);
             assert(target.on && target.brightness_pct == 50 && target.cct_k == 4500);
-            assert(sw2.report.last_direction == 1 && sw2.report.holds == 1);
+            assert(wheel.report.last_direction == 1 && wheel.report.holds == 1);
             assert(!flash.lighting && flash.network && !flash.marker);
         }
     }

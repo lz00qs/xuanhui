@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "XuanHui") (type "KiCad") (uri "${KIPRJMOD}/../xuanhui.pretty") (options "") (descr "玄晖样板专用封装"))
+)

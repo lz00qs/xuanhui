@@ -26,7 +26,7 @@ bool lamp_input_valid(lamp_input_t input);
 uint16_t lamp_pwm_cap(lamp_input_t input, uint32_t budget_mw);
 
 // The original user intent survives limiting. Linear requests are post-mix,
-// in fractions of a period (0..8192). Only the SW2 sample permits DC duty.
+// in fractions of a period (0..8192). Only the 8S sample permits DC duty.
 typedef struct {
     bool on;
     uint16_t brightness_pct, cct_k;

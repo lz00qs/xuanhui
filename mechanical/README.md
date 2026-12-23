@@ -2,6 +2,8 @@
 
 本目录包含玄晖灯具的 SOLIDWORKS 整机总装、2611 铝型材相关零件，以及可 3D 打印的桥架与控制板外壳。各独立打印子模块均统一采用 `solidworks/`（可编辑源模型）、`step/`（通用 CAD 交换文件）与 `print/`（`.3mf` / `.stl` 打印文件）三级结构。
 
+复刻 8 串样板时，先核对[整机备料表](../docs/assembly-parts.csv)和[灯板串接、线束及装配顺序](../docs/assembly.md)。
+
 ## 目录一览
 
 | 模块 | 入口与文件 | 说明 |
@@ -9,6 +11,7 @@
 | 整机总装与型材零件 | [总装](assembly/xuanhui.sldasm) · [插头板子装配体](assembly/xuanhui-plug.sldasm) · [2611 零件](assembly/parts/) | 2611 铝型材、出线堵头、实心堵头、连接器及插头板装配 |
 | 2611 型材 170° 桥架 | [bridge-170/README.md](bridge-170/README.md) | 连接两根 500 mm 2611 铝型材（裸端间距 100 mm），使用 4 颗 M6×6 CM 扁平头螺丝与 4 个 10×10×2 mm 方螺母 |
 | Hub 控制板外壳 | [hub-enclosure/README.md](hub-enclosure/README.md) · [上盖螺柱 (14.2 mm)](hub-enclosure/lid-posts/README.md) · [底盖螺柱 (13.2 mm)](hub-enclosure/base-posts/README.md) | 两套独立维护的外壳方案，均使用 4 颗 M2×8 圆柱头内六角螺钉，适配 40 × 20 × 10 mm 底部散热片 |
+| NB-35 双节桌夹支架 | [nb-35/README.md](nb-35/README.md) | 可选空间参考模型，接口、承重及转接方式需按实物核对 |
 
 > 请保持本目录及 `hardware/` 下各文件的相对路径不变，避免移动单个零件导致 SOLIDWORKS 装配体引用失效。
 

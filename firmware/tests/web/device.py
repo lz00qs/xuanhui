@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Run the web light client on the bound SW2 sample. Only switch can request power-on."""
+"""Run the web light client on the bound 8S sample. Only switch can request power-on."""
 
 import argparse
 import gzip
@@ -44,7 +44,7 @@ def assets(ip, client_only=False):
 
 
 def bounds(cfg):
-    # Older SW2 images expose no custom range.
+    # Older 8S images expose no custom range.
     if "min_pct" not in cfg and "max_pct" not in cfg:
         return 1, 100
     lo, hi = cfg["min_pct"], cfg["max_pct"]
@@ -173,7 +173,7 @@ def exercise(mode, api, status):
     cfg = status["lamp_power"]
     prefs = {k: start[k] for k in ("brightness", "cct_k")}
     p = start["power"]
-    check(p["local_start"] is False and start["boot"] == status["boot"], "not the expected SW2 sample")
+    check(p["local_start"] is False and start["boot"] == status["boot"], "not the expected 8S sample")
     lo, hi = bounds(cfg)
     check(bounds(p) == (lo, hi) and lo <= prefs["brightness"] <= hi, "inconsistent brightness range")
     print(status["version"], status["slot"], cfg, prefs, p["requested_mv"], p["available_ma"],
@@ -185,7 +185,7 @@ def exercise(mode, api, status):
         return
     if mode == "ranges":
         check("min_pct" in cfg and "min_pct" in p and dark(start) and not start["output"]["fixture"],
-              "ranges needs a dark SW2 sample with range support")
+              "ranges needs a dark 8S sample with range support")
     else:
         check(p["sample_source_ready"] and not start["pending"] and not start["fading"],
               "wait for stable PD and light")
@@ -209,7 +209,7 @@ def exercise(mode, api, status):
     try:
         if mode == "ranges":
             test_ranges(api, status, prefs)
-            check(api("pd")["sw2"]["taps"] == taps, "unexpected physical SW2 tap")
+            check(api("pd")["sw2"]["taps"] == taps, "unexpected physical wheel tap")
             return
         if limited:
             api("lamp-power", {**cfg, "full_mw": 80000})
@@ -218,10 +218,10 @@ def exercise(mode, api, status):
             check(api("light")["power"]["pwm_cap_counts"] == cap, "unexpected limit")
         client(mode, api, status)
         if limited:
-            check(api("pd")["sw2"]["taps"] == taps + 1, "expected one physical SW2 tap")
+            check(api("pd")["sw2"]["taps"] == taps + 1, "expected one physical wheel tap")
         elif mode == "switch":
-            check(api("pd")["sw2"]["taps"] == taps, "unexpected physical SW2 tap")
-            print("PASS Web switch without SW2 taps", flush=True)
+            check(api("pd")["sw2"]["taps"] == taps, "unexpected physical wheel tap")
+            print("PASS Web switch without wheel taps", flush=True)
     finally:
         api("light", {"on": False})
         wait_dark(api)
@@ -235,7 +235,7 @@ def exercise(mode, api, status):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["assets", "weak", "lit", "limited", "switch", "ranges"],
-                        help="lit turns off after testing, limited temporarily sets 80 W and waits for SW2, "
+                        help="lit turns off after testing, limited temporarily sets 80 W and waits for a wheel press, "
                              "switch turns a connected lamp on at 15%% and back off, "
                              "ranges temporarily sets 15–80%% while off and restores the preset and limits")
     parser.add_argument("--lamp-connected", action="store_true", help="confirm the original lamp is connected")
@@ -247,7 +247,7 @@ def main():
     ip = binding["ip"]
     before = ota.api(ip, "status")
     check(before["configured"] and before["valid"] and not before["connecting"] and
-          before["version"].startswith("sw2-8s-") and before["ip"] == ip and
+          before["version"].startswith("8s-") and before["ip"] == ip and
           ota.mac_at(ip) == binding["mac"], "device, firmware or binding mismatch")
     assets(ip, client_only=mode != "assets")
     if mode == "assets":

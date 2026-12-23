@@ -26,7 +26,7 @@ def summary(data):
           f'EN={power["en"]} PWM={power["warm_count"]}/{power["cool_count"]} '
           f'age_ms={power["age_ms"]} memory={json.dumps(data["memory"], separators=(",", ":"))} '
           f'sw1={json.dumps(data["sw1"], separators=(",", ":"))} '
-          f'sw2={json.dumps(data["sw2"], separators=(",", ":"))} '
+          f'wheel={json.dumps(data["sw2"], separators=(",", ":"))} '
           f'light={json.dumps(data["light"], separators=(",", ":"))} '
           f'bench={json.dumps(bench, separators=(",", ":"))}', flush=True)
 
@@ -102,9 +102,9 @@ def run(args):
                     and b["operator_standby_mv"] == args.standby_mv and state["power"]["en"] is False
                     and state["load_enabled"] is False,
                     "未进入等待按键状态，请核对前置步骤")
-            print("已准备 SW1 演练，开始后按 SW2 可中止。本次启动内不再执行真实清除。" if args.mode == "hints" else
-                  "已等待本次 SW2 操作，SW1 可停止。两分钟未触发将取消。" if args.mode == "local" else
-                  "已等待本次短按 SW2 中键。未按键将在两分钟内自动取消。")
+            print("已准备 SW1 演练，开始后按拨轮可中止。本次启动内不再执行真实清除。" if args.mode == "hints" else
+                  "已等待本次拨轮操作，SW1 可停止。两分钟未触发将取消。" if args.mode == "local" else
+                  "已等待本次短按拨轮中键。未按键将在两分钟内自动取消。")
     finally:
         try:
             ota.api(ip, "logout", {}, token, timeout=3)

@@ -12,10 +12,10 @@ fi
 "${CC:-cc}" "$@" -Wno-deprecated-declarations -c "$json/cJSON.c" -o "$bin.o"
 set -- "$@" "$bin.o" ../../main/light-api.c ../../main/light.c \
     ../../main/pd-policy.c ../../main/power-control.c ../../main/power-policy.c \
-    ../../main/sw2.c
+    ../../main/wheel.c
 "${CC:-cc}" "$@" test-api.c -lm -o "$bin"
 "$bin"
-"${CC:-cc}" "$@" -DXH_SW2_SAMPLE=1 -I../sw2/fakes -I../settings/fakes -Wno-unused-parameter \
+"${CC:-cc}" "$@" -DXH_8S_SAMPLE=1 -I../wheel/fakes -I../settings/fakes -Wno-unused-parameter \
     ../../main/power.c ../../main/power-selftest.c ../../main/settings-policy.c \
-    ../../main/sw2-sample.c ../../main/homekit-policy.c test-switch.c -lm -o "$bin"
+    ../../main/sample-8s.c ../../main/homekit-policy.c test-switch.c -lm -o "$bin"
 "$bin"

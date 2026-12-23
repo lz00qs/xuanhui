@@ -1,6 +1,6 @@
 #include <math.h>
 #include "light.h"
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 #include "pdm.h"
 #endif
 
@@ -110,7 +110,7 @@ static power_request_t mix(const light_curve_t *d, float pct, float k, unsigned 
     if (range.ceiling && wmin == cmin && share > 0 && share < 1)
         counts = sample_cool_counts(share, sum, cmin);
     unsigned cold = (unsigned)(counts + 0.5f);
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     if (range.ceiling && wmin == BENCH_MIN_COUNTS && cmin == wmin &&
         sum <= PDM_MAX_TOTAL && sum >= 2 * wmin) {
         // Restore the uncompressed mix at low levels. Blend back into the

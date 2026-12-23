@@ -19,7 +19,7 @@ PROJECT = "xuanhui-hub"
 MODEL = "XH-HUB-01"
 IMAGE = ROOT / "build" / f"{PROJECT}.bin"
 LOAD_IMAGE = ROOT / "build-load" / IMAGE.name
-SW2_IMAGE = ROOT / "build-sw2" / IMAGE.name
+SAMPLE_8S_IMAGE = ROOT / "build-8s" / IMAGE.name
 SERVICE = "com.xuanhui.hub.ota"
 NETWORK_ERRORS = (OSError, http.client.HTTPException)
 
@@ -76,10 +76,10 @@ def keychain(mac, setup):
     return result.stdout.decode().removesuffix("\n")
 
 
-def build(load_bench=False, sw2=False):
+def build(load_bench=False, sample_8s=False):
     args = ["-B", "build-load", "-DXH_LOAD_BENCH=ON"] if load_bench else []
-    if sw2:
-        args = ["-B", "build-sw2", "-DXH_SW2_SAMPLE=ON"]
+    if sample_8s:
+        args = ["-B", "build-8s", "-DXH_8S_SAMPLE=ON"]
     if shutil.which("idf.py"):
         command = ["idf.py", *args, "build"]
     else:
@@ -87,10 +87,10 @@ def build(load_bench=False, sw2=False):
                    'source "$HOME/.espressif/tools/activate_idf_v6.1.sh" >/dev/null; idf.py "$@" build',
                    "ota", *args]
     subprocess.run(command, check=True, cwd=ROOT)
-    source = SW2_IMAGE if sw2 else LOAD_IMAGE if load_bench else IMAGE
+    source = SAMPLE_8S_IMAGE if sample_8s else LOAD_IMAGE if load_bench else IMAGE
     image = source.read_bytes()
     version = image_version(image)
-    if version.startswith("load-bench-") != load_bench or version.startswith("sw2-8s-") != sw2:
+    if version.startswith("load-bench-") != load_bench or version.startswith("8s-") != sample_8s:
         raise RuntimeError("镜像与指定的测试模式不符，已停止上传。")
     if package_path(source, version).read_bytes() != image:
         raise RuntimeError("OTA 包与本次构建不符，已停止上传。")
@@ -109,7 +109,7 @@ def image_version(image):
 
 
 def package_path(source, version):
-    # Keep non-release build identities (Git, SW2 and load bench) intact.
+    # Keep non-release build identities (Git, 8S and load bench) intact.
     label = version[1:] if re.match(r"v[0-9]", version) else version
     return source.parent / "ota" / f"{PROJECT}-v{label}.bin"
 
@@ -139,7 +139,7 @@ def main():
     action.add_argument("--setup", metavar="IP", help="绑定设备并在 macOS 钥匙串中保存或更新管理密码")
     action.add_argument("--check", action="store_true", help="仅检查设备和钥匙串登录，不烧录")
     action.add_argument("--load-bench", action="store_true", help="仅限 8 串样板，构建并上传单次带载试验版")
-    action.add_argument("--sw2", action="store_true", help="8 串样板，SW2 和 Web 灯控，Web 设置灯具输入功率")
+    action.add_argument("--8s", dest="sample_8s", action="store_true", help="8 串样板，拨轮和网页灯控，支持网页设置灯具输入功率")
     action.add_argument("--ip", help="同一台设备更换 IP 后验证并更新本机记录，不烧录")
     args = parser.parse_args()
     if args.package:
@@ -153,7 +153,7 @@ def main():
         parser.error("请先运行 ./ota.py --setup 设备IP")
     saved = {} if args.setup else json.loads(DEVICE.read_text())
     ip = str(ipaddress.IPv4Address(args.setup or args.ip or saved["ip"]))
-    image = None if args.setup or args.check or args.ip else build(args.load_bench, args.sw2)
+    image = None if args.setup or args.check or args.ip else build(args.load_bench, args.sample_8s)
     try:
         before = api(ip, "status")
     except NETWORK_ERRORS as error:

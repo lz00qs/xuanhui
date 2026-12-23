@@ -5,7 +5,7 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 #include "freertos/semphr.h"
 #include "homekit-store.h"
 #endif
@@ -13,7 +13,7 @@
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static settings_report_t report;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 static lamp_input_t lamp_input;
 static SemaphoreHandle_t lamp_write_lock;
 #endif
@@ -24,7 +24,7 @@ esp_err_t settings_init(void)
     esp_err_t err = settings_open(&report.stored, &report.source);
     if (err == ESP_OK && report.source == PREF_INVALID)
         ESP_LOGW("xh_settings", "Invalid lighting record, using defaults");
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     if (err == ESP_OK) {
         if (!lamp_write_lock) lamp_write_lock = xSemaphoreCreateMutex();
         if (!lamp_write_lock) return ESP_ERR_NO_MEM;
@@ -34,7 +34,7 @@ esp_err_t settings_init(void)
     return err;
 }
 
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 lamp_input_t settings_lamp_input(void)
 {
     portENTER_CRITICAL(&lock);
@@ -71,7 +71,7 @@ static void factory_reset(void)
     // before creating the durable marker. This task is the only light writer.
     web_forget_session();
     network_forget();
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     homekit_store_drain();
     xSemaphoreTake(lamp_write_lock, portMAX_DELAY);
 #endif
@@ -80,7 +80,7 @@ static void factory_reset(void)
         ESP_LOGE("xh_settings", "Factory reset incomplete (%s), retrying", esp_err_to_name(err));
         vTaskDelay(pdMS_TO_TICKS(2000));
     }
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     xSemaphoreGive(lamp_write_lock);
 #endif
     ESP_LOGW("xh_settings", "Factory reset complete, waiting for BOOT release");
@@ -104,7 +104,7 @@ static void worker(void *arg)
         if (owner == XH_RESETTING) factory_reset();
         power_report_t power;
         power_snapshot(&power);
-        const sw2_report_t *s = &power.sw2;
+        const wheel_report_t *s = &power.wheel;
         int64_t now = esp_timer_get_time() / 1000;
         // Only raw user preferences. Never persist on/off, overlays, stage
         // limits, fixture mappings or a frame of an unfinished animation.

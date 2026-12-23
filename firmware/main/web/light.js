@@ -342,7 +342,7 @@ function showLights(details=false) {
                 button.setAttribute("aria-pressed",Number(button.dataset.k)===k);
             });
             if (!note && !on && info.localStart) note='<p class="sub">'+
-                tr("短按 SW2 中键，按预设亮度开灯","Press the center of SW2 to turn on the light at the preset brightness.")+'</p>';
+                tr("短按拨轮中键，按预设亮度开灯","Press the center of the wheel to turn on the light at the preset brightness.")+'</p>';
             if (copy.note && !offline && view) {
                 note=`<button class="notice-link" type="button">${note}</button>`;
             }

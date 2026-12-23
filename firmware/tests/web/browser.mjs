@@ -94,12 +94,12 @@ function newHub() {
     };
 }
 
-function pressSW2(patch) {
+function pressWheel(patch) {
     Object.assign(hub.light, patch);
     hub.light.version++;
 }
 
-// Model just the SW2 sample's UI inputs. Counts approximate a settled frame.
+// Model just the 8S sample's UI inputs. Counts approximate a settled frame.
 function lightJSON(h) {
     const {light, settings} = h;
     const [mv, ma, position] = h.mode === "usb" ? [5000, 3000, 1] : h.mode === "weak" ? [9000, 3000, 2]
@@ -641,7 +641,7 @@ async function controls() {
     await range("#cct", 4200);
 
     // Simulate the physical key and compare the two design viewports at the agreed values.
-    pressSW2({on: true, brightness: 53, cct_k: 3286});
+    pressWheel({on: true, brightness: 53, cct_k: 3286});
     await range("#brightness", 53);
     await range("#cct", 3286);
     await enabled('#power[aria-checked=true]');
@@ -654,7 +654,7 @@ async function controls() {
         try { await shot("home", narrow); }
         finally { await viewport(view); }
     }
-    pass("mock SW2 poll and design frame at 53%, 3286 K");
+    pass("mock wheel poll and design frame at 53%, 3286 K");
 
     for (const [k, label] of [[2700, "warm"], [4000, "neutral"], [5000, "cool"]]) {
         const selector = '[data-k="' + k + '"]';
@@ -669,7 +669,7 @@ async function controls() {
     await dragDial();
 
     hub.mode = "limited";
-    pressSW2({brightness: 100, cct_k: 3500});
+    pressWheel({brightness: 100, cct_k: 3500});
     await range("#brightness", 100);
     await expectText(/已限亮/);
     await expectText(/84%/);
@@ -682,7 +682,7 @@ async function controls() {
     await click("#back");
     await range("#brightness", 100);
     await expectText(/已限亮/);
-    // Only the supply changes. No SW2 event, target revision or write is needed.
+    // Only the supply changes. No wheel event, target revision or write is needed.
     const target = {...hub.light};
     hub.mode = "normal";
     await expectText(/供电正常/);
@@ -697,7 +697,7 @@ async function controls() {
     await until(() => !hub.writing && !hub.light.on, "power off");
     assert.equal(hub.light.brightness, 100);
     assert(!hub.remoteOn);
-    pressSW2({brightness: 75});
+    pressWheel({brightness: 75});
     for (const [mode, volts] of [["weak", 9], ["usb", 5]]) {
         hub.mode = mode;
         await expectText(new RegExp("请求 " + volts + " V"));
@@ -715,7 +715,7 @@ async function controls() {
     await expectText(/连接中断/);
     await shot("offline");
     hub.offline = false;
-    pressSW2({brightness: 39, cct_k: 3100});
+    pressWheel({brightness: 39, cct_k: 3100});
     await range("#brightness", 39);
     await range("#cct", 3100);
     await enabled("#brightness");
@@ -846,7 +846,7 @@ async function settings() {
     await shot("saved");
     await click("#back");
     await seen("#brightness");
-    pressSW2({on: true, brightness: 66});
+    pressWheel({on: true, brightness: 66});
     await range("#brightness", 66);
     await management();
     await click("#lamp-power");

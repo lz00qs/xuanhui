@@ -9,12 +9,12 @@
 #include "bench.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
-#elif defined(XH_SW2_SAMPLE)
-#include "sw2-sample.h"
+#elif defined(XH_8S_SAMPLE)
+#include "sample-8s.h"
 #include "esp_system.h"
 #endif
 
-#ifndef XH_SW2_SAMPLE
+#ifndef XH_8S_SAMPLE
 // Order matches pd_voltage_code(). No independent VBUS measurement or
 // validated LED/thermal/peak data yet. Zero entries deny physical output.
 // See tests/power/README.md before approving a row or a cable limit.
@@ -28,7 +28,7 @@ static const power_config_t config = {
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static light_target_t desired = XH_LIGHT_DEFAULT_TARGET;
-static sw2_t sw2;
+static wheel_t wheel;
 static power_report_t latest;
 static pd_status_t latest_supply;
 static uint64_t version = 1, applied_version;
@@ -49,8 +49,8 @@ static void guard_expired(void *arg)
 }
 #endif
 
-#ifdef XH_SW2_SAMPLE
-// Identify is a short overlay. Never write it into SW2 intent or memory.
+#ifdef XH_8S_SAMPLE
+// Identify is a short overlay. Never write it into the control intent or memory.
 static int64_t identify_until;
 static bool identify_start;
 
@@ -59,10 +59,10 @@ bool power_identify(void)
     int64_t now = esp_timer_get_time() / 1000;
     portENTER_CRITICAL(&lock);
     bool ready = xh_operation() == XH_NORMAL &&
-                 !identify_until && !sw2.raw && !sw2.report.active &&
+                 !identify_until && !wheel.raw && !wheel.report.active &&
                  (desired.on ? latest.released && latest.sample_source_ready &&
                                latest.feedback_valid && latest.feedback.en :
-                  sw2_sample_web_ready(&latest, &sw2, xh_operation(), now));
+                  sample_8s_web_ready(&latest, &wheel, xh_operation(), now));
     if (ready) {
         identify_start = !desired.on;
         identify_until = now + (desired.on ? 800 : 1200);
@@ -89,8 +89,8 @@ static void latch_wake(void *task)
 static bool clamp_brightness(void)
 {
     unsigned pct = desired.brightness_pct;
-    if (pct < sw2.min_pct) pct = sw2.min_pct;
-    if (pct > sw2.max_pct) pct = sw2.max_pct;
+    if (pct < wheel.min_pct) pct = wheel.min_pct;
+    if (pct > wheel.max_pct) pct = wheel.max_pct;
     return pct != desired.brightness_pct && light_change(&desired, LIGHT_BRIGHTNESS, pct);
 }
 
@@ -99,10 +99,10 @@ static bool clamp_brightness(void)
 static lamp_input_t lamp_snapshot(void)
 {
     lamp_input_t input = lamp_input_defaults(settings_lamp_input());
-    if (sw2.min_pct != input.min_pct || sw2.max_pct != input.max_pct) {
-        sw2_cancel(&sw2);
-        sw2.min_pct = input.min_pct;
-        sw2.max_pct = input.max_pct;
+    if (wheel.min_pct != input.min_pct || wheel.max_pct != input.max_pct) {
+        wheel_cancel(&wheel);
+        wheel.min_pct = input.min_pct;
+        wheel.max_pct = input.max_pct;
     }
     return input;
 }
@@ -160,21 +160,21 @@ static bool writable(void)
     return operation == XH_NORMAL || operation == XH_SWITCHING;
 }
 
-// One overwriteable target, not a FIFO of slider events. Merge with the
-// current SW2 intent under the same lock. No allocation, I/O or JSON here.
+// Merge updates into the current light target under the same lock.
+// No allocation, I/O or JSON here.
 bool power_light_view(const light_patch_t *patch, light_view_t *out)
 {
     portENTER_CRITICAL(&lock);
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     // A read or write can arrive immediately after saving, before the next tick.
     lamp_snapshot();
     if (clamp_brightness()) ++version;
-    bool ready = !desired.on && sw2_sample_web_ready(&latest, &sw2, xh_operation(),
+    bool ready = !desired.on && sample_8s_web_ready(&latest, &wheel, xh_operation(),
                                                      esp_timer_get_time() / 1000);
 #endif
     if (patch) {
         light_target_t before = desired;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
         // Only an OFF -> ON edge requires admission. An explicit OFF must
         // still be able to cancel a pending start or a PD recovery.
         if (patch->set_on && patch->on && !desired.on && !ready) {
@@ -187,23 +187,23 @@ bool power_light_view(const light_patch_t *patch, light_view_t *out)
             portEXIT_CRITICAL(&lock);
             return false;
         }
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
         identify_until = 0;
         clamp_brightness();
 #endif
         if (!light_same(before, desired)) ++version;
-        if (patch->set_on && !patch->on && (before.on || sw2.report.active || sw2.raw))
-            sw2_cancel(&sw2);
+        if (patch->set_on && !patch->on && (before.on || wheel.report.active || wheel.raw))
+            wheel_cancel(&wheel);
     }
     out->target = desired;
     out->version = version;
     out->applied_version = applied_version;
     out->output = latest;
     out->supply = latest_supply;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     out->web_start_ready = ready && !desired.on;
-    out->min_pct = sw2.min_pct;
-    out->max_pct = sw2.max_pct;
+    out->min_pct = wheel.min_pct;
+    out->max_pct = wheel.max_pct;
 #endif
 #ifdef XH_LOAD_BENCH
     out->fixture = true;
@@ -221,7 +221,7 @@ static bool submit(light_op_t op, unsigned value)
     portENTER_CRITICAL(&lock);
     light_target_t before = desired;
     bool accepted = writable() && light_change(&desired, op, value);
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     if (accepted && !before.on && desired.on) {
         desired = before;
         accepted = false;
@@ -231,7 +231,7 @@ static bool submit(light_op_t op, unsigned value)
 #endif
     if (!light_same(before, desired)) ++version;
     if (accepted && !desired.on && (op == LIGHT_POWER || op == LIGHT_TOGGLE))
-        sw2_cancel(&sw2);
+        wheel_cancel(&wheel);
     portEXIT_CRITICAL(&lock);
     return accepted;
 }
@@ -281,8 +281,8 @@ static void power_task(void *arg)
     unsigned generation = xh_ota_generation();
 #ifdef XH_LOAD_BENCH
     bench_t bench = {0};
-#elif defined(XH_SW2_SAMPLE)
-    sw2_sample_t sample = {0};
+#elif defined(XH_8S_SAMPLE)
+    sample_8s_t sample = {0};
     esp_timer_handle_t latch = NULL;
     const esp_timer_create_args_t args = {
         .callback = latch_wake, .arg = xTaskGetCurrentTaskHandle(), .name = "pwm_latch",
@@ -306,9 +306,9 @@ static void power_task(void *arg)
         // press, including its release, without starting a factory reset.
         allowed = allowed && (bench.report.mode == BENCH_HINTS || bench.report.state == BENCH_IDLE ||
                               bench.report.state == BENCH_FAULT);
-#elif defined(XH_SW2_SAMPLE)
+#elif defined(XH_8S_SAMPLE)
         // A BOOT press that cuts a live output cannot also erase preferences.
-        allowed = allowed && !ctl.report.released && !ctl.report.sw2.intent.on;
+        allowed = allowed && !ctl.report.released && !ctl.report.wheel.intent.on;
 #endif
         handle_boot(&reset, (keys & BOARD_BOOT) != 0, allowed, rehearsal, now);
         ctl.report.reset = reset.report;
@@ -317,12 +317,12 @@ static void power_task(void *arg)
         ctl.report.ota_generation = operation == XH_UPDATING ? xh_ota_generation() : 0;
         portENTER_CRITICAL(&lock);
         light_target_t before = desired;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
         lamp_input_t input = lamp_snapshot();
         clamp_brightness();
         // Only a remote target write can raise the intent between
         // scans. Detect that edge before this tick processes local gestures.
-        bool web_start = before.on && !ctl.report.sw2.intent.on;
+        bool web_start = before.on && !ctl.report.wheel.intent.on;
 #endif
 #ifdef XH_LOAD_BENCH
         bench_command_t cmd = pending;
@@ -333,21 +333,21 @@ static void power_task(void *arg)
         // Discard pending input across arm, mode and emergency-stop boundaries.
         if (cmd.mode || (bench.report.state != BENCH_IDLE && bench.report.mode != BENCH_LOCAL)) {
             light_change(&desired, LIGHT_POWER, 0);
-            sw2_cancel(&sw2);
+            wheel_cancel(&wheel);
         }
 #endif
-        if (busy || (keys & BOARD_BOOT) || reset.report.phase == RESET_RELEASE) sw2_cancel(&sw2);
-        sw2_scan(&sw2, &desired, keys, now);
+        if (busy || (keys & BOARD_BOOT) || reset.report.phase == RESET_RELEASE) wheel_cancel(&wheel);
+        wheel_scan(&wheel, &desired, keys, now);
         if (!light_same(before, desired)) ++version;
         uint64_t sampled_version = version;
-        ctl.report.sw2 = sw2.report;
+        ctl.report.wheel = wheel.report;
 #ifndef XH_LOAD_BENCH
         light_target_t target = desired;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
         // RESET_WAIT is normal while EN is released. Only the initial
         // OFF -> Identify edge requires RESET_READY via SAMPLE_WEB_START.
         if (keys || operation != XH_NORMAL || now >= identify_until ||
-            !latest.sample_source_ready || sw2.report.active || !light_same(before, desired))
+            !latest.sample_source_ready || wheel.report.active || !light_same(before, desired))
             identify_until = 0;
         if (identify_until) {
             if (target.on) {
@@ -368,14 +368,14 @@ static void power_task(void *arg)
         // Never invent calibrated production profiles for fixture measurements.
         ctl.report.limit = power_limit(&config, &pd.status, (power_request_t){0}, now);
         bench_step(&bench, &ctl.report, &pd.status, cmd, keys, now);
-#elif defined(XH_SW2_SAMPLE)
-        sw2_sample_mode_t mode = (keys & BOARD_BOOT) || operation == XH_RESETTING ? SAMPLE_STOP :
+#elif defined(XH_8S_SAMPLE)
+        sample_8s_mode_t mode = (keys & BOARD_BOOT) || operation == XH_RESETTING ? SAMPLE_STOP :
                                  operation == XH_UPDATING ? SAMPLE_OTA_PAUSE : SAMPLE_NORMAL;
         if (web_start) {
             mode = allowed && operation == XH_NORMAL && !keys && reset.report.phase == RESET_READY ?
                    SAMPLE_WEB_START : SAMPLE_STOP;
         }
-        bool keep = sw2_sample_step(&sample, &ctl, &pd.status, target, input, mode, now);
+        bool keep = sample_8s_step(&sample, &ctl, &pd.status, target, input, mode, now);
 #else
         if (operation == XH_UPDATING) {
             target.on = false;
@@ -395,20 +395,20 @@ static void power_task(void *arg)
         if (prior != BENCH_IDLE && (bench.report.state == BENCH_IDLE || bench.report.state == BENCH_FAULT)) {
             if (desired.on) sampled_version = ++version;
             light_change(&desired, LIGHT_POWER, 0);
-            sw2_cancel(&sw2);
-            sw2.report.intent = desired;
-            ctl.report.sw2 = sw2.report;
+            wheel_cancel(&wheel);
+            wheel.report.intent = desired;
+            ctl.report.wheel = wheel.report;
         }
         test_report = bench.report;
         starting_test = false;
-#elif defined(XH_SW2_SAMPLE)
+#elif defined(XH_8S_SAMPLE)
         if (!keep || sample.resume_until) identify_until = 0;
         if (!keep) {
             if (desired.on) ++version;
             light_change(&desired, LIGHT_POWER, 0);
-            sw2_cancel(&sw2);
-            sw2.report.intent = desired;
-            ctl.report.sw2 = sw2.report;
+            wheel_cancel(&wheel);
+            wheel.report.intent = desired;
+            ctl.report.wheel = wheel.report;
             sampled_version = version;
         }
 #endif
@@ -418,10 +418,10 @@ static void power_task(void *arg)
         portEXIT_CRITICAL(&lock);
         if (previous != POWER_BOARD_FAULT && ctl.report.state == POWER_BOARD_FAULT)
             ESP_LOGE("xh_power", "Output feedback failed, disabled until reboot");
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
         // Allow two 2 kHz periods for the smaller duty to latch. If the
         // optional wakeup is unavailable, keep the ordinary control cadence.
-        if (latch && sw2_sample_latch_pending(&ctl.report)) {
+        if (latch && sample_8s_latch_pending(&ctl.report)) {
             ulTaskNotifyTake(pdTRUE, 0);
             if (esp_timer_start_once(latch, 1000) == ESP_OK) {
                 ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(POWER_TICK_MS) + 1);
@@ -469,13 +469,13 @@ esp_err_t power_start(void)
     settings_report_t saved;
     settings_snapshot(&saved);
     desired = (light_target_t){.brightness_pct = saved.stored.pct, .cct_k = saved.stored.k};
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     lamp_snapshot();
     clamp_brightness();
 #endif
-    sw2.report.last_direction = saved.stored.direction;
-    sw2.report.intent = desired;
-    latest.sw2 = sw2.report;
+    wheel.report.last_direction = saved.stored.direction;
+    wheel.report.intent = desired;
+    latest.wheel = wheel.report;
     latest.light.target = desired;
     latest.light.cct_k = desired.cct_k;
 #ifdef XH_8S_OUTPUT

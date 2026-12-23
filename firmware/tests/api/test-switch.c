@@ -7,7 +7,7 @@
 #include "pd.h"
 #include "settings.h"
 
-// Emulate the pins, supply and clock only. power_start runs the real SW2
+// Emulate the pins, supply and clock only. power_start runs the real 8S
 // controller, including its ownership, reset, feedback and version checks.
 static int64_t now, pd_age;
 static unsigned keys, mv = 5000;
@@ -97,7 +97,7 @@ static void check_presets(void)
     // target revision should be needed to restore a valid preset.
     light_view_t v = view();
     assert(!v.target.on && v.version == 1 && v.target.brightness_pct == 60);
-    assert(v.output.sw2.intent.brightness_pct == 60 && v.output.light.target.brightness_pct == 60);
+    assert(v.output.wheel.intent.brightness_pct == 60 && v.output.light.target.brightness_pct == 60);
     light_patch_t patch = {.brightness = 100};
     assert(power_light_view(&patch, &v) && v.target.brightness_pct == 80 && v.version == 2);
     assert(power_light_view(&patch, &v) && v.target.brightness_pct == 80 && v.version == 2);
@@ -119,13 +119,13 @@ void vTaskDelay(unsigned ms)
     switch (now) {
     case 1700: assert(!power_identify()); check_switch(false); check_presets(); post(false); mv = 9000; break;
     case 1710:
-        assert(view().output.sw2.intent.brightness_pct == 30 && view().applied_version == 6);
+        assert(view().output.wheel.intent.brightness_pct == 30 && view().applied_version == 6);
         input.min_pct = 97;
         input.max_pct = 98;
         break;
     case 1720:
         // A changed range also takes effect with no Web client polling.
-        assert(view().applied_version == 7 && view().output.sw2.intent.brightness_pct == 97);
+        assert(view().applied_version == 7 && view().output.wheel.intent.brightness_pct == 97);
         assert(!view().target.on && !pins.en);
         puts("PASS clamp on boot, Web writes, setters, immediate GET and offline range change");
         break;
@@ -164,7 +164,7 @@ void vTaskDelay(unsigned ms)
     case 8210: check_switch(false); assert(!pins.en); break;
     case 8300: check_switch(false); keys = 0; break;
     case 8400: check_switch(false); break;
-    case 8600: check_switch(true); keys = SW2_MIDDLE; break;
+    case 8600: check_switch(true); keys = WHEEL_MIDDLE; break;
     case 8610: check_switch(false); break;
     case 8700: check_switch(false); post(false); keys = 0; break;
     case 8800: check_switch(true); post(true); assert(xh_claim(XH_UPDATING)); break;
@@ -172,7 +172,7 @@ void vTaskDelay(unsigned ms)
     case 9200:
         check_switch(true);
         assert(!pins.en);
-        puts("PASS BOOT at start, SW1 release, held SW2 cancellation and OTA before first tick");
+        puts("PASS BOOT at start, SW1 release, held wheel cancellation and OTA before first tick");
         post(true); post(true); post(false);
         break;
     case 9300: {
@@ -196,12 +196,12 @@ void vTaskDelay(unsigned ms)
         assert(view().output.limit.reason == POWER_LAMP_INPUT_LIMITED);
         assert(pins.warm + pins.cool <= view().output.sample_pwm_cap);
         post(true);
-        keys = SW2_RIGHT;
+        keys = WHEEL_RIGHT;
         break;
     case 10260: keys = 0; break;
     case 10340:
-        assert(view().target.brightness_pct == 98 && view().output.sw2.intent.brightness_pct == 98);
-        puts("PASS PD below the user minimum still caps output, SW2 tap stops at user maximum");
+        assert(view().target.brightness_pct == 98 && view().output.wheel.intent.brightness_pct == 98);
+        puts("PASS PD below the user minimum still caps output, wheel tap stops at user maximum");
         post(false);
         check_switch(false);
         break;

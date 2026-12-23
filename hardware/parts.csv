@@ -1,0 +1,42 @@
+Value,Package,Manufacturer,MPN,LCSC Part #,Source,Spec,Notes
+WAFER-PH2.0-4PWB,CONN-SMD_4P-P2.00_XUNPU_WAFER-PH2.0-4PWB,XUNPU,WAFER-PH2.0-4PWB,C3029442,https://www.lcsc.com/product-detail/C3029442.html,,
+AO3400,SOT-23,,AO3400,,https://item.taobao.com/item.htm?id=522574089119,N 沟道 MOS 管，订单标 2.5 A,Q1，20 只装。核对厂牌及 G/S/D 引脚，立创编号留空。
+SS56,D_SMA,,SS56A,,https://item.taobao.com/item.htm?id=1083990688838,60 V 5 A SMA（DO-214AC）,D1、D3、D4 仅按 SS56A 报价，工程保留 SS56，生产料号留空。
+ALS-PT19-315C,D_0603_1608Metric,EVERLIGHT (亿光),ALS-PT19-315C/L177/TR8,C146233,https://item.szlcsc.com/157565.html,环境光传感器 0603 2.5–5.5 V,D2，贴装前核对极性。
+USB_C_Receptacle_USB2.0_16P,USB_C_Receptacle_XKB_U262-16XN-4BVC11,Kinghelm (金航标),KH-TYPE-C-16P,C709357,https://item.szlcsc.com/747093.html,USB-C 16P 卧贴母座 商城标注 30 V 3 A,J1，沿用现有 XKB 封装。前排壳脚中心距板边 1.425 mm，推荐 2.60 mm，试装复核外伸量及插接。
+40MHz 10pF,Crystal_SMD_2016-4Pin_2.0x1.6mm,YXC (扬兴),XL7EL89CMI-111YLC-40M,C49304716,https://item.szlcsc.com/51766392.html,40 MHz 10 pF 2016 四脚 常温 ±10 ppm 稳定度 ±20 ppm ESR 80 Ω,Y1，查价时需订货。备选星通时频 SX1B40.000F1010F30（C7301963）稳定度 ±30 ppm，换料前复核频偏和起振。
+SW_Push,SW-SMD_4P-L4.2-W3.3-P2.15-LS5.1,HANBO (汉博),TS-KG89S-AT25F,C2874599,https://item.szlcsc.com/3079893.html,轻触开关 2.5 mm 260 gf,SW1，BOOT 按键，脚距 2.15 mm。
+TM-2024A,SW-SMD_TM-2024A,,TM-2024A,,https://item.taobao.com/item.htm?id=1076714980321,二档大头拨轮开关 4 脚复位 2 固定脚,SW2，淘宝自购，立创编号留空。首件核对左右拨向及中按通断。
+CH224Q,DFN-10_L2.0-W2.0-P0.40-BL-EP,WCH,CH224Q,C46061833,https://item.szlcsc.com/48170822.html,,
+TS3USB221ARSER,Texas_UQFN-10_1.5x2mm_P0.5mm,Texas Instruments,TS3USB221ARSER,C128396,https://item.szlcsc.com/139681.html,UQFN-10 1.5 × 2 mm，间距 0.5 mm,U2，立创价格偏贵，建议也在淘宝搜索同型号比价。Excel 单价为淘宝历史成交价。
+JW5026,SOT-23-6,JoulWatt,JW5026SOTB#TRPBF,C185109,https://item.szlcsc.com/196514.html,,
+ESP32-C3-FH4,QFN-32-1EP_5x5mm_P0.5mm_EP3.7x3.7mm,Espressif,ESP32-C3FH4,C2858491,https://jlcpcb.com/partdetail/ESP32-C3FH4/C2858491,,
+PT4115EE89E,SOT-89-5,PowTech,PT4115EE89E,C126161,https://www.lcsc.com/product-detail/C126161.html,,
+TPS55340RTER,WQFN-16-1EP_3x3mm_P0.5mm_EP1.6x1.6mm_ThermalVias,Texas Instruments,TPS55340RTER,C169167,https://jlcpcb.com/partdetail/TexasInstruments-TPS55340RTER/C169167,,
+1uF 50V,C_0402_1005Metric,Murata,GRM155R61H105KE05D,C1518208,https://item.szlcsc.com/1609005.html,1 µF ±10% 50 V X5R 0402,C1 接 VBUS，核对直流偏压下的有效容量及各位号温升。
+10uF 50V,C_0805_2012Metric,Murata,GRM21BR61H106KE43L,C440198,https://item.szlcsc.com/439567.html,10 µF ±10% 50 V X5R 0805,C3、C21 接 VBUS，C11、C13、C25、C28 接升压母线。分别核对工作电压下的有效容量、纹波及温升。
+22uF 10V,C_0603_1608Metric,Samsung Electro-Mechanics,CL10A226MP8NRNC,C2980159,https://item.szlcsc.com/3400327.html,22 µF ±20% 10 V X5R 0603,核对 3.3 V 偏压下的有效容量、稳压器输出要求和实装高度。
+100nF 50V,C_0402_1005Metric,Samsung Electro-Mechanics,CL05B104KB5NNNC,C960916,https://item.szlcsc.com/1040307.html,100 nF ±10% 50 V X7R 0402,13 颗共用。C6、C24 接 VBUS，C15、C30 接升压母线，C14 用于自举，其余用于去耦和滤波。复核偏压下的有效容量。
+10uF 50V,CP_Elec_5x5.4,FOLLON,EFVH050ADA100M0554,C22387976,https://item.szlcsc.com/23952434.html,10 µF ±20% 50 V 有极性贴片铝电解 Φ5 × 5.4 mm 105 ℃ 2000 h,正极接升压母线。标称纹波电流 31 mA @ 120 Hz，仍需核对开关频率下的纹波能力、ESR、底座焊脚及壳内高度。
+2.2uF 50V,C_0805_2012Metric,Samsung Electro-Mechanics,CL21B225KBYNNNE,C2762602,https://item.szlcsc.com/2889864.html,2.2 µF ±10% 50 V X7R 0805,接升压母线，核对直流偏压下的有效容量及实装高度。
+15pF 50V,C_0402_1005Metric,FH,0402CG150G500NT,C501823,https://item.szlcsc.com/514582.html,15 pF ±2% 50 V C0G 0402,C9、C12，40 MHz 晶振负载，成对使用。
+10nF 50V,C_0402_1005Metric,YAGEO,CC0402KRX7R9BB103,C60133,https://item.szlcsc.com/61185.html,10 nF ±10% 50 V X7R 0402,C22，3.3 V 去耦。
+56nF 50V,C_0402_1005Metric,CCTC,TCC0402X7R563K500AT,C5448850,https://item.szlcsc.com/6350813.html,56 nF ±10% 50 V X7R 0402,C27，经 R15 连接 TPS55340 的 COMP。
+1nF 50V,C_0402_1005Metric,FH,0402CG102J500NT,C53547,https://item.szlcsc.com/54563.html,1 nF ±5% 50 V C0G 0402,C29，TPS55340 的 COMP 对地补偿。
+22nF 50V,C_0402_1005Metric,YAGEO,CC0402KRX7R9BB223,C107026,https://item.szlcsc.com/108242.html,22 nF ±10% 50 V X7R 0402,C31，TPS55340 软启动。
+2nH 900mA,L_0402_1005Metric,Murata,LQG15HS2N0S02D,C18216,https://item.szlcsc.com/18909.html,2 nH ±0.3 nH，0402，额定 900 mA，DCR 100 mΩ,L1，KiCad 原 PN。0402 焊盘内间距/总长/宽为 0.38/1.56/0.64 mm，村田 JELF243B-0010 第 7 页建议 0.40/1.40–1.50/0.50–0.60 mm。沿用原板前复核焊量及射频性能。
+10uH Isat=1.6A,L_Changjiang_FTC252012S,cjiang (长江微电),FTC252012S100MBCA,C5832376,https://item.szlcsc.com/6763496.html,10 µH ±20%，2.5×2.0×1.2 mm，Isat 典型 1.60 A，Irms 典型 1.20 A，DCR 最大 400 mΩ,L2，KiCad 原 PN。焊盘内间距/总长/宽为 0.70/2.60/2.50 mm，FTC 系列手册第 4 页建议 0.70/2.60/2.10 mm。手册第 12 页另列 Isat 1.45 A、Irms 1.05 A，1.60 A 仅为典型值。https://atta.szlcsc.com/upload/public/pdf/source/20231019/B5E0F432965A5C2228E278E158E2A8B1.pdf#page=12
+68uH Isat=2A,L_APV_APH0650,SXN (顺翔诺),SMMS0650-680M,C2894721,https://item.szlcsc.com/3130468.html,68 µH ±20%，7.1×6.6×5.0 mm，Isat 典型 2 A，Irms 典型 1.5 A，DCR 最大 442 mΩ,L3、L5，KiCad 原 PN。焊盘内间距/总长/宽均与 SMMS0650 推荐的 3.70/8.40/3.50 mm 一致。检查实际器件外形和邻件间距。https://atta.szlcsc.com/upload/public/pdf/source/20210910/523B6BB0C4A09F37806A127B1ABE761D.pdf#page=2
+15uH Isat=7A,L_APV_APH0850,ZE (增益),ZEYH0850-15UH,C45986904,https://item.szlcsc.com/48095461.html,15 µH ±20%，8.5×8.0×5.0 mm，Isat 典型 7.70 A，Irms 典型 6.05 A，DCR 最大 50 mΩ,L4，KiCad 原 PN。按商品页附增益承认书 S20250904 第 3–4 页，商城参数表的 9 A/5 A 与手册不一致。焊盘内间距/总长/宽为 4.00/10.00/4.10 mm，手册推荐 4.50/9.50/3.50 mm。量产前复核批次、焊量和温升。
+0Ω,R_0402_1005Metric,UNI-ROYAL,0402WGJ0000TCE,C21376,https://item.szlcsc.com/22093.html,0 Ω 62.5 mW 50 V,0 Ω 跳线
+4.7K,R_0402_1005Metric,UNI-ROYAL,0402WGF4701TCE,C25900,https://item.szlcsc.com/26643.html,4.7 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+24K,R_0402_1005Metric,UNI-ROYAL,0402WGF2402TCE,C25769,https://item.szlcsc.com/26512.html,24 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+100K,R_0402_1005Metric,UNI-ROYAL,0402WGF1003TCE,C25741,https://item.szlcsc.com/26484.html,100 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+2.4K,R_0402_1005Metric,UNI-ROYAL,0402WGF2401TCE,C25882,https://item.szlcsc.com/26625.html,2.4 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+7.5K,R_0402_1005Metric,UNI-ROYAL,0402WGF7501TCE,C25918,https://item.szlcsc.com/26661.html,7.5 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+0.2Ω,R_1206_3216Metric,RESI,MFCR1206FR200QHR,C42460613,https://item.szlcsc.com/44545414.html,0.2 Ω ±1% 1 W ±50 ppm/℃,采样电阻，建议按实装温升及 PCB 散热条件核对功率降额
+10K,R_0402_1005Metric,UNI-ROYAL,0402WGF1002TCE,C25744,https://item.szlcsc.com/26487.html,10 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+2.05K,R_0402_1005Metric,YAGEO,RT0402FRE072K05L,C854245,https://item.szlcsc.com/914573.html,2.05 kΩ ±1% 62.5 mW ±50 ppm/℃,薄膜电阻，采购前复查库存
+60.4K,R_0402_1005Metric,UNI-ROYAL,0402WGF6042TCE,C25911,https://item.szlcsc.com/26654.html,60.4 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+75K,R_0402_1005Metric,UNI-ROYAL,0402WGF7502TCE,C25798,https://item.szlcsc.com/26541.html,75 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,厚膜电阻
+261K,R_0402_1005Metric,TA-I (大毅科技),RM04FTN2613,C162890,https://item.szlcsc.com/174271.html,261 kΩ ±1% 62.5 mW 50 V ±100 ppm/℃,R19，与 R20 10 kΩ 配套，对应标称约 33.31 V。

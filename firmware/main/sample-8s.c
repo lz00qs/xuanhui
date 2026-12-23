@@ -1,21 +1,21 @@
 #include <string.h>
-#include "sw2-sample.h"
+#include "sample-8s.h"
 #include "pdm.h"
 
-_Static_assert(XH_SW2_CURVE_BASE_COUNTS >= 2 * BENCH_MIN_COUNTS &&
-               XH_SW2_CURVE_BASE_COUNTS < BENCH_MAX_TOTAL, "Invalid 8S brightness range");
+_Static_assert(XH_8S_CURVE_BASE_COUNTS >= 2 * BENCH_MIN_COUNTS &&
+               XH_8S_CURVE_BASE_COUNTS < BENCH_MAX_TOTAL, "Invalid 8S brightness range");
 
 enum {
     SOURCE_STABLE_MS = 1500, SAMPLE_MAX_AGE_MS = 300, SAMPLE_MAX_TICK_MS = 80,
     BOOST_SETTLE_MS = 500, REFRESH_MS = 100, PD_RESUME_MS = 5000,
 };
 
-bool sw2_sample_web_ready(const power_report_t *p, const sw2_t *keys,
+bool sample_8s_web_ready(const power_report_t *p, const wheel_t *keys,
                           xh_operation_t owner, int64_t now)
 {
     return owner == XH_NORMAL && !p->ota_generation && p->reset.phase == RESET_READY &&
            !keys->raw && !keys->report.active && !keys->report.blocked &&
-           !p->sw2.intent.on && power_output_off(p) &&
+           !p->wheel.intent.on && power_output_off(p) &&
            p->sample_source_ready && p->sample_pwm_cap >= BENCH_MIN_COUNTS &&
            p->updated_ms > 0 && now >= p->updated_ms && now - p->updated_ms <= SAMPLE_MAX_TICK_MS &&
            p->pd_sample_ms > 0 && now >= p->pd_sample_ms && now - p->pd_sample_ms < SAMPLE_MAX_AGE_MS;
@@ -47,7 +47,7 @@ static uint32_t requested_offer_mw(const pd_status_t *pd, int64_t now)
 static power_request_t frame(power_control_t *ctl, light_target_t target, bool ready, int64_t now)
 {
     power_report_t *p = &ctl->report;
-    ctl->light.range = (light_range_t){.base = XH_SW2_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL};
+    ctl->light.range = (light_range_t){.base = XH_8S_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL};
     power_request_t req = light_tick(&ctl->light, target, now, ready, BENCH_MIN_COUNTS,
                                      BENCH_MIN_COUNTS, p->warm + p->cool);
     p->light = ctl->light.frame;
@@ -71,22 +71,22 @@ static bool shutdown_output(power_control_t *ctl, light_target_t t, int64_t now,
 
 // Entering or leaving a single colour near the cap can require an entire
 // minimum pulse of headroom. Recheck the reduction early, never bypass it.
-bool sw2_sample_latch_pending(const power_report_t *p)
+bool sample_8s_latch_pending(const power_report_t *p)
 {
     return p->state == POWER_RAMP &&
            (p->limit.reason == POWER_SAMPLE_ACTIVE || p->limit.reason == POWER_LAMP_INPUT_LIMITED) &&
            (!p->warm || !p->cool) && (p->warm < p->limit.warm || p->cool < p->limit.cool);
 }
 
-bool sw2_sample_step(sw2_sample_t *s, power_control_t *ctl, const pd_status_t *pd,
-                     light_target_t target, lamp_input_t input, sw2_sample_mode_t mode, int64_t now)
+bool sample_8s_step(sample_8s_t *s, power_control_t *ctl, const pd_status_t *pd,
+                     light_target_t target, lamp_input_t input, sample_8s_mode_t mode, int64_t now)
 {
     power_report_t *p = &ctl->report;
     bool paused = s->ota_paused;
     s->ota_paused = mode == SAMPLE_OTA_PAUSE;
     bool stop = mode == SAMPLE_STOP || (s->ota_paused && !paused && !p->released && target.on);
     bool late = now < p->updated_ms || now - p->updated_ms > SAMPLE_MAX_TICK_MS;
-    bool latch_check = sw2_sample_latch_pending(p);
+    bool latch_check = sample_8s_latch_pending(p);
     int64_t elapsed = now - p->updated_ms;
     p->updated_ms = now;
     p->pd_sample_ms = pd->sampled_ms;

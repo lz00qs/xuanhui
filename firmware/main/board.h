@@ -16,7 +16,7 @@
 
 // Call once, before NVS and Wi-Fi. Output calls belong to a single control task.
 esp_err_t board_init(void);
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 typedef struct {
     uint16_t total;
     uint8_t density; // Number of minimum pulses per 16 carrier periods, 0 when inactive.
@@ -32,7 +32,7 @@ esp_err_t board_set_pdm(pdm_plan_t plan);
 typedef struct {
     uint32_t warm, cool;
     bool en;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     pdm_report_t pdm;
 #endif
 } board_feedback_t;
@@ -47,20 +47,20 @@ esp_err_t board_release_en(void);
 esp_err_t board_read_en(bool *high);
 
 // Active-high sample in product order. The separate scan only logs edges.
-enum { SW2_LEFT = 1, SW2_MIDDLE = 2, SW2_RIGHT = 4, SW2_MASK = 7, BOARD_BOOT = 8 };
+enum { WHEEL_LEFT = 1, WHEEL_MIDDLE = 2, WHEEL_RIGHT = 4, WHEEL_MASK = 7, BOARD_BOOT = 8 };
 unsigned board_keys(void);
 void board_scan_buttons(int64_t now_us);
 
-#if defined(XH_LOAD_BENCH) || defined(XH_SW2_SAMPLE)
+#if defined(XH_LOAD_BENCH) || defined(XH_8S_SAMPLE)
 #define XH_8S_OUTPUT 1
 // Combined duty of both phase-separated channels. The one-shot fixture
 // retains its own 10% limit.
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 enum {
     BENCH_MAX_TOTAL = XH_BOARD_PWM_PERIOD,
     // Round up to a whole LEDC count. This is a trial DIM setting on the 8S load.
-    SW2_MIN_PULSE_US = 5,
-    BENCH_MIN_COUNTS = (SW2_MIN_PULSE_US * XH_BOARD_PWM_HZ * XH_BOARD_PWM_PERIOD + 999999) / 1000000,
+    XH_8S_MIN_PULSE_US = 5,
+    BENCH_MIN_COUNTS = (XH_8S_MIN_PULSE_US * XH_BOARD_PWM_HZ * XH_BOARD_PWM_PERIOD + 999999) / 1000000,
 };
 #else
 enum { BENCH_MAX_TOTAL = 819, BENCH_MIN_COUNTS = 163 };
@@ -68,5 +68,5 @@ enum { BENCH_MAX_TOTAL = 819, BENCH_MIN_COUNTS = 163 };
 #endif
 #ifdef XH_LOAD_BENCH
 typedef unsigned bench_keys_t;
-enum { KEYS_UP = 0, KEY_MIDDLE = SW2_MIDDLE, KEY_OTHER = BOARD_BOOT };
+enum { KEYS_UP = 0, KEY_MIDDLE = WHEEL_MIDDLE, KEY_OTHER = BOARD_BOOT };
 #endif

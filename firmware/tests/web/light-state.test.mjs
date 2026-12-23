@@ -59,7 +59,7 @@ function harness() {
     return {client, requests, views, failures, reply, fail, advance, last: () => views.at(-1)};
 }
 
-test("supply distinguishes estimated SW2 brightness ceilings from measured output", () => {
+test("supply distinguishes estimated 8S brightness ceilings from measured output", () => {
     const context = {};
     vm.runInNewContext(source, context);
     const supply = (p = {}, o = {}) => structuredClone(context.describeSupply({

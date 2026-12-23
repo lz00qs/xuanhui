@@ -10,7 +10,7 @@
 
 优先自动完成编译、主机回归、OTA、状态回读和结果核对。需要现场接线、按键或外接仪表时，尽量合并操作，让脚本接手后续流程。记录实际覆盖的工况和缺少的测量数据。
 
-在 `firmware/` 目录按[开发构建](firmware/README.md#开发构建)依次构建各版本。8 串 SW2 样板使用 `idf.py -B build-sw2 -DXH_SW2_SAMPLE=ON build`，首次烧录或分区变更使用 USB 完整烧录，后续更新使用 `./ota.py --sw2`。对照[主机与实机验收](firmware/README.md#主机与实机验收)区分模拟结果和实测记录。
+在 `firmware/` 目录按[开发构建](firmware/README.md#开发构建)依次构建各版本。8 串样板使用 `idf.py -B build-8s -DXH_8S_SAMPLE=ON build`，首次烧录或分区变更使用 USB 完整烧录，后续更新使用 `./ota.py --8s`。对照[主机与实机验收](firmware/README.md#主机与实机验收)区分模拟结果和实测记录。
 
 ## Git 提交信息
 

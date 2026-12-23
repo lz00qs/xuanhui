@@ -7,6 +7,11 @@
 		(legacy_teardrops no)
 	)
 	(paper "A4")
+	(title_block
+		(date "2026-11-26")
+		(rev "1.0")
+		(comment 1 "2L | J2 pads 5 and 6 mechanical only (NC)")
+	)
 	(layers
 		(0 "F.Cu" signal)
 		(2 "B.Cu" signal)
@@ -34,7 +39,47 @@
 		(45 "User.4" user)
 	)
 	(setup
+		(stackup
+			(layer "F.SilkS"
+				(type "Top Silk Screen")
+			)
+			(layer "F.Paste"
+				(type "Top Solder Paste")
+			)
+			(layer "F.Mask"
+				(type "Top Solder Mask")
+				(thickness 0.01)
+			)
+			(layer "F.Cu"
+				(type "copper")
+				(thickness 0.035)
+			)
+			(layer "dielectric 1"
+				(type "core")
+				(thickness 1.51)
+				(material "FR4")
+				(epsilon_r 4.5)
+				(loss_tangent 0.02)
+			)
+			(layer "B.Cu"
+				(type "copper")
+				(thickness 0.035)
+			)
+			(layer "B.Mask"
+				(type "Bottom Solder Mask")
+				(thickness 0.01)
+			)
+			(layer "B.Paste"
+				(type "Bottom Solder Paste")
+			)
+			(layer "B.SilkS"
+				(type "Bottom Silk Screen")
+			)
+			(copper_finish "None")
+			(dielectric_constraints no)
+		)
 		(pad_to_mask_clearance 0)
+		(solder_mask_min_width 0.1)
 		(allow_soldermask_bridges_in_footprints no)
 		(tenting
 			(front yes)
@@ -153,7 +198,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -265,7 +310,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -377,7 +422,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -489,7 +534,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -536,7 +581,7 @@
 		)
 		(embedded_fonts no)
 	)
-	(footprint "Connector_lz00qs:CONN-SMD_4P-P2.00_XUNPU_WAFER-PH2.0-4PWB"
+	(footprint "XuanHui:CONN-SMD_4P-P2.00_XUNPU_WAFER-PH2.0-4PWB"
 		(layer "F.Cu")
 		(uuid "e90d5195-d1af-4747-be7c-bfd03babe07d")
 		(at 143.65 105.75 -90)
@@ -596,7 +641,7 @@
 				(pins "1" "2" "3" "4" "6" "5")
 			)
 		)
-		(attr through_hole)
+		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start -1.836 4.475)
@@ -605,7 +650,7 @@
 				(width 0.254)
 				(type solid)
 			)
-			(layer "F.SilkS")
+			(layer "F.Fab")
 			(uuid "35ca3df2-b109-4e5d-86dc-a54b786fb413")
 		)
 		(fp_line
@@ -615,7 +660,7 @@
 				(width 0.254)
 				(type solid)
 			)
-			(layer "F.SilkS")
+			(layer "F.Fab")
 			(uuid "39526232-1765-4d97-ae3f-07e71233cb0b")
 		)
 		(fp_line
@@ -910,18 +955,18 @@
 			(at 5.35 2.85 270)
 			(size 1.5 3.5)
 			(layers "F.Cu" "F.Mask" "F.Paste")
-			(net "GND")
+			(net "unconnected-(J2-Pad5)")
 			(pinfunction "5_5")
-			(pintype "input")
+			(pintype "passive+no_connect")
 			(uuid "a3822849-0f0d-4f18-aca2-6440c52b9031")
 		)
 		(pad "6" smd rect
 			(at -5.35 2.85 270)
 			(size 1.5 3.5)
 			(layers "F.Cu" "F.Mask" "F.Paste")
-			(net "GND")
+			(net "unconnected-(J2-Pad6)")
 			(pinfunction "6_6")
-			(pintype "input")
+			(pintype "passive+no_connect")
 			(uuid "7810f430-09c6-42c1-a1bb-5cf0a2a6a01c")
 		)
 		(embedded_fonts no)

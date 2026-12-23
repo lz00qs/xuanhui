@@ -87,12 +87,12 @@ try {
     if (failed) throw failed;
     const mode = process.argv[2];
     if (mode === "limited") {
-        console.error("WAIT SW2 (180 s)");
+        console.error("WAIT FOR WHEEL PRESS (180 s)");
         const limit = await waitFor((v, ui) => v.on && ui.on && v.output.state === "running" &&
             v.power.reason === "lamp_input_limit", 180000);
         assert(limit.limited && limit.capPct < latest.brightness);
         assert.equal(writes, 0);
-        console.error("PASS SW2 via polling before any web edit");
+        console.error("PASS wheel input via polling before any web edit");
     } else if (mode === "weak") {
         const info = await waitFor(v => !v.on);
         assert.equal(info.state, "weak");

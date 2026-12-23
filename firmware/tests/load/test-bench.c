@@ -9,7 +9,7 @@ static pd_status_t s;
 static board_feedback_t pins;
 static int64_t now, guard;
 static bool bad_guard, fail_write, clamp, freeze, bad_read;
-static sw2_t sw2;
+static wheel_t wheel;
 static light_target_t intent;
 static reset_button_t reset;
 
@@ -58,12 +58,12 @@ static void tick(bench_mode_t mode, bench_keys_t keys)
     reset_scan(&reset, (keys & BOARD_BOOT) != 0, allowed, b.report.reset_inhibited, now);
     p.reset = reset.report;
     if (mode == BENCH_LOCAL) {
-        sw2_cancel(&sw2);
+        wheel_cancel(&wheel);
         light_change(&intent, LIGHT_POWER, 0);
     }
     if (mode == BENCH_LOCAL || b.report.mode == BENCH_LOCAL) {
-        sw2_scan(&sw2, &intent, keys, now);
-        p.sw2 = sw2.report;
+        wheel_scan(&wheel, &intent, keys, now);
+        p.wheel = wheel.report;
     }
     bench_step(&b, &p, &s, cmd, keys, now);
     assert(!guard || now < guard);
@@ -82,7 +82,7 @@ static void init(void)
     p = (power_report_t){0};
     pins = (board_feedback_t){0};
     now = guard = 0;
-    sw2 = (sw2_t){0};
+    wheel = (wheel_t){0};
     reset = (reset_button_t){0};
     intent = (light_target_t)XH_LIGHT_DEFAULT_TARGET;
     bad_guard = fail_write = clamp = freeze = bad_read = false;
@@ -177,33 +177,33 @@ static void local_controls(void)
     run(BENCH_BOOST, 5000, 0, 0);
     arm(BENCH_LOCAL); wait_ms(100, KEYS_UP);
     press(); wait_ms(1000, KEYS_UP);
-    assert(pins.en && pins.warm == 205 && pins.cool == 494 && p.sw2.taps == 1);
-    wait_ms(100, SW2_LEFT); wait_ms(100, KEYS_UP);
-    assert(p.sw2.intent.brightness_pct == 45 && pins.warm + pins.cool < 699);
-    wait_ms(100, SW2_RIGHT); wait_ms(100, KEYS_UP);
-    assert(p.sw2.intent.brightness_pct == 50 && pins.warm + pins.cool == 699);
-    wait_ms(100, SW2_MIDDLE); wait_ms(400, KEYS_UP);
-    assert(!pins.en && !guard && b.report.zero_tail && p.sw2.taps == 2);
+    assert(pins.en && pins.warm == 205 && pins.cool == 494 && p.wheel.taps == 1);
+    wait_ms(100, WHEEL_LEFT); wait_ms(100, KEYS_UP);
+    assert(p.wheel.intent.brightness_pct == 45 && pins.warm + pins.cool < 699);
+    wait_ms(100, WHEEL_RIGHT); wait_ms(100, KEYS_UP);
+    assert(p.wheel.intent.brightness_pct == 50 && pins.warm + pins.cool == 699);
+    wait_ms(100, WHEEL_MIDDLE); wait_ms(400, KEYS_UP);
+    assert(!pins.en && !guard && b.report.zero_tail && p.wheel.taps == 2);
     assert(!strcmp(b.report.result, "local_off"));
     wait_ms(5200, KEYS_UP);
     arm(BENCH_LOCAL); wait_ms(100, KEYS_UP);
-    wait_ms(1610, SW2_MIDDLE); wait_ms(40, KEYS_UP);
-    assert(pins.en && p.sw2.intent.cct_k == 4500 && p.light.cct_k == 4500);
+    wait_ms(1610, WHEEL_MIDDLE); wait_ms(40, KEYS_UP);
+    assert(pins.en && p.wheel.intent.cct_k == 4500 && p.light.cct_k == 4500);
     unsigned w = pins.warm, c = pins.cool;
     wait_ms(500, KEYS_UP);
     assert(pins.warm == w && pins.cool == c && p.light.cct_k == 4500);
-    wait_ms(1610, SW2_MIDDLE); wait_ms(40, KEYS_UP);
-    assert(pins.en && p.sw2.intent.cct_k == 4000 && p.light.cct_k == 4000);
+    wait_ms(1610, WHEEL_MIDDLE); wait_ms(40, KEYS_UP);
+    assert(pins.en && p.wheel.intent.cct_k == 4000 && p.light.cct_k == 4000);
     wait_ms(2000, KEYS_UP);
     assert(!pins.en && !guard && b.report.zero_tail && b.report.en_ms == 5000);
     assert(!strcmp(b.report.result, "completed"));
     wait_ms(5200, KEYS_UP);
     arm(BENCH_LOCAL); wait_ms(100, KEYS_UP);
-    wait_ms(1500, SW2_RIGHT);
-    assert(pins.en && p.sw2.repeats && pins.warm + pins.cool <= 819);
+    wait_ms(1500, WHEEL_RIGHT);
+    assert(pins.en && p.wheel.repeats && pins.warm + pins.cool <= 819);
     tick(BENCH_NONE, BOARD_BOOT);
     assert(!pins.en && !guard && !strcmp(b.report.result, "key_stop"));
-    puts("PASS SW2 local short on/off, +/-5, alternating holds, timeout, SW1 emergency stop");
+    puts("PASS wheel local short on/off, +/-5, alternating holds, timeout, SW1 emergency stop");
 }
 
 static void hints_test(void)
@@ -211,7 +211,7 @@ static void hints_test(void)
     init(); ready();
     run(BENCH_BOOST, 5000, 0, 0);
     arm(BENCH_HINTS);
-    wait_ms(120, SW2_MIDDLE); wait_ms(100, KEYS_UP);
+    wait_ms(120, WHEEL_MIDDLE); wait_ms(100, KEYS_UP);
     assert(!pins.en && b.report.state == BENCH_ARMED && b.report.reset_inhibited);
     wait_ms(9100, BOARD_BOOT);
     assert(pins.en && !pins.warm && !pins.cool);
@@ -232,16 +232,16 @@ static void hints_test(void)
     wait_ms(9100, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && p.reset.result == RESET_SIMULATED && b.report.reset_inhibited);
     init(); ready(); run(BENCH_BOOST, 5000, 0, 0); arm(BENCH_HINTS);
-    tick(BENCH_NONE, BOARD_BOOT | SW2_MIDDLE);
+    tick(BENCH_NONE, BOARD_BOOT | WHEEL_MIDDLE);
     assert(b.report.state == BENCH_IDLE && !pins.en && b.report.reset_inhibited);
-    assert(b.report.cancel_keys == (BOARD_BOOT | SW2_MIDDLE));
+    assert(b.report.cancel_keys == (BOARD_BOOT | WHEEL_MIDDLE));
     wait_ms(9100, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && p.reset.result == RESET_SIMULATED);
     init(); ready(); run(BENCH_BOOST, 5000, 0, 0); arm(BENCH_HINTS);
     tick(BENCH_STOP, KEYS_UP);
     wait_ms(9200, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && b.report.reset_inhibited && p.reset.result == RESET_SIMULATED);
-    puts("PASS inhibit stays latched after SW2 conflict, early release and disconnected rehearsal");
+    puts("PASS inhibit stays latched after wheel conflict, early release and disconnected rehearsal");
     init(); ready(); arm(BENCH_BOOST);
     wait_ms(9100, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && !p.reset.single && !p.reset.twice && p.reset.phase == RESET_READY);

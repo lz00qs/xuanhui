@@ -9,18 +9,18 @@ if [ "${SANITIZE:-0}" = 1 ]; then
 fi
 "${CC:-cc}" "$@" ../../main/homekit-policy.c test-homekit.c -o "$bin"
 "$bin"
-"${CC:-cc}" "$@" -Ifakes -I../sw2/fakes -I../settings/fakes -include ../api/fakes/esp_system.h \
+"${CC:-cc}" "$@" -Ifakes -I../wheel/fakes -I../settings/fakes -include ../api/fakes/esp_system.h \
     ../../main/homekit-policy.c ../../main/homekit-store.c test-store.c -o "$bin"
 "$bin"
 "$bin" write
 
 # Select the same patched SDK as sdk.cmake, even after incremental builds.
 patch_id=$(python3 -c 'import hashlib; print(hashlib.sha256(open("../../homekit/sdk.patch", "rb").read()).hexdigest()[:12])')
-set -- ../../build-sw2/hap-"$patch_id"/esp-homekit-sdk-*/components/homekit/esp_hap_core/src "$@"
+set -- ../../build-8s/hap-"$patch_id"/esp-homekit-sdk-*/components/homekit/esp_hap_core/src "$@"
 sdk=$1
 shift
 if [ ! -f "$sdk/esp_hap_pairings.c" ]; then
-    echo 'SKIP SDK pairing tests until the SW2 build has prepared the current patch'
+    echo 'SKIP SDK pairing tests until the 8S build has prepared the current patch'
     exit 0
 fi
 headers=$(mktemp -d "${TMPDIR:-/tmp}/xh-hap.XXXXXX")

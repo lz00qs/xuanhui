@@ -1,10 +1,10 @@
 # HomeKit 发现与配对测试
 
-验证 8 串 SW2 样板的 HomeKit Lightbulb 特征映射、NVS 命名空间隔离、中英文配件名切换以及 mDNS 发现。用户接入流程见[使用指南](../../../docs/user-guide.md#5-接入-homekit)。
+验证 8 串样板的 HomeKit Lightbulb 特征映射、NVS 命名空间隔离、中英文配件名切换以及 mDNS 发现。用户接入流程见[使用指南](../../../docs/user-guide.md#5-接入-homekit)。
 
 ## 主机回归
 
-在 `firmware/` 目录执行（需先构建 `build-sw2` 以准备打过补丁的 HomeKit SDK，否则自动跳过 SDK 配对用例）：
+在 `firmware/` 目录执行（需先构建 `build-8s` 以准备打过补丁的 HomeKit SDK，否则自动跳过 SDK 配对用例）：
 
 ```sh
 sh tests/homekit/run.sh
@@ -15,7 +15,7 @@ SANITIZE=1 sh tests/homekit/run.sh
 
 ## 局域网实机验收
 
-在已绑定 OTA 且启用 HomeKit 的 SW2 样板所在可信局域网内，先准备 `aiohomekit` 虚拟环境：
+在已绑定 OTA 且启用 HomeKit 的 8 串样板所在可信局域网内，先准备 `aiohomekit` 虚拟环境：
 
 ```sh
 python3 -m venv /tmp/xh-hk-venv
@@ -40,4 +40,4 @@ python3 -Bu tests/homekit/device.py --controller-python "$controller" --pair --t
 ```
 
 - 加 `--light` 才会执行短时低亮点灯（需现场看护且最低亮度 ≤10%）。
-- 加 `--ota --reconnect --unpair` 会调用 `./ota.py --sw2` 并验证换网回退与解除配对（会重启，勿在正式配对设备上运行）。
+- 加 `--ota --reconnect --unpair` 会调用 `./ota.py --8s` 并验证换网回退与解除配对（会重启，勿在正式配对设备上运行）。

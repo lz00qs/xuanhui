@@ -15,7 +15,7 @@ esp_err_t settings_init(void);
 void settings_snapshot(settings_report_t *out);
 esp_err_t settings_start(void);
 esp_err_t settings_wait_ota(unsigned generation);
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 lamp_input_t settings_lamp_input(void);
 esp_err_t settings_set_lamp_input(lamp_input_t input);
 #endif

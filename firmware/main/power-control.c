@@ -1,5 +1,5 @@
 #include "power-control.h"
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 #include "pdm.h"
 #endif
 
@@ -219,7 +219,7 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     if (!r->released || !r->feedback_valid || !r->feedback.en) return false;
     unsigned sum = req.warm + req.cool;
     if (sum > POWER_PERIOD || (!req.on && sum)) return false;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     unsigned cap = r->sample_pwm_cap;
 #else
     unsigned cap = BENCH_MAX_TOTAL;
@@ -228,7 +228,7 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     unsigned den = sum > cap ? sum : cap;
     unsigned w = req.warm * cap / den;
     unsigned b = req.cool * cap / den;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     pdm_plan_t plan = pdm_plan(w, b);
     pdm_plan_t prior = r->feedback.pdm.plan;
     unsigned old_w = prior.density ? pdm_peak(prior, true) : r->warm;

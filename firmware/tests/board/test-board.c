@@ -7,7 +7,7 @@
 #include "driver/ledc.h"
 #include "esp_log.h"
 #include <stdlib.h>
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 #include "pdm.h"
 #include "esp_intr_alloc.h"
 #include "soc/interrupts.h"
@@ -172,7 +172,7 @@ uint32_t ledc_get_duty(int mode, int ch)
 esp_err_t ledc_set_duty(int mode, int ch, uint32_t value)
 {
     assert(mode == LEDC_LOW_SPEED_MODE && (ch == 0 || ch == 1));
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     assert(value <= 8192);
 #else
     assert(value <= 8191);
@@ -275,7 +275,7 @@ static void check_output(void)
     assert(board_set_pwm(1, 1) == ESP_ERR_INVALID_STATE);
 }
 
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 static void period(bool corrupt)
 {
     assert(LEDC.int_ena.lstimer0_ovf);
@@ -372,7 +372,7 @@ int main(int argc, char **argv)
 #ifdef XH_8S_OUTPUT
     assert(err == ESP_OK && !pulling);
     check_buttons();
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     if (!strcmp(fault, "density") || !strcmp(fault, "stalled") || !strcmp(fault, "mismatch") ||
         !strcmp(fault, "pad_cool") || !strcmp(fault, "pad_warm")) {
         check_density();
@@ -381,15 +381,15 @@ int main(int argc, char **argv)
 #endif
     assert(board_keys() == 0);
     level[1] = 0;
-    assert(board_keys() == SW2_MIDDLE);
+    assert(board_keys() == WHEEL_MIDDLE);
     level[9] = 0;
-    assert(board_keys() == (SW2_MIDDLE | BOARD_BOOT));
+    assert(board_keys() == (WHEEL_MIDDLE | BOARD_BOOT));
     level[1] = level[9] = 1;
     level[2] = 0;
-    assert(board_keys() == SW2_LEFT);
+    assert(board_keys() == WHEEL_LEFT);
     level[2] = 1;
     level[0] = 0;
-    assert(board_keys() == SW2_RIGHT);
+    assert(board_keys() == WHEEL_RIGHT);
     level[0] = 1;
     allow_release = true;
     err = board_release_en();
@@ -398,7 +398,7 @@ int main(int argc, char **argv)
         assert(board_set_pwm(1, 0) == ESP_ERR_INVALID_ARG);
         assert(board_set_pwm(0, BENCH_MAX_TOTAL + 1) == ESP_ERR_INVALID_ARG);
         assert(board_set_pwm(410, BENCH_MAX_TOTAL - 409) == ESP_ERR_INVALID_ARG);
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
         assert(BENCH_MIN_COUNTS == 82 && BENCH_MAX_TOTAL == 8192);
         board_feedback_t f;
         assert(board_set_pwm(8193, 0) == ESP_ERR_INVALID_ARG);

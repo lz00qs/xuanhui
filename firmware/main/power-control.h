@@ -2,7 +2,7 @@
 
 #include "board.h"
 #include "light.h"
-#include "sw2.h"
+#include "wheel.h"
 #include "settings-policy.h"
 
 enum {
@@ -16,7 +16,7 @@ typedef enum {
 } power_state_t;
 
 typedef struct {
-    sw2_report_t sw2;
+    wheel_report_t wheel;
     reset_report_t reset;
     light_frame_t light;
     power_request_t request;
@@ -29,7 +29,7 @@ typedef struct {
     int64_t updated_ms, pd_sample_ms;
     pd_state_t pd_state;
     unsigned ota_generation;      // Nonzero only for a tick under the update lock.
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     uint32_t sample_offer_mw; // Nominal requested profile, never measured power.
     uint32_t sample_budget_mw;
     uint16_t sample_pwm_cap;

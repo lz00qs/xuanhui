@@ -1,12 +1,12 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "sw2-sample.h"
+#include "sample-8s.h"
 #include "pdm.h"
 
-static sw2_sample_t sample;
+static sample_8s_t sample;
 static power_control_t ctl;
-static sw2_t key;
+static wheel_t key;
 static light_target_t target;
 static lamp_input_t input;
 static pd_status_t pd;
@@ -70,13 +70,13 @@ static void tick(unsigned keys, unsigned elapsed)
 {
     now += elapsed;
     if (!freeze) pd.sampled_ms = now;
-    if (updating) sw2_cancel(&key);
-    sw2_scan(&key, &target, keys, now);
-    sw2_sample_mode_t mode = keys & BOARD_BOOT ? SAMPLE_STOP :
+    if (updating) wheel_cancel(&key);
+    wheel_scan(&key, &target, keys, now);
+    sample_8s_mode_t mode = keys & BOARD_BOOT ? SAMPLE_STOP :
                              updating ? SAMPLE_OTA_PAUSE : SAMPLE_NORMAL;
-    if (!sw2_sample_step(&sample, &ctl, &pd, target, input, mode, now)) {
+    if (!sample_8s_step(&sample, &ctl, &pd, target, input, mode, now)) {
         light_change(&target, LIGHT_POWER, 0);
-        sw2_cancel(&key);
+        wheel_cancel(&key);
     }
     assert(now < deadline || !deadline);
     assert(pins.en == !!deadline);
@@ -95,10 +95,10 @@ static void init(void)
 {
     now = deadline = 0;
     freeze = fail_watch = fail_feedback = updating = false;
-    sample = (sw2_sample_t){0};
+    sample = (sample_8s_t){0};
     ctl = (power_control_t){0};
     pins = (board_feedback_t){0};
-    key = (sw2_t){0};
+    key = (wheel_t){0};
     target = (light_target_t){.brightness_pct = 57, .cct_k = 4060};
     input = (lamp_input_t){.full_mw = 25000, .idle_mw = 1000};
     pd = (pd_status_t){.state = PD_AMBIGUOUS, .available_ma = 3000,
@@ -107,14 +107,14 @@ static void init(void)
             .caps={0xa1,0x67,0x2c,0x91,0x81,0x08,0x2c,0xd1,0x02,0x00,0x2c,0xb1,0x04,0x00,
                    0x2c,0x41,0x06,0x00,0x3c,0x32,0xdc,0xc0,0x3c,0x2d,0xa4,0xc1,0x57,0xbc,0xf4,0x7e}}};
     assert(pd_decode(pd.raw.caps, sizeof(pd.raw.caps), &pd.caps));
-    run(SW2_MIDDLE, 2000);
+    run(WHEEL_MIDDLE, 2000);
     run(0, 300);
     assert(!target.on && !pins.en);
 }
 static void start(void)
 {
     init();
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     assert(target.on && pins.en && !total());
     run(0, 420);
     assert(!total());
@@ -132,7 +132,7 @@ static void ota_pause(void)
     assert(!power_output_off(&ctl.report));
     run(0, 250);
     assert(target.on && power_output_off(&ctl.report) && !deadline);
-    tap(SW2_LEFT);
+    tap(WHEEL_LEFT);
     assert(target.on && target.brightness_pct == 57 && !pins.en);
     updating = false;
     run(0, 1000);
@@ -154,7 +154,7 @@ static void ota_pause(void)
     }
     init();
     pd.raw.caps[18] ^= 1;
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     assert(target.on && !pins.en);
     updating = true;
     run(0, 2000);
@@ -213,7 +213,7 @@ static void source_threshold(void)
         run(0, 10);
         assert(ctl.report.sample_offer_mw == cases[i].mw);
         assert(ctl.report.sample_source_ready == allowed && !pins.en);
-        tap(SW2_MIDDLE);
+        tap(WHEEL_MIDDLE);
         run(0, 1100);
         assert(target.on == allowed && pins.en == allowed && !!total() == allowed);
         if (!allowed) assert(ctl.report.limit.reason == POWER_SAMPLE_SOURCE);
@@ -223,7 +223,7 @@ static void source_threshold(void)
     input = (lamp_input_t){.full_mw = 48000, .idle_mw = 2000};
     target.brightness_pct = 100;
     run(0, 10);
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     run(0, 1100);
     assert(total() == 8192);
     pd_status_t old = pd;
@@ -251,12 +251,12 @@ static void source_threshold(void)
     pd.state = PD_UNPROVEN; // Same-current source without a changed message ID
     run(0, 2000);
     assert(ctl.report.sample_source_ready && !pins.en && !target.on);
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     run(0, 1000);
     assert(pins.en && total());
     init();
     input = (lamp_input_t){0};
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     run(0, 1200);
     assert(!pins.en && !target.on && ctl.report.limit.reason == POWER_LAMP_INPUT_UNSET);
     puts("PASS configured lamp, sub-36 W fixed offers, maintenance rail, and downgrade to calculated cap");
@@ -283,7 +283,7 @@ static void invalid_sources(void)
         case 12: pd.raw.protocol = 0; break;
         }
         run(0, 1600);
-        tap(SW2_MIDDLE);
+        tap(WHEEL_MIDDLE);
         run(0, 1200);
         assert(!pins.en && !total() && !target.on && !ctl.report.sample_offer_mw);
     }
@@ -297,7 +297,7 @@ static void smooth_hold(unsigned side)
     for (int i = 0; i < 200; ++i) {
         unsigned before = total();
         run(side, 10);
-        unsigned delta = side == SW2_LEFT ? before - total() : total() - before;
+        unsigned delta = side == WHEEL_LEFT ? before - total() : total() - before;
         if (i < 3) assert(!delta); // Debounce.
         else assert(delta && delta <= 16);
         if (i < 40) {
@@ -308,7 +308,7 @@ static void smooth_hold(unsigned side)
         }
     }
     assert(changes == 160 && key.report.repeats == 20);
-    assert(target.brightness_pct == (side == SW2_LEFT ? 32 : 82));
+    assert(target.brightness_pct == (side == WHEEL_LEFT ? 32 : 82));
     run(0, 40);
     assert(ctl.report.light.level_pct == target.brightness_pct && !ctl.report.light.fading);
     printf("PASS 57%% -> %u%%, initial peak %u, %u/160 changing frames, repeat peak %u counts\n",
@@ -318,9 +318,9 @@ static void smooth_hold(unsigned side)
 static void release_and_reverse(void)
 {
     // Release at every phase of a repeat. No extra step or delayed jump.
-    for (int phase = 0; phase < SW2_STEP_MS; phase += 10) {
+    for (int phase = 0; phase < WHEEL_STEP_MS; phase += 10) {
         start();
-        run(SW2_LEFT, 410 + phase);
+        run(WHEEL_LEFT, 410 + phase);
         assert(target.brightness_pct == 51 && ctl.report.light.fading);
         run(0, 40);
         assert(ctl.report.light.level_pct == 51 && !ctl.report.light.fading);
@@ -330,16 +330,16 @@ static void release_and_reverse(void)
     }
     start();
     unsigned base = total();
-    run(SW2_LEFT, 100);
+    run(WHEEL_LEFT, 100);
     assert(ctl.report.light.level_pct > 52 && total() < base);
     run(0, 40);
-    run(SW2_RIGHT, 30);
+    run(WHEEL_RIGHT, 30);
     unsigned turn = total();
-    run(SW2_RIGHT, 10);
+    run(WHEEL_RIGHT, 10);
     assert(total() > turn && total() - turn <= 16);
     run(0, 90);
     assert(total() == base && !ctl.report.light.fading);
-    run(SW2_RIGHT, 620);
+    run(WHEEL_RIGHT, 620);
     assert(ctl.report.light.fading);
     run(BOARD_BOOT, 10);
     assert(!pins.en && !total() && !target.on && !target.brightness_until_ms);
@@ -349,11 +349,11 @@ static void release_and_reverse(void)
 static void full_sweep(void)
 {
     start();
-    run(SW2_LEFT, 5000);
+    run(WHEEL_LEFT, 5000);
     run(0, 50);
     assert(ctl.report.light.level_pct == 1 && total() > 0);
     for (unsigned pass = 0; pass < 2; ++pass) {
-        unsigned side = pass ? SW2_LEFT : SW2_RIGHT;
+        unsigned side = pass ? WHEEL_LEFT : WHEEL_RIGHT;
         for (int i = 0; i < 820; ++i) {
             // Deliberately vary sample intervals across repeat boundaries.
             unsigned before = total();
@@ -382,15 +382,15 @@ static void colour_sweep(unsigned pct, unsigned max_flat)
     bool needs_headroom = sum + BENCH_MIN_COUNTS > BENCH_MAX_TOTAL;
     for (int dir = 1; dir >= -1; dir -= 2) {
         unsigned flat = 0;
-        run(SW2_MIDDLE, SW2_LONG_MS);
+        run(WHEEL_MIDDLE, WHEEL_LONG_MS);
         for (int i = 0; i <= 460; ++i) {
             unsigned before = ctl.report.cool;
-            tick(SW2_MIDDLE, 10);
-            if (sw2_sample_latch_pending(&ctl.report)) {
+            tick(WHEEL_MIDDLE, 10);
+            if (sample_8s_latch_pending(&ctl.report)) {
                 assert(needs_headroom && total() < sum);
-                tick(SW2_MIDDLE, 1);
+                tick(WHEEL_MIDDLE, 1);
                 ++retries;
-                assert(!sw2_sample_latch_pending(&ctl.report));
+                assert(!sample_8s_latch_pending(&ctl.report));
             }
             assert(ctl.report.light.cct_k == target.cct_k);
             assert(ctl.report.light.level_pct == pct && total() <= sum && sum - total() <= 34);
@@ -417,12 +417,12 @@ static void colour_interrupted(void)
         light_change(&target, LIGHT_BRIGHTNESS, 100);
         light_change(&target, LIGHT_CCT, LIGHT_WARM_K);
         run(0, 500);
-        run(SW2_MIDDLE, SW2_LONG_MS + 10);
-        assert(sw2_sample_latch_pending(&ctl.report));
+        run(WHEEL_MIDDLE, WHEEL_LONG_MS + 10);
+        assert(sample_8s_latch_pending(&ctl.report));
         if (i == 0) pd.requested_mv = 5000;
         if (i == 1) pins.warm = 8192; // The old, unreduced command is still latched.
-        tick(i == 2 ? BOARD_BOOT : SW2_MIDDLE, 1);
-        assert(!pins.en && !total() && !target.on && !sw2_sample_latch_pending(&ctl.report));
+        tick(i == 2 ? BOARD_BOOT : WHEEL_MIDDLE, 1);
+        assert(!pins.en && !total() && !target.on && !sample_8s_latch_pending(&ctl.report));
     }
     puts("PASS PD loss, stale latch and BOOT between the two endpoint updates");
 }
@@ -430,7 +430,7 @@ static void colour_interrupted(void)
 static void colour_map(void)
 {
     const unsigned pulse = BENCH_MIN_COUNTS;
-    light_control_t c = {.range = {.base = XH_SW2_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL}};
+    light_control_t c = {.range = {.base = XH_8S_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL}};
     light_control_t old = c;
     light_target_t t = {.on = true, .follow_pct = true, .follow_cct = true,
                         .brightness_pct = 1, .cct_k = LIGHT_WARM_K};
@@ -485,7 +485,7 @@ static void low_level(void)
     init();
     light_change(&target, LIGHT_BRIGHTNESS, 1);
     light_change(&target, LIGHT_CCT, 2720);
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     run(0, 1000);
     assert(pins.warm == 260 && pins.cool == 82 && pins.pdm.plan.density == 1);
     pins.warm = 342;
@@ -499,7 +499,7 @@ static void low_level(void)
     run(0, 200);
     assert(pins.warm == 82 && pins.cool == 260 && pins.pdm.plan.density == 1);
     assert(ctl.report.min_warm == 82 && ctl.report.min_cool == 82);
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     run(0, 400);
     assert(!pins.en && !total());
     puts("PASS 1% start, cold PDM -> 215/127 -> warm PDM, off");
@@ -511,7 +511,7 @@ static void density_trips(void)
         init();
         light_change(&target, LIGHT_BRIGHTNESS, 1);
         light_change(&target, LIGHT_CCT, 2860);
-        tap(SW2_MIDDLE);
+        tap(WHEEL_MIDDLE);
         run(0, 1000);
         assert(pins.pdm.plan.density == 8 && pins.en && total() == 342);
         if (failure == 0) pd.requested_mv = 5000;
@@ -531,8 +531,8 @@ int main(void)
     ota_pause();
     source_threshold();
     invalid_sources();
-    smooth_hold(SW2_LEFT);
-    smooth_hold(SW2_RIGHT);
+    smooth_hold(WHEEL_LEFT);
+    smooth_hold(WHEEL_RIGHT);
     release_and_reverse();
     full_sweep();
     low_level();
@@ -553,28 +553,28 @@ int main(void)
     printf("PASS boot held, 500 ms settle, 57%% 4060 K warm/cool %u/%u\n", pins.warm, pins.cool);
     run(0, 600000);
     assert(total() == level && pins.en);
-    tap(SW2_LEFT);
+    tap(WHEEL_LEFT);
     assert(target.brightness_pct == 52 && total() < level);
     run(0, 30);
     assert(ctl.report.light.level_pct == 52 && !ctl.report.light.fading);
-    tap(SW2_RIGHT);
+    tap(WHEEL_RIGHT);
     run(0, 30);
     assert(target.brightness_pct == 57 && total() == level);
-    run(SW2_MIDDLE, 1500);
+    run(WHEEL_MIDDLE, 1500);
     run(0, 90);
     unsigned k = target.cct_k;
     assert(k > 4060 && target.on);
-    run(SW2_MIDDLE, 1500);
+    run(WHEEL_MIDDLE, 1500);
     run(0, 90);
     assert(target.cct_k < k && target.on);
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     run(0, 400);
     assert(!target.on && !pins.en && !total() && !deadline);
-    tap(SW2_RIGHT);
+    tap(WHEEL_RIGHT);
     run(0, 1100);
     assert(target.on && total() > level);
-    tap(SW2_MIDDLE);
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
+    tap(WHEEL_MIDDLE);
     run(0, 450);
     assert(target.on && pins.en && total() > level);
     puts("PASS ten simulated minutes, left/right, alternating CCT, off, wake, reverse");
@@ -629,7 +629,7 @@ int main(void)
     }
     init();
     pd.requested_mv = 5000;
-    tap(SW2_MIDDLE);
+    tap(WHEEL_MIDDLE);
     pd.requested_mv = 20000;
     run(0, 3000);
     assert(!pins.en && !target.on);

@@ -12,14 +12,14 @@ typedef struct {
     power_report_t output;
     pd_status_t supply;
     bool fixture;
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     bool web_start_ready;
     uint8_t min_pct, max_pct;
 #endif
 } light_view_t;
 
 bool power_light_view(const light_patch_t *patch, light_view_t *out);
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 bool power_identify(void);
 #endif
 bool power_selftest(power_limit_t *result);

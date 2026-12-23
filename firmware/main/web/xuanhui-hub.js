@@ -378,7 +378,7 @@ function showLampPower(back) {
         btn("reset-range",tr("恢复 1%–100%", "Reset to 1%–100%"),"ghost")+'</div><div class="limit-fields">'+
         limit("lamp-min",tr("最低", "Min."),min)+limit("lamp-max",tr("最高", "Max."),max)+'</div>'+
         '<small id="range-info" role="status"></small></div>'+
-        notice("",tr("保存时会先关灯", "Saving will turn off the light"),tr("用首页开关或 SW2 中键重新开灯。", "Use the main switch on screen or press the center of SW2 to turn it back on."))+
+        notice("",tr("保存时会先关灯", "Saving will turn off the light"),tr("用首页开关或拨轮中键重新开灯。", "Use the main switch on screen or press the center of the wheel to turn it back on."))+
         `<button class="primary">${tr("保存并关灯", "Save and turn off")}</button></form>`);
     const form=card.querySelector("form");
     const low=byId("lamp-min"), high=byId("lamp-max"), hint=byId("range-info");
@@ -386,7 +386,7 @@ function showLampPower(back) {
     function checkRange() {
         const error=!low.validity.valid || !high.validity.valid?tr("请输入 1 到 100 之间的整数。", "Enter whole numbers from 1 to 100."):
             low.valueAsNumber>=high.valueAsNumber?tr("最低亮度须小于最高亮度。", "Minimum brightness must be below maximum brightness."):"";
-        hint.textContent=error || tr("网页和 SW2 共用，供电不足时会自动限亮。", "Applies to the console and SW2. Brightness may be limited by available power.");
+        hint.textContent=error || tr("网页和拨轮共用，供电不足时会自动限亮。", "Applies to the console and the wheel. Brightness may be limited by available power.");
         hint.classList.toggle("invalid",!!error);
         for (const input of [low,high]) input.setAttribute("aria-invalid",!!error);
         submit.disabled=!!error;

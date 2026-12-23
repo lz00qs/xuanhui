@@ -7,15 +7,15 @@
 在 `firmware/` 目录执行（传入一个或多个已构建的 `build-*/xuanhui-hub.bin`）：
 
 ```sh
-python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.bin build-sw2/xuanhui-hub.bin
+python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.bin build-8s/xuanhui-hub.bin
 ```
 
 校验原始镜像、同目录 `project_description.json` 与 `ota/xuanhui-hub-v*.bin` 一致性，并模拟测试错误工程、错芯片、非法版本、截断与校验失败。
 
-## 实机联调（需要已绑定 OTA 的 SW2 样板）
+## 实机联调（需要已绑定 OTA 的 8 串样板）
 
 ```sh
-image=build-sw2/ota/xuanhui-hub-vsw2-8s-1.17.bin
+image=build-8s/ota/xuanhui-hub-v8s-1.17.bin
 python3 -B tests/ota/verify.py contract "$image"
 ```
 

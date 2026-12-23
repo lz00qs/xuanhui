@@ -109,7 +109,7 @@ static light_target_t script_target(bench_mode_t mode, int64_t ms)
 
 static light_target_t local_target(const power_report_t *p, int64_t ms)
 {
-    light_target_t t = p->sw2.intent;
+    light_target_t t = p->wheel.intent;
     // Half the perceptual setting for the fixture. 50% maps to the proven
     // 25% script, and even 100% stays under the independent count ceiling.
     unsigned pct = (t.brightness_pct + 1) / 2;
@@ -191,9 +191,9 @@ void bench_step(bench_t *b, power_report_t *p, const pd_status_t *pd,
         return;
     }
     if (r->state == BENCH_IDLE) {
-        if (p->sw2.intent.brightness_pct) {
-            p->light.target.brightness_pct = p->sw2.intent.brightness_pct;
-            p->light.target.cct_k = p->light.cct_k = p->sw2.intent.cct_k;
+        if (p->wheel.intent.brightness_pct) {
+            p->light.target.brightness_pct = p->wheel.intent.brightness_pct;
+            p->light.target.cct_k = p->light.cct_k = p->wheel.intent.cct_k;
         }
         r->ready = valid && now - b->stable_since >= STABLE_MS &&
                    now - b->keys_since >= KEYS_UP_MS && now >= b->cooldown_until;
@@ -222,11 +222,11 @@ void bench_step(bench_t *b, power_report_t *p, const pd_status_t *pd,
     bool local = r->mode == BENCH_LOCAL;
     bool hints = r->mode == BENCH_HINTS;
     if (r->state == BENCH_ARMED) {
-        unsigned forbidden = hints ? SW2_MASK : local ? BOARD_BOOT : (unsigned)~KEY_MIDDLE;
-        // A stray SW2 tap before the SW1 gesture cannot enable the boost.
-        // While SW1 is held or the rail is live, any SW2 level aborts.
+        unsigned forbidden = hints ? WHEEL_MASK : local ? BOARD_BOOT : (unsigned)~KEY_MIDDLE;
+        // A stray wheel tap before the SW1 gesture cannot enable the boost.
+        // While SW1 is held or the rail is live, any wheel input aborts.
         if (hints && !b->pressed && !(keys & BOARD_BOOT) && now < r->arm_until &&
-            (keys & SW2_MASK)) return;
+            (keys & WHEEL_MASK)) return;
         if (now >= r->arm_until || (keys & forbidden) ||
             (!hints && b->pressed && now - b->pressed_at >= HOLD_MS)) {
             r->cancel_keys = keys;
@@ -242,7 +242,7 @@ void bench_step(bench_t *b, power_report_t *p, const pd_status_t *pd,
             }
             if (!p->reset.rehearsal || p->reset.phase != RESET_HELD ||
                 p->reset.held_ms < SW1_PREPARE_MS) return;
-        } else if (local ? !p->sw2.intent.on : !short_press(b, keys, now)) return;
+        } else if (local ? !p->wheel.intent.on : !short_press(b, keys, now)) return;
         unsigned total = test->duration_ms + (r->mode == BENCH_BOOST ? 0 : SETTLE_MS);
         if (!bench_guard_start(total + GUARD_MARGIN_MS)) {
             finish(b, p, now, "guard", true, false);
@@ -266,7 +266,7 @@ void bench_step(bench_t *b, power_report_t *p, const pd_status_t *pd,
         b->enabled_at = now;
         return;
     }
-    bool abort_key = hints ? (keys & SW2_MASK) != 0 : local ? (keys & BOARD_BOOT) != 0 : keys != KEYS_UP;
+    bool abort_key = hints ? (keys & WHEEL_MASK) != 0 : local ? (keys & BOARD_BOOT) != 0 : keys != KEYS_UP;
     if (abort_key || !p->feedback.en) {
         r->cancel_keys = keys;
         finish(b, p, now, abort_key ? "key_stop" : "en_lost", false, false);
@@ -277,7 +277,7 @@ void bench_step(bench_t *b, power_report_t *p, const pd_status_t *pd,
         finish(b, p, now, "hint_cancel", false, false);
         return;
     }
-    if (local && !p->sw2.intent.on && !p->warm && !p->cool && !p->light.fading) {
+    if (local && !p->wheel.intent.on && !p->warm && !p->cool && !p->light.fading) {
         r->zero_tail = true;
         finish(b, p, now, "local_off", false, true);
         return;

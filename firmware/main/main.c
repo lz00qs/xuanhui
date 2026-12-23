@@ -1,6 +1,6 @@
 #include "board.h"
 #include "identity.h"
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
 #include "homekit.h"
 #endif
 #include "xuanhui-hub.h"
@@ -64,7 +64,7 @@ void app_main(void)
         ESP_LOGE("xh_main", "NVS init or recovery failed (%s), preserving contents", esp_err_to_name(flash));
         vTaskDelay(pdMS_TO_TICKS(2000));
     }
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     xh_set_language(homekit_english());
 #endif
     network_start();
@@ -90,7 +90,7 @@ void app_main(void)
         if (board_err != ESP_OK) reject_pending_image(board_err);
         else ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
     }
-#ifdef XH_SW2_SAMPLE
+#ifdef XH_8S_SAMPLE
     if (board_err == ESP_OK) homekit_start();
 #endif
 }

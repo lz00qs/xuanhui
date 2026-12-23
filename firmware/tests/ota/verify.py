@@ -97,7 +97,7 @@ def lit_interrupt(ip, boot, token, image):
     observed_on = False
     try:
         if started_off:
-            print("Waiting up to 60 seconds for one local SW2 press", flush=True)
+            print("Waiting up to 60 seconds for one local wheel press", flush=True)
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             state = ota.api(ip, "light", token=token)
@@ -105,7 +105,7 @@ def lit_interrupt(ip, boot, token, image):
             if state["on"] and state["output"]["active"] and not state["fading"]:
                 return contract(ip, boot, token, image, interrupted_only=True)
             time.sleep(0.4)
-        raise RuntimeError("no stable live output observed during the SW2 wait")
+        raise RuntimeError("no stable live output observed while waiting for a wheel press")
     finally:
         if started_off and observed_on:
             ota.api(ip, "light", {"on": False}, token)

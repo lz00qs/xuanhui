@@ -1,4 +1,4 @@
-"""Bound SW2 hardware only. Never print setup material, tokens or controller keys."""
+"""Bound 8S hardware only. Never print setup material, tokens or controller keys."""
 import argparse
 import asyncio
 import base64
@@ -50,7 +50,7 @@ def run_controller(python):
                     proc.stdin.write("failed\n")
             elif command.strip() == "ota" and "--ota" in sys.argv:
                 try:
-                    sw2_ota()
+                    ota_8s()
                     proc.stdin.write("ok\n")
                 except subprocess.CalledProcessError:
                     proc.stdin.write("failed\n")
@@ -60,8 +60,8 @@ def run_controller(python):
     raise SystemExit(proc.returncode)
 
 
-def sw2_ota():
-    subprocess.run([str(ota.ROOT / "ota.py"), "--sw2"], check=True, cwd=ota.ROOT,
+def ota_8s():
+    subprocess.run([str(ota.ROOT / "ota.py"), "--8s"], check=True, cwd=ota.ROOT,
                    stdout=subprocess.DEVNULL)
 
 
@@ -79,9 +79,9 @@ class Hub:
         status = self.api("status")
         check(self.ip == status["ip"] and
               status["project"] == "xuanhui-hub" and status["model"] == XH_MODEL and
-              status["version"].startswith("sw2-8s-") and status["valid"] and
+              status["version"].startswith("8s-") and status["valid"] and
               status["configured"] and not status["connecting"], "wrong device, version or network")
-        self.revision = status["version"].removeprefix("sw2-8s-")
+        self.revision = status["version"].removeprefix("8s-")
         self.serial = self.mac.replace(":", "").lower()
         suffix = self.serial[-4:]
         self.hostname = status["hostname"]
@@ -106,7 +106,7 @@ class Hub:
         self.instance = self.name if self.hostname == XH_HOSTNAME else f"{self.name} {suffix}"
         check(info["name"] == self.name and info["instance"] == self.instance,
               "accessory name or instance does not match language")
-        print("SW2", status["version"], status["slot"], "valid", status["valid"], "lamp", self.lamp)
+        print("8S", status["version"], status["slot"], "valid", status["valid"], "lamp", self.lamp)
 
     def reconnect(self):
         if self.control:
@@ -361,7 +361,7 @@ async def verify(h, args):
                     os.write(h.control, b"ota\n")
                     check(await asyncio.to_thread(input) == "ok", "OTA failed")
                 else:
-                    await asyncio.to_thread(sw2_ota)
+                    await asyncio.to_thread(ota_8s)
                 await asyncio.sleep(5)
                 h.login()
                 check(h.idle() == original, "OTA changed preset")
@@ -439,7 +439,7 @@ def main():
     parser.add_argument("--expect-language", choices=XH_NAMES, help="check accessory language without changing it")
     parser.add_argument("--pair", action="store_true", help="pair only an unpaired device, restore and remove")
     parser.add_argument("--light", action="store_true", help="attended low output test")
-    parser.add_argument("--ota", action="store_true", help="repeat SW2 OTA while paired")
+    parser.add_argument("--ota", action="store_true", help="repeat 8S OTA while paired")
     parser.add_argument("--reconnect", action="store_true", help="try a nonexistent SSID, verify fallback")
     parser.add_argument("--hold", type=int, default=0, help="seconds of concurrent HAP and Web reads")
     parser.add_argument("--unpair", action="store_true", help="use Web unpair and safe reboot for cleanup")

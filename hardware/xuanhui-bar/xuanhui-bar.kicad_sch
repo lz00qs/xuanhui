@@ -334,7 +334,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "按照 0.2W 每颗灯珠来来计算，灯板按照 3W 设计，通流 1A"
+	(text "每色 15 并，按单路 1 A、每颗 0.2 W 估算，单板约 3 W"
 		(exclude_from_sim no)
 		(at 63.5 50.292 0)
 		(effects
@@ -1983,7 +1983,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 205.74 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2355,7 +2355,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 129.54 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2448,7 +2448,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 91.44 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2619,7 +2619,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "255f071b-b202-4202-9920-9c9806d53549")
@@ -2711,7 +2711,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 154.94 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2975,7 +2975,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "37211151-5acb-4aed-bde7-94f33e19b03e")
@@ -3067,7 +3067,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 218.44 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3160,7 +3160,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 142.24 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3346,7 +3346,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 66.04 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3703,7 +3703,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "60d118ee-befc-4a72-847e-29bac0fcbc7b")
@@ -3888,7 +3888,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 231.14 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3981,7 +3981,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 180.34 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4074,7 +4074,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 104.14 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4152,7 +4152,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "8c4e24a1-ea52-4670-a863-41477dd6819c")
@@ -4244,7 +4244,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 53.34 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4616,7 +4616,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 78.74 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4709,7 +4709,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 193.04 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4895,7 +4895,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 116.84 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4973,7 +4973,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "d57bfe81-e748-47a1-ba73-021210363bb3")
@@ -5067,7 +5067,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 167.64 107.6324 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5145,7 +5145,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "e62d2952-51cf-49fe-8805-04e5f8f69b26")
@@ -5224,7 +5224,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "f2ed9b2d-1f42-4c49-a6d1-91afe678fbb2")
@@ -5303,7 +5303,7 @@
 		(exclude_from_sim no)
 		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "fc952694-e51e-4eee-bbc0-c294578f1eaa")

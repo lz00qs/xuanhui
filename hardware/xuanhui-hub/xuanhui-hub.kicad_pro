@@ -78,22 +78,6 @@
       ],
       "drc_exclusions": [
         [
-          "copper_edge_clearance|113101421|92532893|d8dd2270-23d3-41c2-8e82-0c974dbaa602|c4efe3b4-7c44-4538-b6a1-5b55d477922d",
-          "板边按钮"
-        ],
-        [
-          "copper_edge_clearance|120178579|92532893|d8dd2270-23d3-41c2-8e82-0c974dbaa602|55dc879b-e866-4cf6-b3ab-d10cdbe5c67c",
-          "板边按钮"
-        ],
-        [
-          "copper_edge_clearance|190140000|108470000|d8dd2270-23d3-41c2-8e82-0c974dbaa602|206e335a-61c2-4c3e-8803-53881104a6ef",
-          "板边连接器"
-        ],
-        [
-          "copper_edge_clearance|190140000|97770000|d8dd2270-23d3-41c2-8e82-0c974dbaa602|0c46e216-0b23-4c0a-ab0f-51a9778f5461",
-          "板边连接器"
-        ],
-        [
           "courtyards_overlap|127905000|98905000|02bdcc78-aecc-44d5-a361-4e564824f1ec|e41b9981-0979-4343-982b-8a405b94fb47",
           "叠焊盘"
         ],
@@ -172,7 +156,7 @@
         "footprint_symbol_mismatch": "warning",
         "footprint_type_mismatch": "ignore",
         "hole_clearance": "error",
-        "hole_to_hole": "warning",
+        "hole_to_hole": "error",
         "holes_co_located": "warning",
         "invalid_outline": "error",
         "isolated_copper": "warning",
@@ -219,22 +203,22 @@
       },
       "rules": {
         "max_error": 0.005,
-        "min_clearance": 0.127,
-        "min_connection": 0.127,
-        "min_copper_edge_clearance": 0.3,
+        "min_clearance": 0.09,
+        "min_connection": 0.09,
+        "min_copper_edge_clearance": 0.2,
         "min_groove_width": 0.0,
-        "min_hole_clearance": 0.127,
-        "min_hole_to_hole": 0.25,
+        "min_hole_clearance": 0.14,
+        "min_hole_to_hole": 0.2,
         "min_microvia_diameter": 0.2,
         "min_microvia_drill": 0.1,
         "min_resolved_spokes": 2,
         "min_silk_clearance": 0.0,
-        "min_text_height": 0.8,
-        "min_text_thickness": 0.08,
-        "min_through_hole_diameter": 0.2,
-        "min_track_width": 0.127,
-        "min_via_annular_width": 0.1,
-        "min_via_diameter": 0.4,
+        "min_text_height": 1.0,
+        "min_text_thickness": 0.1,
+        "min_through_hole_diameter": 0.15,
+        "min_track_width": 0.09,
+        "min_via_annular_width": 0.05,
+        "min_via_diameter": 0.25,
         "solder_mask_to_copper_clearance": 0.005,
         "use_height_for_length_calcs": true
       },

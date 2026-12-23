@@ -61,16 +61,16 @@ static void requests(void)
     assert(!t.on && t.brightness_pct == 1 && t.cct_k == 5000);
     puts("PASS atomic rejection, literal types, truncation, duplicate keys, bounds and idempotence");
 
-    sw2_t sw2 = {0};
+    wheel_t wheel = {0};
     for (int i = 0; i <= 200; i += 10)
-        sw2_scan(&sw2, &t, i >= 80 && i < 160 ? SW2_RIGHT : 0, i);
-    assert(t.on && t.brightness_pct == 6 && sw2.report.right == 1);
+        wheel_scan(&wheel, &t, i >= 80 && i < 160 ? WHEEL_RIGHT : 0, i);
+    assert(t.on && t.brightness_pct == 6 && wheel.report.right == 1);
     assert(light_patch(&t, (light_patch_t){.cct_k = 3500}));
     for (unsigned i = 0; i < 10000; ++i)
         assert(light_patch(&t, (light_patch_t){.brightness = i % 100 + 1}));
-    sw2_scan(&sw2, &t, 0, 210);
-    assert(sw2.report.intent.on && t.brightness_pct == 100 && t.cct_k == 3500);
-    puts("PASS SW2 and 10000 partial updates before next control tick preserve last intent");
+    wheel_scan(&wheel, &t, 0, 210);
+    assert(wheel.report.intent.on && t.brightness_pct == 100 && t.cct_k == 3500);
+    puts("PASS wheel and 10000 partial updates before next control tick preserve last intent");
 }
 
 static board_feedback_t pins;

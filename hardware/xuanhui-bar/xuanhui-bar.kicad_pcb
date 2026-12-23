@@ -80,6 +80,7 @@
 			(dielectric_constraints no)
 		)
 		(pad_to_mask_clearance 0)
+		(solder_mask_min_width 0.13)
 		(allow_soldermask_bridges_in_footprints no)
 		(tenting
 			(front yes)
@@ -151,7 +152,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "3fe98ad7-686d-4070-8f99-99f7e4fe189e")
@@ -969,7 +970,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -1291,7 +1292,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "55577a1e-b0dc-4c17-978b-3b3c29c55d99")
@@ -1805,7 +1806,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "da2eb552-8d01-4c09-87a8-1a33a7543f0f")
@@ -2109,7 +2110,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -2431,7 +2432,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "db3de286-f09b-43fe-9abc-a7dd6383a657")
@@ -2688,7 +2689,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "78c6c52c-f079-479d-8b25-923fb679d065")
@@ -2945,7 +2946,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "3fc2b67a-618c-402e-bfc6-37334e4ec931")
@@ -3202,7 +3203,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "9da48a17-8f94-4115-a551-dd404a7b71a4")
@@ -3506,7 +3507,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -3571,7 +3572,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "0c318472-1c07-40f2-9cbf-44df84118062")
@@ -3828,7 +3829,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "f28a05c7-fea8-401e-9efe-9f3b1cd2f462")
@@ -4342,7 +4343,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "0469f571-17ae-4338-bd85-2aed909489e4")
@@ -4599,7 +4600,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "a4ee260c-7179-493d-9945-c528c0aa7390")
@@ -5370,7 +5371,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "476fbf75-7b4f-4f59-96c8-57b6433876c4")
@@ -5674,7 +5675,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -6300,7 +6301,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -6412,7 +6413,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -6781,7 +6782,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -7150,7 +7151,7 @@
 				(pins "1")
 			)
 		)
-		(attr exclude_from_bom)
+		(attr exclude_from_pos_files exclude_from_bom)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
 			(start -0.75 -1.25)
@@ -7472,7 +7473,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "4de7ec5f-06ef-45e7-8f11-993363d0241f")
@@ -7729,7 +7730,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "3b919ce2-6bcb-432f-bd62-e2332f7a0d6e")
@@ -7986,7 +7987,7 @@
 				)
 			)
 		)
-		(property "Value" "5400K"
+		(property "Value" "5000K"
 			(at 0 2.5 0)
 			(layer "F.Fab")
 			(uuid "ac5e9668-46db-4796-994e-3c75a72ab715")
@@ -8833,7 +8834,7 @@
 			)
 		)
 	)
-	(gr_text "W-"
+	(gr_text "W+"
 		(at 193.584447 100.33384 0)
 		(layer "F.SilkS")
 		(uuid "04d3da5a-7a49-497e-afc9-022107449556")

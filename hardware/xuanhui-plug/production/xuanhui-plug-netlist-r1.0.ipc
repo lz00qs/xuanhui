@@ -1,0 +1,19 @@
+P  JOB   xuanhui-plug                                                           
+P  CODE  00                                                                     
+P  UNITS CUST 0                                                                 
+P  arrayDim   N                                                                 
+P  VER   IPC-D-356A                                                             
+P  IMAGE PRIMARY                                                                
+P  NNAMEM0000 unconnected-(J2-Pad5)                                             
+P  NNAMEM0001 unconnected-(J2-Pad6)                                             
+327/CLED+           TP2   -1          A01X+058484Y-043799X0394Y0787R270 S2      
+327/CLED+           J2    -3          A01X+057677Y-042028X0394Y1378R090 S2      
+327/CLED-           TP1   -1          A01X+058484Y-044980X0394Y0787R270 S2      
+327/CLED-           J2    -4          A01X+057677Y-042815X0394Y1378R090 S2      
+327/WLED+           TP4   -1          A01X+058484Y-038287X0394Y0787R270 S2      
+327/WLED+           J2    -1          A01X+057677Y-040453X0394Y1378R090 S2      
+327/WLED-           TP3   -1          A01X+058484Y-039469X0394Y0787R270 S2      
+327/WLED-           J2    -2          A01X+057677Y-041240X0394Y1378R090 S2      
+327M0000            J2    -5          A01X+055433Y-043740X0591Y1378R090 S2      
+327M0001            J2    -6          A01X+055433Y-039528X0591Y1378R090 S2      
+999                                                                             

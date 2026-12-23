@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="724" viewBox="0 0 1080 724" role="img" aria-labelledby="title desc">
+  <title id="title">玄晖四针板座与同向灯板串段</title>
+  <desc id="desc">元件面向上看各板座插口，Hub 和 Plug 从左向右均为 1 到 4 脚，对应网络次序相反。下方为推导的串段示例。每侧四条线，暖白绕行到末板后由右向左流经灯珠，冷白从左向右流经灯珠后经下方线路返回。</desc>
+  <style>
+    text { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 20px; fill: #183142 }
+    .h { font-size: 26px; font-weight: 700 }
+    .b { font-weight: 650 }
+    .note { font-size: 18px; fill: #485d6d }
+    .warm { fill: #a84607 }
+    .cool { fill: #0059a3 }
+    .wire { stroke-width: 3.5; stroke-dasharray: 9 5; fill: none }
+    .board { fill: #f3f7f8; stroke: #9bb2bc; stroke-width: 1.5 }
+    .copper { stroke-width: 3.5; fill: none }
+    .center { text-anchor: middle }
+    .pin { font-size: 22px; font-weight: 700 }
+  </style>
+  <defs>
+    <g id="face" class="center">
+      <rect width="438" height="66" rx="5" class="board"/>
+      <path d="M6 68H432" stroke="#357365" stroke-width="6"/>
+      <g fill="white" stroke="#728d9c" stroke-width="1.5">
+        <rect x="31" y="14" width="46" height="38" rx="3"/>
+        <rect x="141" y="14" width="46" height="38" rx="3"/>
+        <rect x="251" y="14" width="46" height="38" rx="3"/>
+        <rect x="361" y="14" width="46" height="38" rx="3"/>
+      </g>
+      <path d="M22 33L9 25v16z" fill="#183142"/>
+      <text x="54" y="41" class="pin">1</text><text x="164" y="41" class="pin">2</text>
+      <text x="274" y="41" class="pin">3</text><text x="384" y="41" class="pin">4</text>
+    </g>
+    <g id="bar" class="center">
+      <rect width="302" height="234" rx="5" class="board"/>
+      <path class="copper" stroke="#bd580c" d="M8 33H294M8 89H98M204 89H294"/>
+      <path class="copper" stroke="#1667a9" d="M8 145H98M204 145H294M8 201H294"/>
+      <path fill="#bd580c" d="M156 33l-13-7v14zM86 89l13-7v14z"/>
+      <path fill="#1667a9" d="M216 145l-13-7v14zM143 201l13-7v14z"/>
+      <g fill="#bd580c">
+        <circle cx="8" cy="33" r="6"/><circle cx="294" cy="33" r="6"/>
+        <circle cx="8" cy="89" r="6"/><circle cx="294" cy="89" r="6"/>
+      </g>
+      <g fill="#1667a9">
+        <circle cx="8" cy="145" r="6"/><circle cx="294" cy="145" r="6"/>
+        <circle cx="8" cy="201" r="6"/><circle cx="294" cy="201" r="6"/>
+      </g>
+      <text x="42" y="23">TP1</text><text x="151" y="23" class="warm">WB+</text><text x="260" y="23">TP4</text>
+      <text x="46" y="77">TP3 W−</text><text x="151" y="96" class="warm">暖 15 并</text><text x="256" y="77">W+ TP2</text>
+      <text x="46" y="133">TP6 C+</text><text x="151" y="152" class="cool">冷 15 并</text><text x="256" y="133">C− TP7</text>
+      <text x="42" y="189">TP5</text><text x="151" y="189" class="cool">CB−</text><text x="260" y="189">TP8</text>
+    </g>
+  </defs>
+  <rect width="1080" height="724" fill="#fff"/>
+  <text x="32" y="43" class="h">J2 板座端视</text>
+  <text x="249" y="41" class="note">元件面朝上，分别从板外看向插口。按焊盘投影标号，线端卡扣朝向待实物核对。</text>
+  <text x="56" y="89" class="b">Hub · 从 PH 端看向 USB-C 端</text>
+  <text x="586" y="89" class="b">Plug · 从插口看向焊线端</text>
+  <use href="#face" x="56" y="106"/>
+  <use href="#face" x="586" y="106"/>
+  <g class="center">
+    <text x="110" y="210" class="cool">CLED−</text><text x="220" y="210" class="cool">CLED+</text>
+    <text x="330" y="210" class="warm">WLED−</text><text x="440" y="210" class="warm">WLED+</text>
+    <text x="640" y="210" class="warm">WLED+</text><text x="750" y="210" class="warm">WLED−</text>
+    <text x="860" y="210" class="cool">CLED+</text><text x="970" y="210" class="cool">CLED−</text>
+  </g>
+  <path d="M32 245H1048" stroke="#c7d4da" stroke-width="2"/>
+  <text x="32" y="292" class="h">同向串段 · 接线推导示例</text>
+  <text x="394" y="290" class="note">需断电核对实物。双臂各用一段时，段间还需按同色串联。</text>
+  <text x="32" y="350" class="b">Plug 焊线端</text>
+  <g class="center">
+    <text x="381" y="350" class="b">首板 · 灯珠面</text>
+    <text x="645" y="350" class="note">重复至末板</text>
+    <text x="901" y="350" class="b">末板 · 灯珠面</text>
+  </g>
+  <text x="32" y="411" class="warm">TP4  WLED+</text>
+  <text x="32" y="467" class="warm">TP3  WLED−</text>
+  <text x="32" y="523" class="cool">TP2  CLED+</text>
+  <text x="32" y="579" class="cool">TP1  CLED−</text>
+  <use href="#bar" x="230" y="371"/>
+  <use href="#bar" x="750" y="371"/>
+  <path class="wire" stroke="#bd580c" d="M163 404H238M163 460H238M524 404H758M524 460H758M1044 404H1067V460H1044"/>
+  <path class="wire" stroke="#1667a9" d="M163 516H238M163 572H238M524 516H758M524 572H758M1044 516H1067V572H1044"/>
+  <g class="center">
+    <text x="641" y="392" class="warm">TP4 — TP1</text>
+    <text x="641" y="448" class="warm">TP2 — TP3</text>
+    <text x="641" y="504" class="cool">TP7 — TP6</text>
+    <text x="641" y="560" class="cool">TP8 — TP5</text>
+  </g>
+  <path d="M34 641h58" class="copper" stroke="#485d6d"/>
+  <text x="102" y="648" class="note">板内通路</text>
+  <path d="M239 641h58" class="wire" stroke="#485d6d"/>
+  <text x="307" y="648" class="note">外部跳线</text>
+  <text x="460" y="648" class="note">箭头表示正向电流。色彩只区分暖、冷通道。</text>
+  <text x="32" y="693" class="b">只在每段的末板回接 TP4 与 TP2、TP7 与 TP8。中间各板均保留四条独立连接。</text>
+</svg>
