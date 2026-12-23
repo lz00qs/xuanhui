@@ -5,7 +5,7 @@
 - 仓库标识为 `xuanhui`，短代号为 `XH`。工程和导出文件使用 `xuanhui-<模块>`，沿用现有修订号。硬件、结构、固件与文档入口见[项目首页](README.md)。
 - 配件名为「玄晖」或「XuanHui」，控制台标题为「玄晖控制台」或「XuanHui Console」。网页语言与设备配件名独立设置。Hub 用于 PCB 型号和相关工程、网络标识，配件名不加 Hub。
 - 固件工程位于 [firmware/](firmware/README.md)。设备身份和存储命名空间见 [identity.h](firmware/main/identity.h)。项目宏用 `XH_`，日志标签用 `xh_`。变更设备身份时同步校对固件、网页、OTA 工具和发现测试。
-- 文档以面向复刻者的公开说明为准：硬件采购与整机配置以 [xuanhui-bom.xlsx](hardware/xuanhui-bom.xlsx) 和 [lamp-400](mechanical/lamp-400/README.md) 为单一事实来源，变更规格时同步更新既有文档，不新增临时核对清单或过程日志文档。
+- 文档以简洁清晰的公开说明为准：硬件采购与整机配置以 [xuanhui-bom.xlsx](hardware/xuanhui-bom.xlsx) 和 [lamp-400](mechanical/lamp-400/README.md) 为单一事实来源，变更规格时同步更新既有文档，不新增临时核对清单或过程日志文档。
 
 ## 固件测试
 

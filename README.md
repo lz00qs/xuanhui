@@ -1,6 +1,6 @@
 # 玄晖 · XuanHui
 
-玄晖是一套面向复刻者的开源冷暖双色温（2700 K–5000 K）桌面照明灯具工程，完整包含 **KiCad 电路与生产文件**、**SOLIDWORKS 整机结构与 3D 打印件**，以及基于 **ESP32-C3 / ESP-IDF** 的嵌入式固件。
+玄晖是一套可自行 DIY 制作的开源冷暖双色温（2700 K–5000 K）桌面灯具，完整提供 **KiCad 电路与生产文件**、**SOLIDWORKS 整机结构与 3D 打印件**，以及基于 **ESP32-C3 / ESP-IDF** 的嵌入式固件。
 
 整机采用双 400 mm 2611 铝型材与 170° 桥架组成 8 串双色温灯体（冷暖各 120 颗高显指 2835 灯珠），默认实测满亮功率约 **24 W**；可通过调整恒流驱动采样电阻（PT4115E `Rcs`）提升至 **36 W**（实机散热已验证）。首台元器件及结构线束造价估算约 **¥104**（详见 [xuanhui-bom.xlsx](hardware/xuanhui-bom.xlsx)）。
 
@@ -197,4 +197,4 @@ idf.py -B build-8s -p /dev/cu.usbmodemXXXX monitor --no-reset
 
 ## 开源协议
 
-本项目基于 **BSD-3-Clause** 协议开源。固件中使用的第三方组件（Espressif ESP HomeKit SDK 与 `qrcode-generator`）遵循其各自原有许可协议，详见 [firmware/homekit/third-party.md](firmware/homekit/third-party.md)。
+本项目基于 [BSD-3-Clause](LICENSE) 协议开源。固件中使用的第三方组件（Espressif ESP HomeKit SDK 与 `qrcode-generator`）遵循其各自原有许可协议，详见 [firmware/homekit/third-party.md](firmware/homekit/third-party.md)。
