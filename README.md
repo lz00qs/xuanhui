@@ -191,6 +191,10 @@ idf.py -B build-8s -p /dev/cu.usbmodemXXXX monitor --no-reset
 | [docs/http-api.md](docs/http-api.md) | 局域网 HTTP API 接口契约、字段说明与客户端集成建议 |
 | [scripts/](scripts/export-production.py) | KiCad 生产文件导出与一致性校验脚本 |
 
+## 致谢与参考
+
+本项目在设计过程中参考了开源项目 [AXinsLab/desktop_smart_lamp](https://github.com/AXinsLab/desktop_smart_lamp)，特此致谢。
+
 ## 开源协议
 
 本项目基于 **BSD-3-Clause** 协议开源。固件中使用的第三方组件（Espressif ESP HomeKit SDK 与 `qrcode-generator`）遵循其各自原有许可协议，详见 [firmware/homekit/third-party.md](firmware/homekit/third-party.md)。
