@@ -67,7 +67,7 @@ def check_design(module, pcb, work, review):
             label = "DRC 排除项" if excluded else "DRC 错误"
             print(f"{module} {label}", violation["description"],
                   *[item["description"] for item in violation["items"]])
-    require(not errors, f"{module} 未通过 DRC，已停止导出。复核清单见 docs/verification.md")
+    require(not errors, f"{module} 未通过 DRC，已停止导出。请先在 KiCad 中排查并复核规则")
 
 
 def assembly(module, pcb, work, out, parts):

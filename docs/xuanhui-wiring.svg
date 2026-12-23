@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="724" viewBox="0 0 1080 724" role="img" aria-labelledby="title desc">
   <title id="title">玄晖四针板座与同向灯板串段</title>
-  <desc id="desc">元件面向上看各板座插口，Hub 和 Plug 从左向右均为 1 到 4 脚，对应网络次序相反。下方为推导的串段示例。每侧四条线，暖白绕行到末板后由右向左流经灯珠，冷白从左向右流经灯珠后经下方线路返回。</desc>
+  <desc id="desc">元件面向上看各板座插口，Hub 和 Plug 从左向右均为 1 到 4 脚，对应网络次序相反。下方为同向串段接线示意。每侧四条线，暖白绕行到末板后由右向左流经灯珠，冷白从左向右流经灯珠后经下方线路返回。</desc>
   <style>
     text { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 20px; fill: #183142 }
     .h { font-size: 26px; font-weight: 700 }
@@ -50,7 +50,7 @@
   </defs>
   <rect width="1080" height="724" fill="#fff"/>
   <text x="32" y="43" class="h">J2 板座端视</text>
-  <text x="249" y="41" class="note">元件面朝上，分别从板外看向插口。按焊盘投影标号，线端卡扣朝向待实物核对。</text>
+  <text x="249" y="41" class="note">元件面朝上，分别从板外看向插口。按焊盘投影标号，插线前核对线端线序。</text>
   <text x="56" y="89" class="b">Hub · 从 PH 端看向 USB-C 端</text>
   <text x="586" y="89" class="b">Plug · 从插口看向焊线端</text>
   <use href="#face" x="56" y="106"/>
@@ -62,8 +62,8 @@
     <text x="860" y="210" class="cool">CLED+</text><text x="970" y="210" class="cool">CLED−</text>
   </g>
   <path d="M32 245H1048" stroke="#c7d4da" stroke-width="2"/>
-  <text x="32" y="292" class="h">同向串段 · 接线推导示例</text>
-  <text x="394" y="290" class="note">需断电核对实物。双臂各用一段时，段间还需按同色串联。</text>
+  <text x="32" y="292" class="h">同向串段 · 板间接线示意</text>
+  <text x="394" y="290" class="note">8 块灯板串联为整串，跨臂处经两块 Plug 保持四条通路对应连接。</text>
   <text x="32" y="350" class="b">Plug 焊线端</text>
   <g class="center">
     <text x="381" y="350" class="b">首板 · 灯珠面</text>
