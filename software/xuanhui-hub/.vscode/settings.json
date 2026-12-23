@@ -1,5 +1,0 @@
-{
-    "idf.currentSetup": "/Users/whale/.espressif/v6.1/esp-idf",
-    "idf.flashType": "UART",
-    "idf.port": "/dev/tty.usbmodem1101"
-}

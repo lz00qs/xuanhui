@@ -1,5 +1,11 @@
 .DS_Store
 *.lck
+.codex-attachments/
+__pycache__/
+*.py[cod]
+
+# Local editor settings
+**/.vscode/settings.json
 
 # KiCad local settings, automatic project backups and analysis
 *.kicad_prl
@@ -7,3 +13,4 @@
 /hardware/.history/
 /hardware/*/.history/
 /hardware/xuanhui-*/analysis/
+/hardware/*/production/backups/
