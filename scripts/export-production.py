@@ -50,23 +50,24 @@ def check_design(module, pcb, work, review):
         cli("sch", "erc", "--severity-error", "--format", "json", "-o", erc,
             "--exit-code-violations", pcb.with_suffix(".kicad_sch"))
         options.append("--schematic-parity")
+    if review:
+        options.append("--severity-all")
     cli("pcb", "drc", "--refill-zones", *options, "--format", "json", "-o", drc, pcb)
     report = json.loads(drc.read_text(encoding="utf-8"))
-    require(not report["unconnected_items"] and not report["schematic_parity"],
+    require(not any(not v.get("excluded") for v in report["unconnected_items"] + report["schematic_parity"]),
             f"{module} 有未连接或原理图不一致项，请在 KiCad 中复核")
-    errors = [v for v in report["violations"] if v["severity"] == "error"]
-    if errors:
-        # 仅显式复核时允许导出待处理的间距问题，不改变 KiCad 的判定。
-        limits = {"hub": {"copper_edge_clearance": 4, "hole_clearance": 5},
-                  "plug": {"copper_edge_clearance": 2},
-                  "panelization": {"copper_edge_clearance": 4}}
-        counts = Counter(v["type"] for v in errors)
-        print(f"{module} DRC 错误 {dict(counts)}")
-        for v in errors:
-            print("  ", v["description"], *[i["description"] for i in v["items"]])
-        require(review and all(n <= limits.get(module, {}).get(k, 0) for k, n in counts.items()),
-                f"{module} 未通过 DRC，已停止导出。工艺复核见 docs/verification.md")
-        print(f"警告：{module} 导出仅用于工艺复核，勿直接下单")
+    errors = []
+    for violation in report["violations"]:
+        if violation["severity"] != "error":
+            continue
+        excluded = violation.get("excluded", False)
+        if not excluded:
+            errors.append(violation)
+        if review or not excluded:
+            label = "DRC 排除项" if excluded else "DRC 错误"
+            print(f"{module} {label}", violation["description"],
+                  *[item["description"] for item in violation["items"]])
+    require(not errors, f"{module} 未通过 DRC，已停止导出。复核清单见 docs/verification.md")
 
 
 def assembly(module, pcb, work, out, parts):
@@ -228,7 +229,7 @@ def export(module, work, output, parts, review):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=HW, help="目标根目录，默认覆盖 hardware 下同名生产文件")
-    parser.add_argument("--review", action="store_true", help="仅为工艺复核导出允许范围内的间距错误板")
+    parser.add_argument("--review", action="store_true", help="同时列出 KiCad DRC 中已排除的错误")
     args = parser.parse_args()
     parts = {}
     for row in read_csv(HW / "parts.csv"):

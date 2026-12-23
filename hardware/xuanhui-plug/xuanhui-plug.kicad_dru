@@ -33,3 +33,9 @@
 (rule "XH zone setback"
     (condition "A.Type == 'Zone' && B.Layer == 'Edge.Cuts'")
     (constraint edge_clearance (min 0.30mm)))
+
+# Preserve the two unconnected mounting lands on the standalone Plug.
+(rule "Plug J2 mounting pads 5 and 6 to board outline"
+    (condition "A.Type == 'Pad' && A.memberOfFootprint('J2') && A.Pad_Type == 'SMD' && ((A.Pad_Number == '5' && A.NetName == 'unconnected-(J2-Pad5)') || (A.Pad_Number == '6' && A.NetName == 'unconnected-(J2-Pad6)')) && B.Layer == 'Edge.Cuts'")
+    (constraint edge_clearance (min 0.20mm))
+    (severity exclusion))

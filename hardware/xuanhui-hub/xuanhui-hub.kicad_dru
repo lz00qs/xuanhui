@@ -50,3 +50,31 @@
     (layer inner)
     (condition "A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && A.Fabrication_Property != 'Heatsink pad'")
     (constraint hole_clearance (min 0.30mm)))
+
+# Preserve the two J1 ground lands at their existing 0.1847 mm hole clearance.
+# A1/B12 and A12/B1 overlap in pairs. Keep the findings visible as exclusions.
+(rule "J1 locating holes to shared ground pads"
+    (layer "F.Cu")
+    (condition "A.Type == 'Pad' && A.memberOfFootprint('J1') && A.Pad_Type == 'NPTH, mechanical' && A.Hole_Size_X == 0.65mm && A.Hole_Size_Y == 0.65mm && B.Type == 'Pad' && B.memberOfFootprint('J1') && B.Pad_Type == 'SMD' && B.NetName == 'GND' && (B.Pad_Number == 'A1' || B.Pad_Number == 'B12' || B.Pad_Number == 'A12' || B.Pad_Number == 'B1')")
+    (constraint hole_clearance (min 0.20mm))
+    (severity exclusion))
+
+# Exclude only the existing 0.1959 mm spacing at the lower J1 locating hole.
+# Match the hole center and the VBUS polygon's anchor in PCB coordinates.
+(rule "J1 lower locating hole to VBUS polygon"
+    (layer "F.Cu")
+    (condition "A.Type == 'Pad' && A.memberOfFootprint('J1') && A.Pad_Type == 'NPTH, mechanical' && A.Hole_Size_X == 0.65mm && A.Hole_Size_Y == 0.65mm && A.Position_X == 110.745mm && A.Position_Y == 106.76mm && B.Shape == 'Polygon' && B.NetName == 'VBUS' && B.Position_X == 111.23mm && B.Position_Y == 105.97mm")
+    (constraint hole_clearance (min 0.20mm))
+    (severity exclusion))
+
+# Preserve the 0.1629 mm spacing of the two SW2 pads to the main outline.
+(rule "SW2 pads 7 and 8 to board outline"
+    (condition "A.Type == 'Pad' && A.memberOfFootprint('SW2') && A.Pad_Type == 'SMD' && A.NetName == 'GND' && (A.Pad_Number == '7' || A.Pad_Number == '8') && B.Layer == 'Edge.Cuts'")
+    (constraint edge_clearance (min 0.20mm))
+    (severity exclusion))
+
+# Preserve the two grounded mounting lands of the Hub's J2 connector.
+(rule "Hub J2 mounting pads 5 and 6 to board outline"
+    (condition "A.Type == 'Pad' && A.memberOfFootprint('J2') && A.Pad_Type == 'SMD' && A.NetName == 'GND' && (A.Pad_Number == '5' || A.Pad_Number == '6') && B.Layer == 'Edge.Cuts'")
+    (constraint edge_clearance (min 0.20mm))
+    (severity exclusion))

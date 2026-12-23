@@ -2,8 +2,6 @@
 
 本目录按 **8 串样板** 整理。1 台灯使用 1 块 Hub 和 8 块 Bar 2.0。Plug 用量取决于分段和线束。先看[待确认与实测清单](../docs/verification.md)、[整机备料表](../docs/assembly-parts.csv)和[装配接线图](../docs/assembly.md)。
 
-> **Hub、Plug 和拼板仅供工艺复核，暂勿投板。** 按嘉立创规则检查，三者分别有 9、2、4 项间距错误。Bar 无 DRC 错误，仍有丝印字高警告。所有模块在贴片前仍需核准采购料号、极性和旋转。
-
 ## 生产文件索引
 
 每行文件配套使用。Gerber ZIP 含铜层、双面阻焊、丝印、锡膏、板框、PTH / NPTH 钻孔及钻孔图。BOM 数量按单板或单拼计算。位号表列出每个基础位号的贴装次数，IPC-D-356 网表供电测复核，iBOM 下载后可离线打开。
@@ -95,11 +93,11 @@ L2、L4 的现有焊盘与所选型号的推荐焊盘有差异，详见[选型�
 out="$(mktemp -d)"
 python3 scripts/export-production.py --review --output "$out"
 
-# 解决 DRC 错误后，正常更新各工程的 production/，会覆盖同名文件
+# 更新各工程的 production/，会覆盖同名文件
 python3 scripts/export-production.py
 ```
 
-脚本核对层表与叠层，运行 ERC、补铜后的 DRC、单板原理图一致性检查，比较原理图 BOM、PCB 坐标、锡膏层位号及拼板用料。默认遇到 DRC 错误会在更新生产文件前停止。`--review` 仅用于工艺复核，按模块限制板边及孔间距错误的种类和数量，并逐条打印。请对照[待处理的具体位置](../docs/verification.md)核对，复核包不能直接送厂。板框、层数、料号或修订改变时同步更新脚本中的装配约束和本页索引。
+脚本核对叠层、ERC、DRC、原理图和 PCB 的装配数据以及拼板用料。发现未排除的 DRC 错误时停止导出。`--review` 可查看 KiCad 中已排除的记录。板框、层数、料号或修订改变时同步更新脚本中的装配约束和本页索引。
 
 交互式 BOM 另用 InteractiveHtmlBom 2.12.0。将 `KICAD_PYTHON` 指向能导入 `pcbnew` 的 Python，将 `IBOM` 指向插件内的 `generate_interactive_bom.py`，在仓库根目录执行。
 

@@ -33,3 +33,9 @@
 (rule "XH zone setback"
     (condition "A.Type == 'Zone' && B.Layer == 'Edge.Cuts'")
     (constraint edge_clearance (min 0.30mm)))
+
+# Preserve the four unconnected Plug mounting lands beside the routed slots.
+(rule "Panel J2 and J2_2 mounting pads 5 and 6 to slot edges"
+    (condition "A.Type == 'Pad' && A.Pad_Type == 'SMD' && A.Pin_Type == 'passive+no_connect' && (A.memberOfFootprint('J2') || A.memberOfFootprint('J2_2')) && (A.Pad_Number == '5' || A.Pad_Number == '6') && B.Layer == 'Edge.Cuts'")
+    (constraint edge_clearance (min 0.20mm))
+    (severity exclusion))

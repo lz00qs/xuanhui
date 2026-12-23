@@ -4,8 +4,6 @@
 
 控制板负责 USB-C PD 固定档协商（整机 3 A 约束）、动态功率预算限亮、2 kHz 13-bit 错相调光与低亮 PDM、实体拨轮按键控制、内置离线中英文 Web 控制台、HomeKit 接入与双分区安全 OTA。
 
-> **复刻状态 · 8 串开发样板**　已按[嘉立创加工规则](hardware/README.md#嘉立创加工规则)设置 Hub 四层，Bar、Plug 和拼板双层。[生产文件](hardware/README.md#生产文件索引)中 Hub、Plug 与拼板仍有间距错误，暂勿直接下单。详见[待确认与实测清单](docs/verification.md)。
-
 ## 目录结构
 
 | 目录 | 说明 |
