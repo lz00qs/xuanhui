@@ -45,6 +45,6 @@
 
 ## 4. 已完成的文件检查
 
-KiCad 10.0.8 下，三块单板无 ERC 错误，原理图与 PCB 一致。四个 PCB 的 DRC 均未报告未连接项，Hub 仍保留[既有 SW1 单边连接等排除项](../hardware/xuanhui-hub/xuanhui-hub.kicad_pro)。Bar 无 DRC 错误。Hub、Bar、拼板还有字高不足 1 mm 等丝印警告。是否适用高精字符工艺需核对生产稿。
+KiCad 10.0.8 下，三块单板无 ERC 错误，原理图与 PCB 一致。四个 PCB 的 DRC 均无未排除的未连接项。独立 Bar 与拼板内三块 Bar 的丝印通过 0.80 mm 高精字符字高检查。Hub 仍有丝印告警。
 
 [生产文件](../hardware/README.md)的贴装位号数依次为 Hub 77、Bar 30、Plug 1、拼板 92。已核对 Gerber 层、钻孔、贴装 BOM、坐标、iBOM 与拼板子板用量。两种板外接线示例已按网表检查拓扑，未做线束通断实测。

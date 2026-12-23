@@ -39,3 +39,8 @@
     (condition "A.Type == 'Pad' && A.Pad_Type == 'SMD' && A.Pin_Type == 'passive+no_connect' && (A.memberOfFootprint('J2') || A.memberOfFootprint('J2_2')) && (A.Pad_Number == '5' || A.Pad_Number == '6') && B.Layer == 'Edge.Cuts'")
     (constraint edge_clearance (min 0.20mm))
     (severity exclusion))
+
+# JLCPCB high-precision silkscreen for the three Bar 2.0 boards.
+(rule "Panel Bar 2.0 high-precision silkscreen height"
+    (condition "A.Type == 'Text' && A.Position_Y >= 72.62384mm && A.Position_Y <= 148.62384mm && ((A.Layer == 'F.SilkS' && (A.Text == 'W+' || A.Text == 'W-' || A.Text == 'C+' || A.Text == 'C-' || A.Text == 'WB+' || A.Text == 'CB-')) || (A.Layer == 'B.SilkS' && A.Text == 'xuanhui-bar-V2.0'))")
+    (constraint text_height (min 0.80mm)))
