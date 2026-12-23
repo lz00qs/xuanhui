@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" role="img" aria-labelledby="title desc">
   <title id="title">玄晖双 400 mm 整灯与控制盒爆炸组装图</title>
-  <desc id="desc">上半部分展示双 400 mm 2611 铝型材灯头、170° 桥架、M6×6 螺丝与方螺母、L 形角码、NB-35 支架、8 块 Bar 2.0、3 块 Plug、10 cm 同向线、50 cm 反向线与扩散罩的装配顺序；下半部分展示 Hub 控制盒上盖、主板、底盖、电绝缘导热垫、双 20×20×10 散热片与 4 颗 M2×8 螺钉的堆叠关系。</desc>
+  <desc id="desc">上半部分展示双 400 mm 2611 铝型材灯头、170° 桥架、M6×6 螺丝与方螺母、L 形角码、NB-35 支架、8 块 Bar 2.0、3 块 Plug、4 个堵头与 8 颗 M2×14 螺丝、10 cm 同向线、50 cm 反向线与扩散罩的装配顺序；下半部分展示 Hub 控制盒上盖、主板、底盖、电绝缘导热垫、双 20×20×10 散热片与 4 颗 M2×8 螺钉的堆叠关系。</desc>
   <style>
     text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #183142; font-size: 14px; }
     .h1 { font-size: 21px; font-weight: 700; }
@@ -48,7 +48,7 @@
   <circle cx="525" cy="147" r="6" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.5"/>
   <circle cx="675" cy="147" r="6" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.5"/>
   <circle cx="730" cy="147" r="6" fill="#ffffff" stroke="#1d6f8a" stroke-width="1.5"/>
-  <text x="600" y="147" class="center teal">170° 桥架（3D 打印）</text>
+  <text x="600" y="151" class="center teal">170° 桥架</text>
 
   <!-- Vertical dashed axes from bridge screws to rails -->
   <path class="axis" d="M470,112 V214 M525,112 V214 M675,112 V214 M730,112 V214"/>
@@ -88,13 +88,31 @@
   <path d="M555,231 L548,236 L555,241 M645,231 L652,236 L645,241" fill="none" stroke="#1d6f8a" stroke-width="1.5"/>
   <text x="600" y="229" class="center teal">100 mm</text>
 
-  <!-- End caps -->
+  <!-- End caps + 8 x M2x14 screws (2 per end cap) -->
+  <!-- Left outer solid end cap + 2 x M2x14 -->
   <rect x="78" y="223" width="24" height="26" rx="3" class="cap"/>
+  <path class="axis" d="M66,230 H115 M66,242 H115"/>
+  <g transform="translate(46,230)"><rect x="0" y="-4" width="4" height="8" rx="1" class="screw"/><rect x="4" y="-1.8" width="14" height="3.6" class="screw"/></g>
+  <g transform="translate(46,242)"><rect x="0" y="-4" width="4" height="8" rx="1" class="screw"/><rect x="4" y="-1.8" width="14" height="3.6" class="screw"/></g>
   <text x="90" y="212" class="center note">实心堵头</text>
-  <rect x="553" y="258" width="24" height="22" rx="2" class="cap"/>
-  <rect x="623" y="258" width="24" height="22" rx="2" class="cap"/>
+  <text x="55" y="266" class="center note">2×M2×14</text>
+
+  <!-- Center 2 cable end caps + 4 x M2x14 -->
+  <rect x="552" y="256" width="22" height="24" rx="2" class="cap"/>
+  <rect x="626" y="256" width="22" height="24" rx="2" class="cap"/>
+  <path class="axis" d="M545,263 H580 M545,273 H580 M620,263 H655 M620,273 H655"/>
+  <g transform="translate(596,263)"><rect x="-4" y="-3.5" width="4" height="7" rx="1" class="screw"/><rect x="-15" y="-1.6" width="11" height="3.2" class="screw"/></g>
+  <g transform="translate(596,273)"><rect x="-4" y="-3.5" width="4" height="7" rx="1" class="screw"/><rect x="-15" y="-1.6" width="11" height="3.2" class="screw"/></g>
+  <g transform="translate(604,263)"><rect x="0" y="-3.5" width="4" height="7" rx="1" class="screw"/><rect x="4" y="-1.6" width="11" height="3.2" class="screw"/></g>
+  <g transform="translate(604,273)"><rect x="0" y="-3.5" width="4" height="7" rx="1" class="screw"/><rect x="4" y="-1.6" width="11" height="3.2" class="screw"/></g>
+
+  <!-- Right outer cable end cap + 2 x M2x14 -->
   <rect x="1098" y="223" width="24" height="26" rx="3" class="cap"/>
+  <path class="axis" d="M1085,230 H1134 M1085,242 H1134"/>
+  <g transform="translate(1154,230)"><rect x="-4" y="-4" width="4" height="8" rx="1" class="screw"/><rect x="-18" y="-1.8" width="14" height="3.6" class="screw"/></g>
+  <g transform="translate(1154,242)"><rect x="-4" y="-4" width="4" height="8" rx="1" class="screw"/><rect x="-18" y="-1.8" width="14" height="3.6" class="screw"/></g>
   <text x="1110" y="212" class="center note">出线堵头</text>
+  <text x="1146" y="266" class="center note">2×M2×14</text>
 
   <!-- Exploded LED Bars + 3 Plugs + Cables -->
   <path class="axis" d="M160,252 V298 M500,252 V298 M700,252 V298 M1040,252 V298"/>
@@ -122,7 +140,7 @@
   <!-- Center 10 cm Same-direction Cable -->
   <path class="cable" d="M545,318 C568,318 578,332 600,332 C622,332 632,318 655,318"/>
   <text x="600" y="354" class="center accent">10 cm 同向跨接线</text>
-  <text x="600" y="294" class="center note">中央出线堵头 × 2</text>
+  <text x="600" y="294" class="center note">中央出线堵头 × 2 + 4×M2×14</text>
 
   <!-- Right Arm: Right Inner Plug + 4 Bars (#4..#1) + Right Outer Plug -->
   <g id="right-bars">
