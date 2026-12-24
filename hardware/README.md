@@ -26,14 +26,30 @@
   - **Y1（40 MHz / 10 pF，C49304716）**：扬兴 ±20 ppm，如遇缺货可用星通时频 `C7301963`（±30 ppm）替代。
   - **功率器件**：采购 L2–L5 电感与 C34 电解电容时，请确保饱和电流、温升电流与耐压（50 V）符合 [parts.csv](parts.csv) 规格。
 
-## 板卡规格与关键实装
+## 板卡规格与投板工艺
 
-| KiCad 工程 | 外形尺寸 | 层数 | 工艺与说明 |
+| KiCad 工程 | 外形尺寸 | 层数 | 用途说明 |
 | --- | --- | ---: | --- |
-| [Hub 主控板](xuanhui-hub/xuanhui-hub.kicad_pro) | 84.5 × 23 mm | 4 | FR4 1.6 mm / 1 oz；主控、PD 协商、升压与双路恒流驱动 |
-| [Bar 灯条](xuanhui-bar/xuanhui-bar.kicad_pro) | 99.5 × 24 mm | 2 | FR4 1.6 mm / 1 oz / **白色阻焊**；每板冷暖各 15 颗 2835 并联 |
-| [Plug 转接板](xuanhui-plug/xuanhui-plug.kicad_pro) | 12 × 21 mm | 2 | FR4 1.6 mm / 1 oz；两个 Ø2.2 孔由板框定义 |
-| [Panelization 拼板](xuanhui-panelization/xuanhui-panelization.kicad_pro) | 99.5 × 99 mm | 2 | FR4 1.6 mm / 1 oz / **白色阻焊**；每拼 3 Bar + 2 Plug，铣槽连接桥分板 |
+| [Hub 主控板](xuanhui-hub/xuanhui-hub.kicad_pro) | 84.5 × 23 mm | 4 | 主控、PD 协商、升压与双路恒流驱动 |
+| [Bar 灯条](xuanhui-bar/xuanhui-bar.kicad_pro) | 99.5 × 24 mm | 2 | 单板冷暖各 15 颗 2835 并联，适配 2611 型材 |
+| [Plug 转接板](xuanhui-plug/xuanhui-plug.kicad_pro) | 12 × 21 mm | 2 | 4 芯转接板，两个 Ø2.2 孔由板框定义 |
+| [Panelization 拼板](xuanhui-panelization/xuanhui-panelization.kicad_pro) | 99.5 × 99 mm | 2 | 每拼 3 Bar + 2 Plug，铣槽连接桥分板 |
+
+### 推荐投板工艺
+
+以下为实测通过审核的嘉立创投板工艺参数（打样时 Hub 单独投板，Bar 与 Plug 直接使用 Panelization 拼板）：
+
+| 工艺项 | Hub 主控板 1.0 | Panelization 拼板（含 Bar / Plug） |
+| --- | --- | --- |
+| **板材与层数** | FR-4，4 层 | FR-4，2 层 |
+| **外形尺寸** | 84.5 × 23 mm | 99.5 × 99 mm |
+| **成品板厚** | 1.6 mm | 1.6 mm |
+| **层压结构与阻抗** | `JLC04161H-7628`（1.59 mm ± 10%），阻抗管控 ±20%（免费） | 常规双层（无需阻抗） |
+| **铜厚** | 外层 1 oz，内层 0.5 oz | 外层 1 oz |
+| **阻焊 / 字符颜色** | 绿色阻焊 / 白色字符 | 白色阻焊 / 黑色字符 |
+| **过孔覆盖工艺** | **过孔塞孔（塞油墨）**（按 Gerber 文件过孔属性生产） | **过孔盖油**（按 Gerber 文件过孔属性生产） |
+| **焊盘表面处理** | 无铅 OSP | 无铅 OSP |
+| **其他选项** | 非半孔、无金属包边、无金手指斜边、全部线路测试 | 非半孔、无金属包边、无金手指斜边、全部线路测试 |
 
 ### Hub 关键位号核对
 
