@@ -15,7 +15,7 @@
 #define XH_DEBOUNCE_US 30000
 
 _Static_assert(XH_BOARD_PWM_PERIOD == (1U << LEDC_TIMER_13_BIT), "PWM count range");
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 #include "pdm-ledc.h"
 static pdm_plan_t modulation;
 
@@ -82,10 +82,8 @@ static esp_err_t safe_gpio(void)
         en_configured = en == ESP_OK;
     }
     // Attempt all three pins even if one failed.
-#ifdef XH_8S_OUTPUT
     esp_err_t pull = gpio_pullup_dis(XH_BOOST_EN);
     if (en == ESP_OK) en = pull;
-#endif
     esp_err_t warm = dim_low(XH_WARM_DIM);
     esp_err_t cool = dim_low(XH_COOL_DIM);
     if (en != ESP_OK) return en;
@@ -95,7 +93,7 @@ static esp_err_t safe_gpio(void)
 
 static esp_err_t fail_closed(esp_err_t cause)
 {
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     end_modulation();
 #endif
     output = FAULT;
@@ -141,7 +139,7 @@ esp_err_t board_init(void)
     if (err != ESP_OK) return fail_closed(err);
     err = init_pwm();
     if (err != ESP_OK) return fail_closed(err);
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     // Keep the LEDC output route. Enable only the input buffer for pad sampling.
     err = gpio_input_enable(XH_WARM_DIM);
     if (err == ESP_OK) err = gpio_input_enable(XH_COOL_DIM);
@@ -171,7 +169,7 @@ esp_err_t board_feedback(board_feedback_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     if (output != OFF && output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     if (!pdm_ledc_read(out)) return fail_closed(ESP_ERR_INVALID_STATE);
     if (out->pdm.plan.density) return board_read_en(&out->en);
 #endif
@@ -189,10 +187,8 @@ esp_err_t board_release_en(void)
 {
     // Duty changes latch on the next PWM cycle. Do not re-enable into a stale pulse.
     if (output != OFF || !pwm_zero()) return ESP_ERR_INVALID_STATE;
-#ifdef XH_8S_OUTPUT
     // R1 is absent on the test fixture. Q1 must still be able to clamp EN.
     if (gpio_pullup_en(XH_BOOST_EN) != ESP_OK) return fail_closed(ESP_FAIL);
-#endif
     esp_err_t err = gpio_set_level(XH_BOOST_EN, 1);  // High impedance in open-drain mode.
     if (err != ESP_OK) return fail_closed(err);
     output = EN_RELEASED;
@@ -202,7 +198,7 @@ esp_err_t board_release_en(void)
 static esp_err_t write_pwm(uint32_t warm, uint32_t cool)
 {
     if (output != OFF && output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     end_modulation();
 #endif
     esp_err_t err = ledc_set_duty(XH_PWM_MODE, XH_WARM_CHANNEL, warm);
@@ -220,15 +216,13 @@ esp_err_t board_off(void)
     if (err != ESP_OK) return err;
     err = gpio_set_level(XH_BOOST_EN, 0);
     if (err != ESP_OK) return fail_closed(err);
-#ifdef XH_8S_OUTPUT
     if (gpio_pullup_dis(XH_BOOST_EN) != ESP_OK) return fail_closed(ESP_FAIL);
-#endif
     if (gpio_get_level(XH_BOOST_EN)) return fail_closed(ESP_ERR_INVALID_STATE);
     output = OFF;
     return ESP_OK;
 }
 
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 esp_err_t board_set_pdm(pdm_plan_t plan)
 {
     if (!pdm_valid(plan)) return ESP_ERR_INVALID_ARG;
@@ -248,14 +242,10 @@ esp_err_t board_set_pdm(pdm_plan_t plan)
 
 esp_err_t board_set_pwm(uint32_t warm, uint32_t cool)
 {
-#ifdef XH_8S_OUTPUT
     // Even a partial latch must respect the total fixture ceiling.
     const uint32_t ceiling = BENCH_MAX_TOTAL;
     if ((warm && warm < BENCH_MIN_COUNTS) || (cool && cool < BENCH_MIN_COUNTS))
         return ESP_ERR_INVALID_ARG;
-#else
-    const uint32_t ceiling = XH_BOARD_PWM_PERIOD;
-#endif
     if (warm > XH_CHANNEL_LIMIT || cool > XH_CHANNEL_LIMIT || warm + cool > ceiling)
         return ESP_ERR_INVALID_ARG;
     if (warm || cool) {
@@ -266,7 +256,7 @@ esp_err_t board_set_pwm(uint32_t warm, uint32_t cool)
         }
         // LEDC channels can latch on different cycles. Shrink the old pair
         // before a crossfade grows the opposite channel.
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
         if (warm + previous_peak(false) > ceiling || cool + previous_peak(true) > ceiling)
 #else
         if (warm + ledc_get_duty(XH_PWM_MODE, XH_COOL_CHANNEL) > ceiling ||

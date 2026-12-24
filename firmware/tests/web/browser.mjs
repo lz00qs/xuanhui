@@ -86,7 +86,7 @@ function newHub() {
         ota: "ok", otaCount: 0, settings: {full_mw: 36000, idle_mw: 1000, min_pct: 1, max_pct: 100},
         light: {on: false, brightness: 53, cct_k: 3286, version: 1},
         status: {
-            project: "xuanhui-hub", model: "XH-HUB-01", hostname: "xuanhui-hub.local",
+            project: "xuanhui-hub", model: "XH-HUB-01", hostname: "xuanhui-hub-1a2b.local",
             connecting: false, recovery_ap: false, ssid: wifi, ip: "192.0.2.48", error: "",
             version: "mock-v9", image: "ab".repeat(32), boot: "1111222233334444",
             slot: "ota_0", target: "ota_1", capacity: 1740800, valid: true
@@ -99,7 +99,7 @@ function pressWheel(patch) {
     hub.light.version++;
 }
 
-// Model just the 8S sample's UI inputs. Counts approximate a settled frame.
+// Model just the lamp firmware's UI inputs. Counts approximate a settled frame.
 function lightJSON(h) {
     const {light, settings} = h;
     const [mv, ma, position] = h.mode === "usb" ? [5000, 3000, 1] : h.mode === "weak" ? [9000, 3000, 2]

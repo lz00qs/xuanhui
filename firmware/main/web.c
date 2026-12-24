@@ -18,8 +18,8 @@
 #include "web-session.h"
 #include "psa/crypto.h"
 #include "web-assets.h"
-#ifdef XH_8S_SAMPLE
-#include "sample-8s.h"
+#ifndef XH_LOAD_BENCH
+#include "lamp-control.h"
 #include "homekit.h"
 #include "esp_system.h"
 #endif
@@ -94,7 +94,7 @@ static bool derive_password(const char *password, const uint8_t salt[16], uint8_
     return ok;
 }
 
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 static cJSON *lamp_power_json(lamp_input_t input)
 {
     cJSON *o = cJSON_CreateObject();
@@ -135,7 +135,7 @@ static esp_err_t status_get(httpd_req_t *r)
     cJSON_AddBoolToObject(o, "configured", net.configured);
     bool authenticated = authorized(r);
     cJSON_AddBoolToObject(o, "authenticated", authenticated);
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     if (authenticated) {
         cJSON_AddBoolToObject(o, "homekit", true);
         cJSON *lamp = lamp_power_json(settings_lamp_input());
@@ -273,7 +273,7 @@ static void power_fields(cJSON *root)
     cJSON_AddNumberToObject(o, "allowed_cool", l->cool);
     cJSON_AddNumberToObject(o, "commanded_warm", p.warm);
     cJSON_AddNumberToObject(o, "commanded_cool", p.cool);
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     cJSON_AddNumberToObject(o, "latch_checks", p.latch_checks);
     pd_number(o, "latch_max_ms", p.latch_max_ms);
     pd_number(o, "min_warm_count", p.min_warm);
@@ -448,7 +448,7 @@ static esp_err_t light_request(httpd_req_t *r, const char *body)
             "Check the power, brightness and color temperature settings.");
     light_view_t view;
     if (!power_light_view(body ? &patch : NULL, &view))
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
         return web_error(r, "409 Conflict", "灯控暂不可用，请检查供电和灯具功率设置，松开按键后重试",
             "Light controls are unavailable. Check the power supply and lamp power "
             "settings, then release the button and try again.");
@@ -546,7 +546,7 @@ static esp_err_t configure(httpd_req_t *r, cJSON *body)
     return httpd_resp_sendstr(r, "{}");
 }
 
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 static esp_err_t homekit_request(httpd_req_t *r, cJSON *body)
 {
     if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
@@ -650,7 +650,7 @@ static esp_err_t post(httpd_req_t *r)
             "A factory reset or firmware update is in progress.");
     bool light = !strcmp(r->uri, "/api/light");
     if (light && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     bool lamp_power = !strcmp(r->uri, "/api/lamp-power");
     if (lamp_power && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
     if (lamp_power && operation == XH_SWITCHING)
@@ -704,7 +704,7 @@ static esp_err_t post(httpd_req_t *r)
     if (!strcmp(r->uri, "/api/login"))
         result = login(r, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
     else if (!strcmp(r->uri, "/api/setup")) result = configure(r, body);
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     else if (!strcmp(r->uri, "/api/homekit")) result = homekit_request(r, body);
     else if (lamp_power) result = lamp_power_post(r, body);
 #endif
@@ -722,7 +722,7 @@ static esp_err_t get(httpd_req_t *r)
         return web_error(r, "503 Service Unavailable", "正在恢复出厂",
             "The device is resetting to factory settings.");
     if (!strcmp(r->uri, "/api/status")) return status_get(r);
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     if (!strcmp(r->uri, "/api/homekit")) return homekit_request(r, NULL);
 #endif
     if (!strcmp(r->uri, "/api/maintenance")) return maintenance_get(r);
@@ -749,7 +749,7 @@ void web_start(void)
     hex_encode(random, sizeof(random), boot_id);
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 10240;
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     config.max_open_sockets = 5;
 #endif
     config.max_req_hdr_len = 2048;

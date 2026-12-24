@@ -7,7 +7,7 @@
 #include "driver/ledc.h"
 #include "esp_log.h"
 #include <stdlib.h>
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 #include "pdm.h"
 #include "esp_intr_alloc.h"
 #include "soc/interrupts.h"
@@ -40,9 +40,7 @@ static bool plain_gpio[11];
 static uint32_t pending[2], duty[2];
 static uint32_t phase;
 static int writes, logs;
-#ifdef XH_8S_OUTPUT
 static bool pulling;
-#endif
 static char last_log[100];
 
 static bool fail_once(const char *site)
@@ -61,7 +59,6 @@ void capture_log(const char *format, ...)
     ++logs;
 }
 
-#ifdef XH_8S_OUTPUT
 esp_err_t gpio_pullup_en(int pin)
 {
     assert(pin == 6 && od && !level[6] && allow_release);
@@ -77,7 +74,6 @@ esp_err_t gpio_pullup_dis(int pin)
     pulling = false;
     return ESP_OK;
 }
-#endif
 
 esp_err_t gpio_set_level(int pin, uint32_t value)
 {
@@ -172,7 +168,7 @@ uint32_t ledc_get_duty(int mode, int ch)
 esp_err_t ledc_set_duty(int mode, int ch, uint32_t value)
 {
     assert(mode == LEDC_LOW_SPEED_MODE && (ch == 0 || ch == 1));
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     assert(value <= 8192);
 #else
     assert(value <= 8191);
@@ -245,37 +241,7 @@ static void check_buttons(void)
     assert(!level[6] && !writes);
 }
 
-static void check_output(void)
-{
-    bool high;
-    assert(XH_BOARD_PWM_MAX == 8191 && board_read_en(NULL) == ESP_ERR_INVALID_ARG);
-    assert(board_read_en(&high) == ESP_OK && !high);
-    assert(board_set_pwm(1, 0) == ESP_ERR_INVALID_STATE && !writes);
-    assert(board_set_pwm(0, 0) == ESP_OK);
-    allow_release = true;
-    assert(board_release_en() == ESP_OK && board_read_en(&high) == ESP_OK && high);
-    assert(board_set_pwm(8191, 1) == ESP_OK && duty[0] == 8191 && duty[1] == 1);
-    board_feedback_t live;
-    assert(board_feedback(&live) == ESP_OK && live.en && live.warm == 8191 && live.cool == 1);
-    assert(phase == 8191);
-    int before = writes;
-    assert(board_set_pwm(4097, 4096) == ESP_ERR_INVALID_ARG && writes == before);
-    assert(board_set_pwm(1, 8191) == ESP_ERR_INVALID_STATE && writes == before);
-    assert(board_set_pwm(8192, 0) == ESP_ERR_INVALID_ARG);
-    assert(board_set_pwm(1, 8192) == ESP_ERR_INVALID_ARG);
-    assert(board_set_pwm(UINT32_MAX, 0) == ESP_ERR_INVALID_ARG && writes == before);
-    assert(board_off() == ESP_OK && !level[6] && !duty[0] && !duty[1]);
-    duty[1] = 1; // Simulate an update still waiting for the next PWM cycle.
-    assert(board_release_en() == ESP_ERR_INVALID_STATE && !level[6]);
-    duty[1] = 0;
-    q1_low = true;
-    assert(board_release_en() == ESP_OK && board_read_en(&high) == ESP_OK && !high);
-    assert(board_set_pwm(0, 1) == ESP_ERR_INVALID_STATE && !level[6]);
-    q1_low = false;
-    assert(board_set_pwm(1, 1) == ESP_ERR_INVALID_STATE);
-}
-
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 static void period(bool corrupt)
 {
     assert(LEDC.int_ena.lstimer0_ovf);
@@ -369,10 +335,20 @@ int main(int argc, char **argv)
     assert(board_release_en() == ESP_ERR_INVALID_STATE);
     assert(board_set_pwm(0, 0) == ESP_ERR_INVALID_STATE);
     esp_err_t err = board_init();
-#ifdef XH_8S_OUTPUT
-    assert(err == ESP_OK && !pulling);
+    if (err != ESP_OK) {
+        assert(injected && !pulling);
+        check_safe_gpio();
+        assert(board_release_en() == ESP_ERR_INVALID_STATE);
+        assert(board_set_pwm(BENCH_MIN_COUNTS, 0) == ESP_ERR_INVALID_STATE);
+        return 0;
+    }
+    assert(inputs && !pulling && !plain_gpio[7] && !plain_gpio[10]);
+    assert(board_init() == ESP_ERR_INVALID_STATE);
+    assert(board_read_en(NULL) == ESP_ERR_INVALID_ARG);
+    assert(board_read_en(&high) == ESP_OK && !high);
+    assert(board_set_pwm(BENCH_MIN_COUNTS, 0) == ESP_ERR_INVALID_STATE);
     check_buttons();
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     if (!strcmp(fault, "density") || !strcmp(fault, "stalled") || !strcmp(fault, "mismatch") ||
         !strcmp(fault, "pad_cool") || !strcmp(fault, "pad_warm")) {
         check_density();
@@ -392,13 +368,33 @@ int main(int argc, char **argv)
     assert(board_keys() == WHEEL_RIGHT);
     level[0] = 1;
     allow_release = true;
+    if (!strcmp(fault, "set_duty") || !strcmp(fault, "update_duty") || !strcmp(fault, "off")) {
+        assert(board_release_en() == ESP_OK);
+        err = board_set_pwm(BENCH_MIN_COUNTS, BENCH_MIN_COUNTS);
+        if (err == ESP_OK) err = board_off();
+        assert(injected && err != ESP_OK && !pulling);
+        check_safe_gpio();
+        assert(board_release_en() == ESP_ERR_INVALID_STATE);
+        return 0;
+    }
+    if (!strcmp(fault, "fixture")) {
+        assert(board_set_pwm(0, 0) == ESP_OK);
+        duty[1] = 1;
+        assert(board_release_en() == ESP_ERR_INVALID_STATE && !level[6]);
+        duty[1] = 0;
+        q1_low = true;
+        assert(board_release_en() == ESP_OK && board_read_en(&high) == ESP_OK && !high);
+        assert(board_set_pwm(0, BENCH_MIN_COUNTS) == ESP_ERR_INVALID_STATE && !level[6]);
+        q1_low = false;
+        assert(board_set_pwm(BENCH_MIN_COUNTS, BENCH_MIN_COUNTS) == ESP_ERR_INVALID_STATE);
+    }
     err = board_release_en();
     if (err == ESP_OK) {
         assert(pulling && level[6]);
         assert(board_set_pwm(1, 0) == ESP_ERR_INVALID_ARG);
         assert(board_set_pwm(0, BENCH_MAX_TOTAL + 1) == ESP_ERR_INVALID_ARG);
         assert(board_set_pwm(410, BENCH_MAX_TOTAL - 409) == ESP_ERR_INVALID_ARG);
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
         assert(BENCH_MIN_COUNTS == 82 && BENCH_MAX_TOTAL == 8192);
         board_feedback_t f;
         assert(board_set_pwm(8193, 0) == ESP_ERR_INVALID_ARG);
@@ -428,24 +424,5 @@ int main(int argc, char **argv)
         assert(injected && err != ESP_OK);
         check_safe_gpio();
     } else assert(err == ESP_OK);
-    return 0;
-#endif
-    if (!strcmp(fault, "normal")) {
-        assert(err == ESP_OK && inputs && !plain_gpio[7] && !plain_gpio[10]);
-        assert(board_init() == ESP_ERR_INVALID_STATE);
-        check_buttons();
-        check_output();
-        return 0;
-    }
-    if (err == ESP_OK) {
-        allow_release = true;
-        err = board_release_en();
-        if (err == ESP_OK) err = board_set_pwm(10, 20);
-        if (err == ESP_OK) err = board_off();
-    }
-    assert(injected && err != ESP_OK);
-    check_safe_gpio();
-    assert(board_release_en() == ESP_ERR_INVALID_STATE);
-    assert(board_set_pwm(1, 1) == ESP_ERR_INVALID_STATE);
     return 0;
 }

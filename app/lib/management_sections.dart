@@ -978,7 +978,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
       children: [
         const Notice(
           'HomeKit 本地接入（用于 Home Assistant）',
-          '8 串样板可通过 HomeKit Device 接入 Home Assistant。',
+          '玄晖可通过 HomeKit Device 接入 Home Assistant。',
         ),
         const SizedBox(height: 16),
         SectionPair(

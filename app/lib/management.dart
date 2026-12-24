@@ -748,7 +748,7 @@ class _AddDialogState extends State<_AddDialog> {
                 onChanged: (_) => setState(() => _error = null),
                 onSubmitted: (_) => _connecting ? null : unawaited(_connect()),
                 decoration: const InputDecoration(
-                  hintText: 'xuanhui-hub.local 或 192.168.4.1',
+                  hintText: 'xuanhui-hub-a1b2.local 或 IP 地址',
                 ),
               ),
               const SizedBox(height: 5),

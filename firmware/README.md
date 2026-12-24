@@ -21,35 +21,27 @@
 ```sh
 cd firmware
 source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
-idf.py -B build-8s -DXH_8S_SAMPLE=ON -DXH_MULTI_DEVICE=OFF build size
+idf.py build
 ```
 
-各构建变体共用 `managed_components/` 与 `sdkconfig`，请依次构建：
+默认固件包含拨轮、网页功率配置和 HomeKit。主机名和 mDNS 服务实例都附加 Wi-Fi STA MAC 末四位，每盏灯通过自己的 `xuanhui-hub-xxxx.local` 地址访问。
 
-| 版本 | 构建命令 | 说明 |
-| --- | --- | --- |
-| **8 串单机版（推荐）** | `idf.py -B build-8s -DXH_8S_SAMPLE=ON -DXH_MULTI_DEVICE=OFF build` | 面向 8 串整灯，支持网页功率配置与 HomeKit，主机名 `xuanhui-hub.local` |
-| **8 串多机版** | `idf.py -B build-8s -DXH_8S_SAMPLE=ON -DXH_MULTI_DEVICE=ON build` | 同局域网多台灯共存，主机名与服务实例附加 MAC 末四位（`xuanhui-hub-xxxx.local`） |
-| 普通保护版 | `idf.py -B build build` | 默认标定保护（需逐档填入 [main/power.c](main/power.c) 实测表才可点灯），不含 HomeKit |
-| 单次带载版 | `idf.py -B build-load -DXH_LOAD_BENCH=ON build` | 台架低占空比排查专用（合计上限 819/8192），不含 HomeKit |
-
-- **变体切换**：单机与多机共用 `build-8s` 目录与版本号，CMake 会缓存上次的 `XH_MULTI_DEVICE` 值，切换时请显式传入 `ON` 或 `OFF`。
-- **依赖锁定**：[homekit/sdk.cmake](homekit/sdk.cmake) 锁定 [Espressif ESP HomeKit SDK `613f0a7`](https://github.com/espressif/esp-homekit-sdk/tree/613f0a755eccfe7f1ec8f0163e70f151484e5d9b) 并校验 SHA-256 后应用 [sdk.patch](homekit/sdk.patch)。8 串版本使用 [dependencies.8s.lock](dependencies.8s.lock)，其他版本使用 [dependencies.lock](dependencies.lock)。
-- **构建产物**：`build-*/xuanhui-hub.bin` 用于 USB 烧录，`build-*/ota/xuanhui-hub-v<版本>.bin` 为经镜像头校验的浏览器 OTA 应用包。
-
-> VS Code 任务 [tasks.json](.vscode/tasks.json) 默认调用无参数 `./ota.py`（上传普通保护版）；更新 8 串样板请执行 `./ota.py --8s`。
+- **固件版本**从仓库根目录的 [VERSION](../VERSION) 读取。设备报告镜像里的版本，OTA 文件名也从镜像读取。
+- **依赖锁定**：[homekit/sdk.cmake](homekit/sdk.cmake) 下载 [Espressif ESP HomeKit SDK `613f0a7`](https://github.com/espressif/esp-homekit-sdk/tree/613f0a755eccfe7f1ec8f0163e70f151484e5d9b)，校验后应用 [sdk.patch](homekit/sdk.patch)。组件版本由 [dependencies.lock](dependencies.lock) 锁定。
+- **构建产物**：USB 完整烧录用 `idf.py flash`。`build/ota/xuanhui-hub-v<版本>.bin` 是经校验的浏览器 OTA 应用包。VS Code 更新任务与 `./ota.py` 都使用默认构建。
+- **单次带载台架**：`idf.py -B build-load -DXH_LOAD_BENCH=ON build`。该模式只用于限时低占空比排查（两路合计上限 819/8192），使用独立的 [dependencies.load.lock](dependencies.load.lock)。它与默认构建共用 `managed_components/` 和 `sdkconfig`，请依次构建。
 
 ## 运行测试
 
-完整的主机离线回归命令与实机验收说明见 [firmware/tests/README.md](tests/README.md)。先完成三个变体构建，再在 `firmware/` 目录一键运行全部离线回归：
+完整的主机离线回归命令与实机验收说明见 [firmware/tests/README.md](tests/README.md)。先完成默认与台架构建，再在 `firmware/` 目录运行离线回归。
 
 ```sh
 (set -e
-for suite in tests/*/run.sh tests/wheel/run-sample.sh; do
+for suite in tests/*/run.sh; do
     sh "$suite"
 done
 )
 node --test tests/web/*.test.mjs
 node tests/web/browser.mjs
-python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.bin build-8s/xuanhui-hub.bin
+python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.bin
 ```

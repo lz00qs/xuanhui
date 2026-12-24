@@ -1,5 +1,5 @@
 #include "power-control.h"
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 #include "pdm.h"
 #endif
 
@@ -211,15 +211,14 @@ void power_hint_step(power_control_t *c, const power_config_t *cfg, const pd_sta
     transition(c, cfg, pd, req, now, intent.on == pulse, false);
 }
 
-#ifdef XH_8S_OUTPUT
-// Both 8S builds check partial latches against their respective caps.
+// The lamp and bench outputs check partial latches against their respective caps.
 // No fabricated mW estimates or calibrated profiles.
 bool power_bench_output(power_report_t *r, power_request_t req)
 {
     if (!r->released || !r->feedback_valid || !r->feedback.en) return false;
     unsigned sum = req.warm + req.cool;
     if (sum > POWER_PERIOD || (!req.on && sum)) return false;
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     unsigned cap = r->sample_pwm_cap;
 #else
     unsigned cap = BENCH_MAX_TOTAL;
@@ -228,7 +227,7 @@ bool power_bench_output(power_report_t *r, power_request_t req)
     unsigned den = sum > cap ? sum : cap;
     unsigned w = req.warm * cap / den;
     unsigned b = req.cool * cap / den;
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     pdm_plan_t plan = pdm_plan(w, b);
     pdm_plan_t prior = r->feedback.pdm.plan;
     unsigned old_w = prior.density ? pdm_peak(prior, true) : r->warm;
@@ -278,7 +277,6 @@ bool power_bench_output(power_report_t *r, power_request_t req)
                POWER_RAMP : POWER_RUNNING;
     return true;
 }
-#endif
 
 const char *power_state_name(power_state_t state)
 {

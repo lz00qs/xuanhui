@@ -7,7 +7,7 @@
 #include "pd.h"
 #include "settings.h"
 
-// Emulate the pins, supply and clock only. power_start runs the real 8S
+// Emulate the pins, supply and clock only. power_start runs the real lamp
 // controller, including its ownership, reset, feedback and version checks.
 static int64_t now, pd_age;
 static unsigned keys, mv = 5000;

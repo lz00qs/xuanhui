@@ -13,9 +13,9 @@ fi
 set -- "$@" "$bin.o" ../../main/light-api.c ../../main/light.c \
     ../../main/pd-policy.c ../../main/power-control.c ../../main/power-policy.c \
     ../../main/wheel.c
-"${CC:-cc}" "$@" test-api.c -lm -o "$bin"
+"${CC:-cc}" "$@" -DXH_LOAD_BENCH=1 test-api.c -lm -o "$bin"
 "$bin"
-"${CC:-cc}" "$@" -DXH_8S_SAMPLE=1 -I../wheel/fakes -I../settings/fakes -Wno-unused-parameter \
+"${CC:-cc}" "$@" -I../wheel/fakes -I../settings/fakes -Wno-unused-parameter \
     ../../main/power.c ../../main/power-selftest.c ../../main/settings-policy.c \
-    ../../main/sample-8s.c ../../main/homekit-policy.c test-switch.c -lm -o "$bin"
+    ../../main/lamp-control.c ../../main/homekit-policy.c test-switch.c -lm -o "$bin"
 "$bin"

@@ -18,8 +18,8 @@ class _MockLampServer {
   final HttpServer server;
   String project = 'xuanhui-hub';
   String model = 'XH-HUB-01';
-  String hostname = 'xuanhui-hub.local';
-  String version = '8s-1.17';
+  String hostname = 'xuanhui-hub-a1b2.local';
+  String version = '1.0.0';
   String boot = 'b338463acf03173d';
   String password = 'mock-admin-password';
   String? activeToken;
@@ -322,7 +322,7 @@ void main() {
     HttpOverrides.global = savedOverrides;
   });
 
-  test('8S 样板关灯 payload 供电正常而非限亮，且解析 mDNS 服务主机名', () {
+  test('灯具关灯时的状态回包 供电正常而非限亮，且解析 mDNS 服务主机名', () {
     final offState = LampState.fromJson({
       'boot': 'b338463acf03173d',
       'version': 52,
@@ -402,8 +402,8 @@ void main() {
     mock.project = 'xuanhui-hub';
     final device = await controller.identify(mock.address);
     expect(device, isNotNull);
-    expect(device!.status['version'], '8s-1.17');
-    expect(device.status['hostname'], 'xuanhui-hub.local');
+    expect(device!.status['version'], '1.0.0');
+    expect(device.status['hostname'], 'xuanhui-hub-a1b2.local');
 
     // Wrong password returns firmware plain-text error.
     final badLogin = await controller.activate(device, password: 'wrong');
@@ -727,7 +727,7 @@ void main() {
     // Login dialog displays verified device identity and accepts password.
     await tester.pumpAndSettle();
     expect(find.text('设备登录'), findsOneWidget);
-    expect(find.textContaining('xuanhui-hub.local'), findsWidgets);
+    expect(find.textContaining('xuanhui-hub-a1b2.local'), findsWidgets);
     await tester.enterText(find.byType(TextField).last, mock.password);
     await tester.pump();
     await tester.tap(find.text('登录并管理 →'));

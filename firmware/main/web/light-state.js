@@ -168,7 +168,7 @@ function describeSupply(view) {
     } else {
         info.limited = ["lamp_input_limit", "power_limit", "phase_limit", "min_pulse"].includes(reason);
         const cap = p.pwm_cap_counts, period = out.period;
-        // Invert light_mix for the 8S sample only (sample-8s.h, light.c).
+        // Invert the lamp output curve (lamp-control.h, light.c).
         // A duty cap is neither linear brightness nor a light measurement.
         if (sample && period > 318 && cap > 0 && cap <= period) {
             const low = (318 / period) ** (1 / 2.2);

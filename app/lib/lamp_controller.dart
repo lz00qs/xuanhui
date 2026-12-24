@@ -139,6 +139,7 @@ class LampController extends ChangeNotifier {
   static DesktopLamp _demoLamp(
     String name,
     String address, {
+    String? hostname,
     bool online = true,
     bool configured = true,
     bool on = false,
@@ -162,12 +163,13 @@ class LampController extends ChangeNotifier {
         'configured': true,
         'project': 'xuanhui-hub',
         'model': 'XH-HUB-01',
-        'version': '8s-1.17',
+        'version': '1.0.0',
         'slot': 'ota_0',
         'target': 'ota_1',
         'capacity': 1700 * 1024,
         'ssid': 'Studio_2.4G',
-        'hostname': 'xuanhui-hub.local',
+        if (hostname != null || address.endsWith('.local'))
+          'hostname': hostname ?? address,
         'ip': address,
         'homekit': true,
         'lamp_power': {
@@ -181,7 +183,12 @@ class LampController extends ChangeNotifier {
   }
 
   final _demoDevices = [
-    _demoLamp('玄晖 · 书桌主灯', '192.168.1.108', on: true),
+    _demoLamp(
+      '玄晖 · 书桌主灯',
+      '192.168.1.108',
+      hostname: 'xuanhui-hub-a1b1.local',
+      on: true,
+    ),
     _demoLamp(
       '玄晖 · 卧室台灯',
       'xuanhui-hub-a1b2.local',

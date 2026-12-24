@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Run the web light client on the bound 8S sample. Only switch can request power-on."""
+"""Run the web light client on the bound XuanHui. Only switch can request power-on."""
 
 import argparse
 import gzip
@@ -61,7 +61,7 @@ def switch_ready(view, status):
           and p["local_start"] is False and p["web_start_ready"] and p["sample_source_ready"]
           and p["requested_mv"] in (12000, 15000, 20000)
           and cfg["full_mw"] > cfg["idle_mw"] >= 0 and p["input_budget_mw"] > cfg["idle_mw"]
-          and p["pwm_cap_counts"] >= 784,  # 15% on the 8S curve
+          and p["pwm_cap_counts"] >= 784,  # 15% on the lamp curve
           "switch requires a configured, dark sample with stable PD and enough budget for 15%")
 
 
@@ -173,7 +173,7 @@ def exercise(mode, api, status):
     cfg = status["lamp_power"]
     prefs = {k: start[k] for k in ("brightness", "cct_k")}
     p = start["power"]
-    check(p["local_start"] is False and start["boot"] == status["boot"], "not the expected 8S sample")
+    check(p["local_start"] is False and start["boot"] == status["boot"], "not the expected lamp firmware")
     lo, hi = bounds(cfg)
     check(bounds(p) == (lo, hi) and lo <= prefs["brightness"] <= hi, "inconsistent brightness range")
     print(status["version"], status["slot"], cfg, prefs, p["requested_mv"], p["available_ma"],
@@ -185,7 +185,7 @@ def exercise(mode, api, status):
         return
     if mode == "ranges":
         check("min_pct" in cfg and "min_pct" in p and dark(start) and not start["output"]["fixture"],
-              "ranges needs a dark 8S sample with range support")
+              "ranges needs a dark lamp with range support")
     else:
         check(p["sample_source_ready"] and not start["pending"] and not start["fading"],
               "wait for stable PD and light")
@@ -247,7 +247,7 @@ def main():
     ip = binding["ip"]
     before = ota.api(ip, "status")
     check(before["configured"] and before["valid"] and not before["connecting"] and
-          before["version"].startswith("8s-") and before["ip"] == ip and
+          before["ip"] == ip and not before["version"].startswith("load-bench-") and
           ota.mac_at(ip) == binding["mac"], "device, firmware or binding mismatch")
     assets(ip, client_only=mode != "assets")
     if mode == "assets":
@@ -257,7 +257,8 @@ def main():
         def api(path, body=None):
             return ota.api(ip, path, body, token)
         status = api("status")
-        check(status["authenticated"] and status["boot"] == before["boot"], "login or boot mismatch")
+        check(status["authenticated"] and status["boot"] == before["boot"] and
+              "lamp_power" in status, "login, boot or firmware mismatch")
         exercise(mode, api, status)
     finally:
         ota.api(ip, "logout", {}, token)

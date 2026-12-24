@@ -140,7 +140,7 @@ def run(mode):
     try:
         hostname = first["hostname"]
         suffix = device["mac"].replace(":", "")[-4:].lower()
-        require(hostname in ("xuanhui-hub.local", f"xuanhui-hub-{suffix}.local"), "mDNS hostname mismatch")
+        require(hostname == f"xuanhui-hub-{suffix}.local", "mDNS hostname mismatch")
         mdns = ip in socket.gethostbyname_ex(hostname)[2]
     except OSError:
         mdns = False

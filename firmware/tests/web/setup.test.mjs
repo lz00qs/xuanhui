@@ -79,6 +79,7 @@ test("setup uses only a valid single or multi-device local address", async () =>
         assert.ok(html.includes(`href="http://${hostname}"`));
     }
     const unsafe = await submit([next], {before: {...old, hostname: "untrusted.local"}});
-    assert.ok(unsafe.includes('href="http://xuanhui-hub.local"'));
+    assert.ok(unsafe.includes('href="http://192.0.2.11"'));
+    assert.ok(!unsafe.includes("xuanhui-hub.local"));
     assert.ok(!unsafe.includes("untrusted"));
 });

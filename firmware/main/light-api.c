@@ -1,7 +1,7 @@
 #include <string.h>
 #include "light-api.h"
-#ifdef XH_8S_SAMPLE
-#include "sample-8s.h"
+#ifndef XH_LOAD_BENCH
+#include "lamp-control.h"
 #endif
 
 // Deliberately small JSON subset. Only three literal names and positive
@@ -130,7 +130,7 @@ static bool supply_fields(cJSON *root, const light_view_t *v, bool fresh, int64_
            cJSON_AddNullToObject(o, "measured_vbus_mv") &&
            cJSON_AddNullToObject(o, "measured_input_ma") &&
            cJSON_AddNullToObject(o, "measured_input_mw") &&
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
            cJSON_AddBoolToObject(o, "local_start", false) &&
            cJSON_AddBoolToObject(o, "web_start_ready", valid && v->web_start_ready) &&
            cJSON_AddNumberToObject(o, "min_pct", v->min_pct) &&

@@ -1,5 +1,5 @@
-idf_build_get_property(XH_8S_SAMPLE XH_8S_SAMPLE)
-if(XH_8S_SAMPLE)
+idf_build_get_property(XH_LOAD_BENCH XH_LOAD_BENCH)
+if(NOT XH_LOAD_BENCH)
     set(hap_deps esp_hap_core esp_hap_apple_profiles esp_hap_platform)
 endif()
 
@@ -11,16 +11,12 @@ idf_component_register(SRCS "main.c" "board.c" "network.c" "web.c" "ota.c"
                   esp_driver_gpio esp_driver_ledc esp_driver_i2c esp_timer mbedtls
                   espressif__cjson espressif__mdns ${hap_deps})
 
-if(XH_MULTI_DEVICE)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_MULTI_DEVICE=1)
-endif()
 if(XH_LOAD_BENCH)
     target_sources(${COMPONENT_LIB} PRIVATE "bench.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_LOAD_BENCH=1)
-elseif(XH_8S_SAMPLE)
-    target_sources(${COMPONENT_LIB} PRIVATE "sample-8s.c" "pdm-ledc.c"
+else()
+    target_sources(${COMPONENT_LIB} PRIVATE "lamp-control.c" "pdm-ledc.c"
                    "homekit-policy.c" "homekit-store.c" "homekit.c")
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_8S_SAMPLE=1)
 endif()
 
 file(GLOB_RECURSE web_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/*")

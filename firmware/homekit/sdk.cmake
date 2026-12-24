@@ -1,4 +1,4 @@
-# Only the sample needs HomeKit. Keep downloaded and patched sources out of
+# The lamp firmware includes HomeKit. Keep downloaded and patched sources out of
 # the checkout. A different patch gets a fresh tree, even on an incremental build.
 set(hap_commit 613f0a755eccfe7f1ec8f0163e70f151484e5d9b)
 set(hap_archive "${CMAKE_BINARY_DIR}/esp-homekit-sdk.tar.gz")

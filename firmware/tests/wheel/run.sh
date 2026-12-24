@@ -10,3 +10,7 @@ fi
 "${CC:-cc}" "$@" ../../main/wheel.c ../../main/light.c ../../main/pd-policy.c \
     ../../main/power-policy.c test-wheel.c -lm -o "$bin"
 "$bin"
+"${CC:-cc}" "$@" ../../main/lamp-control.c ../../main/wheel.c ../../main/light.c \
+    ../../main/power-control.c ../../main/power-policy.c ../../main/pd-policy.c \
+    test-control.c -lm -o "$bin"
+"$bin"

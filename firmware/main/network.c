@@ -303,14 +303,10 @@ void network_start(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     sta = esp_netif_create_default_wifi_sta();
     ESP_ERROR_CHECK(sta ? ESP_OK : ESP_FAIL);
-#ifdef XH_MULTI_DEVICE
     uint8_t sta_mac[6];
     ESP_ERROR_CHECK(esp_read_mac(sta_mac, ESP_MAC_WIFI_STA));
     snprintf(hostname, sizeof(hostname), XH_HOSTNAME "-%02x%02x", sta_mac[4], sta_mac[5]);
     snprintf(instance, sizeof(instance), "%s %02x%02x", device_name, sta_mac[4], sta_mac[5]);
-#else
-    strlcpy(instance, device_name, sizeof(instance));
-#endif
     snprintf(local_address, sizeof(local_address), "%s.local", hostname);
     ESP_ERROR_CHECK(esp_netif_set_hostname(sta, hostname));
     ESP_ERROR_CHECK(esp_netif_create_default_wifi_ap() ? ESP_OK : ESP_FAIL);

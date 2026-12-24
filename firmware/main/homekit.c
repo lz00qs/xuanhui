@@ -150,7 +150,7 @@ static bool start_accessory(const char *ip)
     hap_acc_cfg_t cfg = {
         .name = (char *)xh_name(), .manufacturer = XH_MANUFACTURER, .model = XH_MODEL,
         .serial_num = serial,
-        .fw_rev = (char *)version + strlen("8s-"), .hw_rev = "1.0", .pv = "1.1",
+        .fw_rev = (char *)version, .hw_rev = "1.0", .pv = "1.1",
         .cid = HAP_CID_LIGHTING, .identify_routine = identify,
     };
     light_view_t view;

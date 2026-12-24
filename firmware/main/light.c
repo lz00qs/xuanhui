@@ -1,6 +1,6 @@
 #include <math.h>
 #include "light.h"
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
 #include "pdm.h"
 #endif
 
@@ -57,7 +57,7 @@ static unsigned floor_counts(float k, unsigned w, unsigned c)
     return w + c;
 }
 
-// The 8S prototype needs a substantial minimum pulse on both lit channels.
+// Lamp dimming needs a minimum pulse on both lit channels.
 // A hard clamp strands the mix at that minimum for up to seconds. Compress
 // just the end regions, leaving the centre and pure endpoints unchanged.
 static float sample_cool_counts(float share, unsigned sum, unsigned minimum)
@@ -110,7 +110,7 @@ static power_request_t mix(const light_curve_t *d, float pct, float k, unsigned 
     if (range.ceiling && wmin == cmin && share > 0 && share < 1)
         counts = sample_cool_counts(share, sum, cmin);
     unsigned cold = (unsigned)(counts + 0.5f);
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     if (range.ceiling && wmin == BENCH_MIN_COUNTS && cmin == wmin &&
         sum <= PDM_MAX_TOTAL && sum >= 2 * wmin) {
         // Restore the uncompressed mix at low levels. Blend back into the

@@ -29,7 +29,7 @@ typedef struct {
     int64_t updated_ms, pd_sample_ms;
     pd_state_t pd_state;
     unsigned ota_generation;      // Nonzero only for a tick under the update lock.
-#ifdef XH_8S_SAMPLE
+#ifndef XH_LOAD_BENCH
     uint32_t sample_offer_mw; // Nominal requested profile, never measured power.
     uint32_t sample_budget_mw;
     uint16_t sample_pwm_cap;
@@ -55,9 +55,7 @@ void power_light_step(power_control_t *ctl, const power_config_t *cfg, const pd_
                       light_target_t target, int64_t now_ms);
 void power_hint_step(power_control_t *ctl, const power_config_t *cfg, const pd_status_t *pd,
                      light_target_t intent, bool pulse, int64_t now_ms);
-#ifdef XH_8S_OUTPUT
 bool power_bench_output(power_report_t *report, power_request_t request);
-#endif
 bool power_off_confirmed(const power_report_t *r, int64_t request_sample_ms);
 bool power_output_off(const power_report_t *r);
 const char *power_state_name(power_state_t state);

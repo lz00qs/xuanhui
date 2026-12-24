@@ -144,8 +144,10 @@ async function showSetup() {
             admin:document.querySelector("#admin")?.value || ""};
         const before=state, oldView=before.configured;
         const handoff=oldView?tr("请将手机连到所选 Wi-Fi，再打开设备管理页。", "Join the selected Wi-Fi network, then open the console."):tr("配网成功后热点会自动关闭。请将手机连到所选 Wi-Fi，再打开设备管理页。", "The hotspot will close after setup. Join the selected Wi-Fi network and open the console.");
-        const host=/^xuanhui-hub(?:-[0-9a-f]{4})?\.local$/.test(before.hostname) ? before.hostname : "xuanhui-hub.local";
-        const lanLink=`<a class="button primary" href="http://${host}">${tr("打开", "Open")} ${host} →</a>`;
+        const host=/^xuanhui-hub(?:-[0-9a-f]{4})?\.local$/.test(before.hostname) ? before.hostname : "";
+        const address=host ? tr("设备管理地址为 ", "Device address: ")+host :
+            tr("可在路由器中查看灯具的局域网 IP", "Find the lamp's LAN IP on your router");
+        const lanLink=host ? `<a class="button primary" href="http://${host}">${tr("打开", "Open")} ${host} →</a>` : "";
         if (byId("back")) byId("back").disabled=true;
         form.querySelector(".primary").disabled=true;
         let accepted=false;
@@ -160,7 +162,7 @@ async function showSetup() {
             }
         }
         render("connect",hero("wifi",tr("正在连接 Wi-Fi…", "Connecting to Wi-Fi…"),tr("设备正在接入 ", "Joining ")+network)+`<progress aria-label="${tr("正在连接", "Connecting")}"></progress>`+
-            notice("",tr("设备管理地址为 ", "Device address: ")+host,handoff));
+            notice("",address,handoff));
         let failure="";
         for(let i=0;i<32;i++){
             await delay(1000);
@@ -182,7 +184,7 @@ async function showSetup() {
                 }
                 const link="http://"+state.ip;
                 render("setup",hero("check",tr("Wi-Fi 配网成功", "Wi-Fi connected"),tr("已连接到 ", "Connected to ")+state.ssid)+
-                    `<div class="group"><span class="label">${tr("新设备访问地址", "Device address")}</span><div class="readout"><a href="http://${host}">http://${host}</a><small>${tr("局域网 IP", "Local IP")} · <a href="${enc(link)}">${enc(state.ip)}</a></small></div></div>`+
+                    `<div class="group"><span class="label">${tr("新设备访问地址", "Device address")}</span><div class="readout">${host ? `<a href="http://${host}">http://${host}</a>` : ""}<small>${tr("局域网 IP", "Local IP")} · <a href="${enc(link)}">${enc(state.ip)}</a></small></div></div>`+
                     notice("",tr("使用管理密码登录", "Sign in with your admin password"),handoff)+
                     `<a class="button primary" href="${enc(link)}">${tr("前往登录 →", "Sign in →")}</a>`);
                 return;
@@ -190,7 +192,7 @@ async function showSetup() {
         }
         const retryHint=oldView?tr("若连接失败，设备会重试原先保存的 Wi-Fi。", "If this fails, the device will try its previous Wi-Fi network."):tr("若仍能看到 XuanHui-XXXX 热点，请重新连接热点并打开 192.168.4.1 重试。", "If XuanHui-XXXX is still available, reconnect to it and open 192.168.4.1 to try again.");
         render("connect",hero("wifi",failure?tr("未能完成配网", "Wi-Fi setup failed"):tr("请确认设备连接", "Check the connection"),network)+
-            notice(failure?"bad":"",failure||tr("当前页面未收到最终结果", "Connection status unknown"),failure?retryHint:handoff+retryHint)+
+            notice(failure?"bad":"",failure||tr("当前页面未收到最终结果", "Connection status unknown"),failure?retryHint:[handoff, retryHint, host?"":address].filter(Boolean).join(" "))+
             (failure?"":lanLink)+btn("retry",tr("重新检查当前连接", "Check connection again"),failure?"primary":"ghost"));
         document.querySelector("#retry").onclick=start;
     };

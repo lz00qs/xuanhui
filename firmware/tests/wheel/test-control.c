@@ -1,10 +1,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "sample-8s.h"
+#include "lamp-control.h"
 #include "pdm.h"
 
-static sample_8s_t sample;
+static lamp_control_t sample;
 static power_control_t ctl;
 static wheel_t key;
 static light_target_t target;
@@ -72,9 +72,9 @@ static void tick(unsigned keys, unsigned elapsed)
     if (!freeze) pd.sampled_ms = now;
     if (updating) wheel_cancel(&key);
     wheel_scan(&key, &target, keys, now);
-    sample_8s_mode_t mode = keys & BOARD_BOOT ? SAMPLE_STOP :
+    lamp_control_mode_t mode = keys & BOARD_BOOT ? SAMPLE_STOP :
                              updating ? SAMPLE_OTA_PAUSE : SAMPLE_NORMAL;
-    if (!sample_8s_step(&sample, &ctl, &pd, target, input, mode, now)) {
+    if (!lamp_control_step(&sample, &ctl, &pd, target, input, mode, now)) {
         light_change(&target, LIGHT_POWER, 0);
         wheel_cancel(&key);
     }
@@ -95,7 +95,7 @@ static void init(void)
 {
     now = deadline = 0;
     freeze = fail_watch = fail_feedback = updating = false;
-    sample = (sample_8s_t){0};
+    sample = (lamp_control_t){0};
     ctl = (power_control_t){0};
     pins = (board_feedback_t){0};
     key = (wheel_t){0};
@@ -386,11 +386,11 @@ static void colour_sweep(unsigned pct, unsigned max_flat)
         for (int i = 0; i <= 460; ++i) {
             unsigned before = ctl.report.cool;
             tick(WHEEL_MIDDLE, 10);
-            if (sample_8s_latch_pending(&ctl.report)) {
+            if (lamp_control_latch_pending(&ctl.report)) {
                 assert(needs_headroom && total() < sum);
                 tick(WHEEL_MIDDLE, 1);
                 ++retries;
-                assert(!sample_8s_latch_pending(&ctl.report));
+                assert(!lamp_control_latch_pending(&ctl.report));
             }
             assert(ctl.report.light.cct_k == target.cct_k);
             assert(ctl.report.light.level_pct == pct && total() <= sum && sum - total() <= 34);
@@ -418,11 +418,11 @@ static void colour_interrupted(void)
         light_change(&target, LIGHT_CCT, LIGHT_WARM_K);
         run(0, 500);
         run(WHEEL_MIDDLE, WHEEL_LONG_MS + 10);
-        assert(sample_8s_latch_pending(&ctl.report));
+        assert(lamp_control_latch_pending(&ctl.report));
         if (i == 0) pd.requested_mv = 5000;
         if (i == 1) pins.warm = 8192; // The old, unreduced command is still latched.
         tick(i == 2 ? BOARD_BOOT : WHEEL_MIDDLE, 1);
-        assert(!pins.en && !total() && !target.on && !sample_8s_latch_pending(&ctl.report));
+        assert(!pins.en && !total() && !target.on && !lamp_control_latch_pending(&ctl.report));
     }
     puts("PASS PD loss, stale latch and BOOT between the two endpoint updates");
 }
@@ -430,7 +430,7 @@ static void colour_interrupted(void)
 static void colour_map(void)
 {
     const unsigned pulse = BENCH_MIN_COUNTS;
-    light_control_t c = {.range = {.base = XH_8S_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL}};
+    light_control_t c = {.range = {.base = XH_LAMP_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL}};
     light_control_t old = c;
     light_target_t t = {.on = true, .follow_pct = true, .follow_cct = true,
                         .brightness_pct = 1, .cct_k = LIGHT_WARM_K};

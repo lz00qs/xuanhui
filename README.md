@@ -111,12 +111,12 @@ Hub 与 Plug 均使用 `WAFER-PH2.0-4PWB` 四针板座，两者 1–4 脚信号�
 
 ### 1. 免编译直接烧录（推荐）
 
-从 [GitHub Releases](https://github.com/lz00qs/xuanhui/releases/latest) 下载 `xuanhui-v1.0.0-firmware-8s-factory.bin`（或解压制作包内的 `03-firmware-8s/`），任选以下方式写入：
+从 [GitHub Releases](https://github.com/lz00qs/xuanhui/releases/latest) 下载 `*-factory.bin`，任选以下方式写入。已发布的 v1.0.0 制作包使用历史文件名 `xuanhui-v1.0.0-firmware-8s-factory.bin`，固件位于 `03-firmware-8s/`。
 
 - **浏览器一键烧录（最简单，免装软件）**：
   1. 用 Chrome / Edge 打开乐鑫官方网页烧录工具 [ESP Tool JS](https://espressif.github.io/esptool-js/)；
   2. 用数据线连接 Hub，点击 **Connect** 选择对应的 `USB JTAG/serial debug unit` 串口（波特率选 `460800` 或 `115200`）；
-  3. **Flash Address** 填 `0x0`，文件选择 `xuanhui-v1.0.0-firmware-8s-factory.bin`，点击 **Program** 等待完成并重新上电。
+  3. **Flash Address** 填 `0x0`，选择下载的 `*-factory.bin`，点击 **Program** 等待完成并重新上电。
 - **esptool 命令行直刷**：
   ```sh
   esptool.py --chip esp32c3 --port <串口> --baud 460800 \
@@ -126,18 +126,18 @@ Hub 与 Plug 均使用 `WAFER-PH2.0-4PWB` 四针板座，两者 1–4 脚信号�
 
 ### 2. 自行编译与 USB 烧录（ESP-IDF 6.1）
 
-在仓库根目录执行（请将串口路径替换为本机实际端口；同局域网多台灯共存时改用 `-DXH_MULTI_DEVICE=ON`）：
+在仓库根目录执行。请将串口路径替换为本机实际端口。
 
 ```sh
 cd firmware
 source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
 
-# 编译 8 串样板固件（推荐日常版，支持网页功率配置与 HomeKit）
-idf.py -B build-8s -DXH_8S_SAMPLE=ON -DXH_MULTI_DEVICE=OFF build
+# 编译固件（支持多台灯具共存、网页功率配置与 HomeKit）
+idf.py build
 
 # 首次 USB 完整烧录（含 bootloader、分区表与 ota_data）并查看串口日志
-idf.py -B build-8s -p /dev/cu.usbmodemXXXX flash
-idf.py -B build-8s -p /dev/cu.usbmodemXXXX monitor --no-reset
+idf.py -p /dev/cu.usbmodemXXXX flash
+idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 ```
 
 烧录后串口应输出 `xh_board: EN=0, warm=0, cool=0, PWM=2000 Hz`。
@@ -146,8 +146,8 @@ idf.py -B build-8s -p /dev/cu.usbmodemXXXX monitor --no-reset
 
 完成首次烧录与配网后，日常升级无需拆壳或接数据线：
 
-- **浏览器手动 OTA（全平台通用）**：从 Releases 下载或本地编译获取 `xuanhui-hub-v8s-*.bin`（勿上传 `*-factory.bin`）。登录 Web 控制台进入 **「设备管理 → 固件更新」**，上传该 `.bin` 文件点击 **「安装并重启」** 即可（保留 Wi-Fi、管理密码、功率配置与 HomeKit 配对）。
-- **macOS 命令行一键 OTA（可选）**：在 `firmware/` 目录首次执行 `./ota.py --setup <设备IP>` 绑定设备（密码存入钥匙串），之后执行 `./ota.py --8s` 即可自动编译、上传并核验重启。
+- **浏览器手动 OTA（全平台通用）**：从 Releases 下载或本地编译获取 `xuanhui-hub-v*.bin`（勿上传 `*-factory.bin`）。登录 Web 控制台进入 **「设备管理 → 固件更新」**，上传该 `.bin` 文件点击 **「安装并重启」** 即可（保留 Wi-Fi、管理密码、功率配置与 HomeKit 配对）。从使用 `xuanhui-hub.local` 的旧固件升级时，请通过灯具的局域网 IP 打开控制台，以便在主机名变化后核验重启。
+- **macOS 命令行一键 OTA（可选）**：在 `firmware/` 目录首次执行 `./ota.py --setup <设备IP>` 绑定设备（密码存入钥匙串），之后执行 `./ota.py` 即可自动编译、上传并核验重启。
 - **防变砖机制**：升级前自动渐灭并确认 EN/PWM 归零；新镜像首次启动需通过板级输出、NVS、灯控与 HTTP 自检才标记有效，异常自动回滚至旧分区；若长期失联路由器，自动开启 WPA2 离线维护热点 `XuanHui-Recovery-XXXX` 供 `http://192.168.4.1` 换网或救砖。
 
 ---
@@ -190,7 +190,7 @@ idf.py -B build-8s -p /dev/cu.usbmodemXXXX monitor --no-reset
 
 ### 2. 首次配网与功率配置
 
-1. **配网**：接入 USB-C 电源（未配网时默认关灯），手机或电脑连接开放热点 `XuanHui-XXXX`，访问 `http://192.168.4.1` 配置 2.4 GHz Wi-Fi 与管理密码；入网后切回同一 Wi-Fi 访问 `http://xuanhui-hub.local`。
+1. **配网**：接入 USB-C 电源（未配网时默认关灯），手机或电脑连接开放热点 `XuanHui-XXXX`，访问 `http://192.168.4.1` 配置 2.4 GHz Wi-Fi 与管理密码。入网后切回同一 Wi-Fi，打开配网页给出的 `xuanhui-hub-xxxx.local` 地址或局域网 IP。
 2. **功率配置（首次必做）**：新装设备未设功率时默认禁灯。接入支持 12 / 15 / 20 V 固定档（≤ 3 A）的 PD 电源与功率计，登录控制台进入 **「设备管理 → 功率与亮度」**：
    - 按默认 `R13 = R18 = 0.2 Ω` 实测满亮约 **24 W**（调整 `Rcs` 可做到 **36 W**）；
    - 先测联网关灯待机功率（约 0.5–1.0 W），暂填偏保守的满亮上限并将亮度范围设为 `1%–10%` 试亮核对冷暖方向与温升；

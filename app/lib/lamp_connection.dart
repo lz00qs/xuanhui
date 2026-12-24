@@ -37,7 +37,7 @@ class PanelPreferences {
   const PanelPreferences({
     this.mode = LinkMode.automatic,
     this.demo = true,
-    this.address = 'xuanhui-hub.local',
+    this.address = '',
     this.devices = const [],
   });
 
@@ -49,9 +49,7 @@ class PanelPreferences {
         return PanelPreferences(
           mode: LinkMode.values.asNameMap()[json['mode']] ?? LinkMode.automatic,
           demo: json['demo'] != false,
-          address: json['address'] is String
-              ? json['address'] as String
-              : 'xuanhui-hub.local',
+          address: json['address'] is String ? json['address'] as String : '',
           devices: [
             if (records is List)
               for (final record in records)

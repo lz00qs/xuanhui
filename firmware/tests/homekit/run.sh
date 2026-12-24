@@ -16,11 +16,11 @@ fi
 
 # Select the same patched SDK as sdk.cmake, even after incremental builds.
 patch_id=$(python3 -c 'import hashlib; print(hashlib.sha256(open("../../homekit/sdk.patch", "rb").read()).hexdigest()[:12])')
-set -- ../../build-8s/hap-"$patch_id"/esp-homekit-sdk-*/components/homekit/esp_hap_core/src "$@"
+set -- ../../build/hap-"$patch_id"/esp-homekit-sdk-*/components/homekit/esp_hap_core/src "$@"
 sdk=$1
 shift
 if [ ! -f "$sdk/esp_hap_pairings.c" ]; then
-    echo 'SKIP SDK pairing tests until the 8S build has prepared the current patch'
+    echo 'SKIP SDK pairing tests until idf.py build has prepared the current patch'
     exit 0
 fi
 headers=$(mktemp -d "${TMPDIR:-/tmp}/xh-hap.XXXXXX")
