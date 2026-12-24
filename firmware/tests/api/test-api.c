@@ -6,22 +6,60 @@
 
 static void sessions(void)
 {
-    web_session_t s = {0};
-    char token[49] = {0};
-    memset(token, 'a', 48);
-    assert(!session_accepts(&s, token, 0));
-    session_issue(&s, token, 100);
-    assert(!session_accepts(&s, "", 100));
-    assert(session_accepts(&s, token, 100 + XH_WEB_SESSION_US - 1));
-    assert(!session_accepts(&s, token, 100 + XH_WEB_SESSION_US));
-    char replacement[49] = {0};
-    memset(replacement, 'b', 48);
-    session_issue(&s, replacement, XH_WEB_SESSION_US + 200);
-    assert(!session_accepts(&s, token, XH_WEB_SESSION_US + 201));
-    assert(session_accepts(&s, replacement, XH_WEB_SESSION_US + 201));
-    s = (web_session_t){0};
-    assert(!session_accepts(&s, replacement, XH_WEB_SESSION_US + 202));
-    puts("PASS expiry at 3600 s, replacement and revocation");
+    web_session_pool_t p = {0};
+    char t1[49] = {0}, t2[49] = {0}, t3[49] = {0}, t4[49] = {0}, t5[49] = {0};
+    memset(t1, 'a', 48);
+    memset(t2, 'b', 48);
+    memset(t3, 'c', 48);
+    memset(t4, 'd', 48);
+    memset(t5, 'e', 48);
+
+    // Unissued, empty and negative-time tokens are rejected.
+    assert(!session_accepts(&p, t1, 0));
+    assert(!session_accepts(&p, "", 0));
+    assert(!session_revoke(&p, t1, 0));
+
+    // Sliding idle expiry: activity before 3600 s renews TTL for another 3600 s.
+    session_issue(&p, t1, 100);
+    assert(!session_accepts(&p, "", 100));
+    assert(!session_accepts(&p, t1, -1));
+    int64_t renew_at = 100 + XH_WEB_SESSION_US - 1;
+    assert(session_accepts(&p, t1, renew_at));
+    assert(session_accepts(&p, t1, renew_at + XH_WEB_SESSION_US - 1));
+    // Re-issue t1 fresh and verify hard expiry after 3600 s of complete inactivity.
+    p = (web_session_pool_t){0};
+    session_issue(&p, t1, 100);
+    assert(!session_accepts(&p, t1, 100 + XH_WEB_SESSION_US));
+
+    // Multi-session coexistence (4 slots) + LRU eviction on the 5th session.
+    p = (web_session_pool_t){0};
+    session_issue(&p, t1, 100);
+    session_issue(&p, t2, 200);
+    session_issue(&p, t3, 300);
+    session_issue(&p, t4, 400);
+    // Touch t1 at 500 so t2 becomes least-recently-used.
+    assert(session_accepts(&p, t1, 500));
+    session_issue(&p, t5, 600);
+    assert(session_accepts(&p, t1, 601));
+    assert(!session_accepts(&p, t2, 601));
+    assert(session_accepts(&p, t3, 601));
+    assert(session_accepts(&p, t4, 601));
+    assert(session_accepts(&p, t5, 601));
+
+    // Single-token revocation only removes the caller's session.
+    assert(session_revoke(&p, t3, 700));
+    assert(!session_revoke(&p, t3, 701));
+    assert(!session_accepts(&p, t3, 701));
+    assert(session_accepts(&p, t1, 701));
+    assert(session_accepts(&p, t4, 701));
+    assert(session_accepts(&p, t5, 701));
+
+    // Full clear (factory reset) revokes every session.
+    p = (web_session_pool_t){0};
+    assert(!session_accepts(&p, t1, 702));
+    assert(!session_accepts(&p, t4, 702));
+    assert(!session_accepts(&p, t5, 702));
+    puts("PASS sliding 3600 s TTL, 4-slot LRU pool, per-token revoke and full clear");
 }
 
 static void requests(void)

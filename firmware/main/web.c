@@ -28,7 +28,7 @@
 static bool update_accepted;
 #endif
 
-static web_session_t session;
+static web_session_pool_t sessions;
 static char boot_id[17];
 static int64_t next_login;
 static portMUX_TYPE session_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -36,7 +36,7 @@ static portMUX_TYPE session_lock = portMUX_INITIALIZER_UNLOCKED;
 void web_forget_session(void)
 {
     portENTER_CRITICAL(&session_lock);
-    session = (web_session_t){0};
+    sessions = (web_session_pool_t){0};
     portEXIT_CRITICAL(&session_lock);
 }
 
@@ -60,11 +60,22 @@ esp_err_t web_error(httpd_req_t *r, const char *code, const char *zh, const char
 
 static bool authorized(httpd_req_t *r)
 {
-    char token[sizeof(session.key)];
+    char token[XH_WEB_SESSION_KEY_LEN + 1];
     if (httpd_req_get_hdr_value_str(r, "X-XH-Session", token, sizeof(token)) != ESP_OK) return false;
     portENTER_CRITICAL(&session_lock);
     bool ok = xh_operation() != XH_RESETTING &&
-              session_accepts(&session, token, esp_timer_get_time());
+              session_accepts(&sessions, token, esp_timer_get_time());
+    portEXIT_CRITICAL(&session_lock);
+    return ok;
+}
+
+static bool revoke_session(httpd_req_t *r)
+{
+    char token[XH_WEB_SESSION_KEY_LEN + 1];
+    if (httpd_req_get_hdr_value_str(r, "X-XH-Session", token, sizeof(token)) != ESP_OK) return false;
+    portENTER_CRITICAL(&session_lock);
+    bool ok = xh_operation() != XH_RESETTING &&
+              session_revoke(&sessions, token, esp_timer_get_time());
     portEXIT_CRITICAL(&session_lock);
     return ok;
 }
@@ -440,7 +451,7 @@ static esp_err_t pd_get(httpd_req_t *r)
 
 static esp_err_t light_request(httpd_req_t *r, const char *body)
 {
-    // Recheck after receiving a POST body. A slow client cannot extend a session.
+    // Recheck after receiving a POST body in case the session was revoked.
     if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
     light_patch_t patch;
     if (body && !light_parse(body, r->content_len, &patch))
@@ -506,11 +517,11 @@ static esp_err_t login(httpd_req_t *r, const char *password)
     }
     uint8_t random[24];
     esp_fill_random(random, sizeof(random));
-    char issued[sizeof(session.key)];
+    char issued[XH_WEB_SESSION_KEY_LEN + 1];
     hex_encode(random, sizeof(random), issued);
     portENTER_CRITICAL(&session_lock);
     bool valid = xh_operation() != XH_RESETTING;
-    if (valid) session_issue(&session, issued, esp_timer_get_time());
+    if (valid) session_issue(&sessions, issued, esp_timer_get_time());
     portEXIT_CRITICAL(&session_lock);
     if (!valid) return web_error(r, "409 Conflict", "正在恢复出厂", "The device is resetting to factory settings.");
     cJSON *o = cJSON_CreateObject();
@@ -661,27 +672,28 @@ static esp_err_t post(httpd_req_t *r)
     char header[8];
     if (httpd_req_get_hdr_value_str(r, "X-XH-Request", header, sizeof(header)) != ESP_OK ||
         strcmp(header, "1")) return web_error(r, "403 Forbidden", "请求来源无效", "Invalid request origin.");
-    if (!strcmp(r->uri, "/api/ota") || !strcmp(r->uri, "/api/logout")) {
-        if (!authorized(r)) return web_error(r, "401 Unauthorized", "请重新登录", "Please sign in again.");
-        if (!strcmp(r->uri, "/api/ota")) {
-            if (operation == XH_SWITCHING)
-                return web_error(r, "409 Conflict", "正在换网",
-                    "The device is switching Wi-Fi networks.");
-#ifdef XH_LOAD_BENCH
-            bench_report_t b;
-            bench_snapshot(&b);
-            if (b.state != BENCH_IDLE && b.state != BENCH_FAULT)
-                return web_error(r, "409 Conflict", "请先停止试验", "Stop the test first.");
-            bench_submit((bench_command_t){.mode = BENCH_STOP});
-            esp_err_t err = ota_upload(r);
-            if (err == ESP_OK) update_accepted = true;
-            return err;
-#else
-            return ota_upload(r);
-#endif
-        }
-        web_forget_session();
+    if (!strcmp(r->uri, "/api/logout")) {
+        if (!revoke_session(r))
+            return web_error(r, "401 Unauthorized", "请重新登录", "Please sign in again.");
         return httpd_resp_sendstr(r, "{}");
+    }
+    if (!strcmp(r->uri, "/api/ota")) {
+        if (!authorized(r)) return web_error(r, "401 Unauthorized", "请重新登录", "Please sign in again.");
+        if (operation == XH_SWITCHING)
+            return web_error(r, "409 Conflict", "正在换网",
+                "The device is switching Wi-Fi networks.");
+#ifdef XH_LOAD_BENCH
+        bench_report_t b;
+        bench_snapshot(&b);
+        if (b.state != BENCH_IDLE && b.state != BENCH_FAULT)
+            return web_error(r, "409 Conflict", "请先停止试验", "Stop the test first.");
+        bench_submit((bench_command_t){.mode = BENCH_STOP});
+        esp_err_t err = ota_upload(r);
+        if (err == ESP_OK) update_accepted = true;
+        return err;
+#else
+        return ota_upload(r);
+#endif
     }
     char buf[1024];
     // Returning ESP_FAIL here resets TCP with unread data and can discard
