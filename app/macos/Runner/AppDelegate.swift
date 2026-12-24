@@ -7,7 +7,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   private var statusItem: NSStatusItem?
   private var panelChannel: FlutterMethodChannel?
   private var controller: FlutterViewController?
-  private var quickHeight: CGFloat = 246
+  private var quickHeight: CGFloat = 238
   private var outsideClickMonitor: Any?
 
   private lazy var quickPanel: NSPanel = {
@@ -80,7 +80,9 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
       case "setHeight":
         if let height = call.arguments as? Int {
           self.quickHeight = CGFloat(min(max(height, 172), 530))
-          self.positionPanel()
+          if self.quickPanel.isVisible {
+            self.positionPanel()
+          }
         }
       case "showManagement":
         self.showManagement()

@@ -1,6 +1,7 @@
 // Keep compatibility with Flutter releases bundling Material.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'design.dart';
 import 'lamp_connection.dart';
@@ -531,7 +532,9 @@ class _QuickPanelState extends State<QuickPanel> {
   bool _expanded = false;
   int? _height;
 
-  void _size(int height) {
+  void _size(double rawHeight) {
+    if (!rawHeight.isFinite || rawHeight <= 0) return;
+    final height = (rawHeight - 0.01).ceil();
     if (_height == height) return;
     _height = height;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -550,231 +553,275 @@ class _QuickPanelState extends State<QuickPanel> {
         !widget.controller.connected ||
         widget.controller.lamp?.on == false &&
             widget.controller.lamp?.canStart == false;
-    _size(
-      preferences
-          ? 404
-          : 246 +
-                (_expanded ? (devices.length * 36 + 12).clamp(0, 182) : 0) +
-                (showNotice ? 75 : 0) +
-                (current?.powerUnset == true ? 32 : 0),
-    );
     return Material(
       color: t.surface,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: preferences
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      DeskButton(
-                        '←',
-                        quiet: true,
-                        accent: true,
-                        onPressed: () => widget.onPreferences(false),
-                      ),
-                      Text(
-                        '本机连接偏好',
-                        style: t.type(16, weight: FontWeight.w500),
-                      ),
-                      const Spacer(),
-                      const DeskBadge('仅影响本机', tone: Tone.neutral),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  ConnectionPreferenceControls(
-                    widget.controller,
-                    onSave: () => widget.onPreferences(false),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Semantics(
-                          button: devices.length > 1,
-                          expanded: devices.length > 1 ? _expanded : null,
-                          child: InkWell(
-                            onTap: devices.length > 1
-                                ? () => setState(() => _expanded = !_expanded)
-                                : null,
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: devices.length > 1
-                                  ? t.box(
-                                      color: _expanded
-                                          ? t.accentSoft
-                                          : t.subtle,
-                                      stroke: _expanded ? t.accent : t.border,
-                                      radius: 8,
-                                    )
-                                  : null,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      current?.name ?? '玄晖',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: t.type(
-                                        14,
-                                        weight: FontWeight.w500,
-                                      ),
+      child: SizedBox.expand(
+        child: SingleChildScrollView(
+          child: _MeasureHeight(
+            onChange: _size,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: preferences
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            DeskButton(
+                              '←',
+                              quiet: true,
+                              accent: true,
+                              onPressed: () => widget.onPreferences(false),
+                            ),
+                            Text(
+                              '本机连接偏好',
+                              style: t.type(16, weight: FontWeight.w500),
+                            ),
+                            const Spacer(),
+                            const DeskBadge('仅影响本机', tone: Tone.neutral),
+                          ],
+                        ),
+                        const SizedBox(height: 7),
+                        ConnectionPreferenceControls(
+                          widget.controller,
+                          onSave: () => widget.onPreferences(false),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Semantics(
+                                button: devices.length > 1,
+                                expanded: devices.length > 1 ? _expanded : null,
+                                child: InkWell(
+                                  onTap: devices.length > 1
+                                      ? () => setState(
+                                          () => _expanded = !_expanded,
+                                        )
+                                      : null,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: devices.length > 1
+                                        ? t.box(
+                                            color: _expanded
+                                                ? t.accentSoft
+                                                : t.subtle,
+                                            stroke: _expanded
+                                                ? t.accent
+                                                : t.border,
+                                            radius: 8,
+                                          )
+                                        : null,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            current?.name ?? '玄晖',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: t.type(
+                                              14,
+                                              weight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ),
+                                        if (devices.length > 1) ...[
+                                          const SizedBox(width: 5),
+                                          const Glyph('chevron', themed: true),
+                                        ],
+                                      ],
                                     ),
                                   ),
-                                  if (devices.length > 1) ...[
-                                    const SizedBox(width: 5),
-                                    const Glyph('chevron', themed: true),
-                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            LinkBadge(widget.controller),
+                            const SizedBox(width: 6),
+                            Semantics(
+                              button: true,
+                              label: '设备管理',
+                              child: Tooltip(
+                                message: '设备管理',
+                                excludeFromSemantics: true,
+                                child: InkWell(
+                                  onTap: widget.onManage,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    width: 32,
+                                    height: 32,
+                                    alignment: Alignment.center,
+                                    decoration: t.box(
+                                      color: t.subtle,
+                                      radius: 8,
+                                    ),
+                                    child: const Glyph(
+                                      'settings',
+                                      themed: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_expanded) ...[
+                          const SizedBox(height: 9),
+                          Container(
+                            constraints: const BoxConstraints(maxHeight: 182),
+                            padding: const EdgeInsets.all(7),
+                            decoration: t.box(
+                              color: t.subtle,
+                              stroke: t.strong,
+                            ),
+                            child: SingleChildScrollView(
+                              child: Column(
+                                children: [
+                                  for (final device in devices)
+                                    InkWell(
+                                      onTap: () {
+                                        widget.controller.select(device);
+                                        setState(() => _expanded = false);
+                                      },
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        height: 36,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                        ),
+                                        decoration: device == current
+                                            ? t.box(
+                                                color: t.accentSoft,
+                                                stroke: t.accent,
+                                                radius: 8,
+                                              )
+                                            : null,
+                                        child: Row(
+                                          children: [
+                                            Glyph(
+                                              device.powerUnset
+                                                  ? 'device_yellow'
+                                                  : device.online
+                                                  ? 'device_green'
+                                                  : 'device_red',
+                                              themed: true,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                device.name,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            Text(
+                                              device.powerUnset
+                                                  ? '待配置功率'
+                                                  : !device.online
+                                                  ? '离线'
+                                                  : device.demo
+                                                  ? '模拟'
+                                                  : device.signedIn
+                                                  ? 'LAN'
+                                                  : '待登录',
+                                              style: t.type(12, color: t.muted),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      LinkBadge(widget.controller),
-                      const SizedBox(width: 6),
-                      Semantics(
-                        button: true,
-                        label: '设备管理',
-                        child: Tooltip(
-                          message: '设备管理',
-                          excludeFromSemantics: true,
-                          child: InkWell(
-                            onTap: widget.onManage,
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              width: 32,
-                              height: 32,
-                              alignment: Alignment.center,
-                              decoration: t.box(color: t.subtle, radius: 8),
-                              child: const Glyph('settings', themed: true),
-                            ),
+                        ],
+                        const SizedBox(height: 10),
+                        BrightnessCapsule(widget.controller),
+                        const SizedBox(height: 10),
+                        TemperatureControl(widget.controller, quick: true),
+                        if (showNotice) ...[
+                          const SizedBox(height: 9),
+                          Notice(
+                            widget.controller.lightMessage,
+                            current?.powerUnset == true ? '在设备管理中设置功率与亮度。' : '',
+                            tone: Tone.warning,
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_expanded) ...[
-                    const SizedBox(height: 9),
-                    Container(
-                      constraints: const BoxConstraints(maxHeight: 182),
-                      padding: const EdgeInsets.all(7),
-                      decoration: t.box(color: t.subtle, stroke: t.strong),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: [
-                            for (final device in devices)
-                              InkWell(
-                                onTap: () {
-                                  widget.controller.select(device);
-                                  setState(() => _expanded = false);
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  height: 36,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                  ),
-                                  decoration: device == current
-                                      ? t.box(
-                                          color: t.accentSoft,
-                                          stroke: t.accent,
-                                          radius: 8,
-                                        )
-                                      : null,
-                                  child: Row(
-                                    children: [
-                                      Glyph(
-                                        device.powerUnset
-                                            ? 'device_yellow'
-                                            : device.online
-                                            ? 'device_green'
-                                            : 'device_red',
-                                        themed: true,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          device.name,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      Text(
-                                        device.powerUnset
-                                            ? '待配置功率'
-                                            : !device.online
-                                            ? '离线'
-                                            : device.demo
-                                            ? '模拟'
-                                            : device.signedIn
-                                            ? 'LAN'
-                                            : '待登录',
-                                        style: t.type(12, color: t.muted),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                          if (current?.powerUnset == true)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: DeskButton(
+                                '前往功率与亮度 →',
+                                quiet: true,
+                                accent: true,
+                                height: 30,
+                                onPressed: widget.onManage,
                               ),
+                            ),
+                        ],
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Caption(
+                                widget.controller.connected
+                                    ? supplyLabel(current?.light)
+                                    : widget.controller.lightMessage,
+                              ),
+                            ),
+                            DeskButton(
+                              '连接偏好',
+                              quiet: true,
+                              accent: true,
+                              height: 30,
+                              onPressed: () => widget.onPreferences(true),
+                            ),
                           ],
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                  const SizedBox(height: 10),
-                  BrightnessCapsule(widget.controller),
-                  const SizedBox(height: 10),
-                  TemperatureControl(widget.controller, quick: true),
-                  if (showNotice) ...[
-                    const SizedBox(height: 9),
-                    Notice(
-                      widget.controller.lightMessage,
-                      current?.powerUnset == true ? '在设备管理中设置功率与亮度。' : '',
-                      tone: Tone.warning,
-                    ),
-                    if (current?.powerUnset == true)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: DeskButton(
-                          '前往功率与亮度 →',
-                          quiet: true,
-                          accent: true,
-                          height: 30,
-                          onPressed: widget.onManage,
-                        ),
-                      ),
-                  ],
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Caption(
-                          widget.controller.connected
-                              ? supplyLabel(current?.light)
-                              : widget.controller.lightMessage,
-                        ),
-                      ),
-                      DeskButton(
-                        '连接偏好',
-                        quiet: true,
-                        accent: true,
-                        height: 30,
-                        onPressed: () => widget.onPreferences(true),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            ),
+          ),
+        ),
       ),
     );
+  }
+}
+
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.onChange, required super.child});
+  final ValueChanged<double> onChange;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureHeight(onChange);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderMeasureHeight renderObject,
+  ) {
+    renderObject.onChange = onChange;
+  }
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.onChange);
+  ValueChanged<double> onChange;
+  double? _lastHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final height = size.height;
+    if (_lastHeight == height) return;
+    _lastHeight = height;
+    onChange(height);
   }
 }
