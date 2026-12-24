@@ -2,12 +2,32 @@ import Cocoa
 import FlutterMacOS
 
 @main
-class AppDelegate: FlutterAppDelegate, NSPopoverDelegate, NSWindowDelegate {
-  private let popover = NSPopover()
+class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
+  private let quickWidth: CGFloat = 360
   private var statusItem: NSStatusItem?
   private var panelChannel: FlutterMethodChannel?
   private var controller: FlutterViewController?
   private var quickHeight: CGFloat = 246
+  private var outsideClickMonitor: Any?
+
+  private lazy var quickPanel: NSPanel = {
+    let panel = NSPanel(
+      contentRect: NSRect(x: 0, y: 0, width: quickWidth, height: quickHeight),
+      styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    panel.title = "玄晖快捷控灯"
+    panel.titleVisibility = .hidden
+    panel.titlebarAppearsTransparent = true
+    panel.level = .floating
+    panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+    panel.isMovable = false
+    panel.isReleasedWhenClosed = false
+    panel.hidesOnDeactivate = false
+    panel.delegate = self
+    return panel
+  }()
 
   private lazy var manager: NSWindow = {
     let window = NSWindow(
@@ -31,11 +51,6 @@ class AppDelegate: FlutterAppDelegate, NSPopoverDelegate, NSWindowDelegate {
     let viewController = FlutterViewController()
     RegisterGeneratedPlugins(registry: viewController)
     controller = viewController
-    popover.contentViewController = viewController
-    popover.contentSize = NSSize(width: 360, height: quickHeight)
-    popover.behavior = .transient
-    popover.animates = false
-    popover.delegate = self
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     statusItem = item
@@ -55,17 +70,17 @@ class AppDelegate: FlutterAppDelegate, NSPopoverDelegate, NSWindowDelegate {
       guard let self = self else { result(FlutterMethodNotImplemented); return }
       switch call.method {
       case "ready":
-        if self.popover.isShown {
+        if self.quickPanel.isVisible {
           self.panelChannel?.invokeMethod("shown", arguments: nil)
         } else {
           self.showPanel()
         }
       case "hide":
-        self.popover.performClose(nil)
+        self.hidePanel()
       case "setHeight":
         if let height = call.arguments as? Int {
           self.quickHeight = CGFloat(min(max(height, 172), 530))
-          self.updatePopoverSize()
+          self.positionPanel()
         }
       case "showManagement":
         self.showManagement()
@@ -87,9 +102,20 @@ class AppDelegate: FlutterAppDelegate, NSPopoverDelegate, NSWindowDelegate {
     DispatchQueue.main.async { [weak self] in self?.showPanel() }
   }
 
-  private func updatePopoverSize() {
-    let available = (statusItem?.button?.window?.screen?.visibleFrame.height ?? 600) - 20
-    popover.contentSize = NSSize(width: 360, height: min(quickHeight, available))
+  private func positionPanel() {
+    let button = statusItem?.button
+    let window = button?.window
+    guard let screen = window?.screen ?? NSScreen.main else { return }
+    let area = screen.visibleFrame.insetBy(dx: 6, dy: 6)
+    let width = min(quickWidth, area.width)
+    let height = min(quickHeight, area.height)
+    let anchorX = if let button = button, let window = window {
+      window.convertToScreen(button.convert(button.bounds, to: nil)).midX
+    } else {
+      area.maxX
+    }
+    let left = min(max(anchorX - width / 2, area.minX), area.maxX - width)
+    quickPanel.setFrame(NSRect(x: left, y: area.maxY - height, width: width, height: height), display: true)
   }
 
   @objc private func statusClick(_ sender: NSStatusBarButton) {
@@ -100,8 +126,8 @@ class AppDelegate: FlutterAppDelegate, NSPopoverDelegate, NSWindowDelegate {
       menu.addItem(.separator())
       menu.addItem(withTitle: "退出玄晖", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
       menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
-    } else if popover.isShown {
-      popover.performClose(nil)
+    } else if quickPanel.isVisible {
+      hidePanel()
     } else {
       panelChannel?.invokeMethod("openQuick", arguments: nil)
       showPanel()
@@ -117,25 +143,45 @@ class AppDelegate: FlutterAppDelegate, NSPopoverDelegate, NSWindowDelegate {
   }
 
   private func showPanel() {
-    guard !popover.isShown, let button = statusItem?.button, let controller = controller else { return }
+    guard let controller = controller else { return }
     if manager.contentViewController === controller {
       manager.orderOut(nil)
       manager.contentViewController = nil
     }
-    if popover.contentViewController !== controller {
-      popover.contentViewController = controller
+    if quickPanel.contentViewController !== controller {
+      quickPanel.contentViewController = controller
     }
-    updatePopoverSize()
-    activate()
-    popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-    controller.view.window?.makeKey()
+    positionPanel()
+    quickPanel.makeKeyAndOrderFront(nil)
+    quickPanel.makeFirstResponder(controller.view)
+    if outsideClickMonitor == nil {
+      outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        guard let self = self, !self.quickPanel.frame.contains(NSEvent.mouseLocation) else { return }
+        if let button = self.statusItem?.button, let window = button.window,
+           window.convertToScreen(button.convert(button.bounds, to: nil)).contains(NSEvent.mouseLocation) {
+          return
+        }
+        self.hidePanel()
+      }
+    }
+    panelChannel?.invokeMethod("shown", arguments: nil)
+  }
+
+  private func hidePanel() {
+    if let outsideClickMonitor = outsideClickMonitor {
+      NSEvent.removeMonitor(outsideClickMonitor)
+      self.outsideClickMonitor = nil
+    }
+    guard quickPanel.isVisible else { return }
+    quickPanel.orderOut(nil)
+    panelChannel?.invokeMethod("hidden", arguments: nil)
   }
 
   private func showManagement() {
     guard let controller = controller else { return }
-    if popover.isShown { popover.close() }
-    if popover.contentViewController === controller {
-      popover.contentViewController = nil
+    hidePanel()
+    if quickPanel.contentViewController === controller {
+      quickPanel.contentViewController = nil
     }
     if manager.contentViewController !== controller {
       manager.contentViewController = controller
@@ -156,18 +202,14 @@ class AppDelegate: FlutterAppDelegate, NSPopoverDelegate, NSWindowDelegate {
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if sender === quickPanel {
+      hidePanel()
+      return false
+    }
     manager.orderOut(nil)
     panelChannel?.invokeMethod("hidden", arguments: nil)
     panelChannel?.invokeMethod("openQuick", arguments: nil)
     return false
-  }
-
-  func popoverDidShow(_ notification: Notification) {
-    panelChannel?.invokeMethod("shown", arguments: nil)
-  }
-
-  func popoverDidClose(_ notification: Notification) {
-    panelChannel?.invokeMethod("hidden", arguments: nil)
   }
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
