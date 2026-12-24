@@ -1,0 +1,175 @@
+import 'dart:async';
+
+// Keep compatibility with Flutter releases bundling Material.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'design.dart';
+import 'desktop_controls.dart';
+import 'lamp_connection.dart';
+import 'lamp_controller.dart';
+import 'management.dart';
+
+const desktopChannel = MethodChannel('com.xuanhui.app/panel');
+const _preferencesKey = 'quick_panel.preferences';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final storage = SharedPreferencesAsync();
+  String? value;
+  try {
+    value = await storage.getString(_preferencesKey);
+  } on PlatformException {
+    // First launch can still use the demo if platform storage is unavailable.
+  }
+  runApp(
+    XuanHuiApp(
+      controller: LampController(
+        PanelPreferences.decode(value),
+        savePreferences: (p) => storage.setString(_preferencesKey, p.encode()),
+      ),
+    ),
+  );
+}
+
+class XuanHuiApp extends StatelessWidget {
+  const XuanHuiApp({
+    super.key,
+    required this.controller,
+    this.useDesktopHost = true,
+  });
+  final LampController controller;
+  final bool useDesktopHost;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: '玄晖控制台',
+    debugShowCheckedModeBanner: false,
+    theme: const DeskTokens(false).theme(),
+    darkTheme: const DeskTokens(true).theme(),
+    home: _Desktop(controller: controller, useDesktopHost: useDesktopHost),
+  );
+}
+
+class _Desktop extends StatefulWidget {
+  const _Desktop({required this.controller, required this.useDesktopHost});
+  final LampController controller;
+  final bool useDesktopHost;
+  @override
+  State<_Desktop> createState() => _DesktopState();
+}
+
+class _DesktopState extends State<_Desktop> {
+  bool _management = false;
+  bool _preferences = false;
+  DevicePage _initialPage = DevicePage.overview;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.useDesktopHost) {
+      desktopChannel.setMethodCallHandler(_fromHost);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _host('ready');
+      });
+    } else {
+      widget.controller.setVisible(true);
+    }
+  }
+
+  Future<void> _fromHost(MethodCall call) async {
+    if (!mounted) return;
+    switch (call.method) {
+      case 'shown':
+        widget.controller.setVisible(true);
+      case 'hidden':
+        widget.controller.setVisible(false);
+      case 'openSettings':
+        if (_management) _host('showQuick');
+        setState(() {
+          _management = false;
+          _preferences = true;
+        });
+      case 'openManagement':
+        _openManagement();
+      case 'openQuick':
+        setState(() {
+          _management = false;
+          _preferences = false;
+        });
+    }
+  }
+
+  void _host(String method, [Object? value]) {
+    if (widget.useDesktopHost) {
+      unawaited(desktopChannel.invokeMethod<void>(method, value));
+    }
+  }
+
+  void _openManagement() {
+    if (_management) return;
+    setState(() {
+      _initialPage = widget.controller.current?.powerUnset == true
+          ? DevicePage.power
+          : DevicePage.overview;
+      _management = true;
+    });
+    _host('showManagement');
+    unawaited(widget.controller.refresh(details: true));
+  }
+
+  void _openQuick() {
+    setState(() {
+      _management = false;
+      _preferences = false;
+    });
+    _host('showQuick');
+  }
+
+  void _escape() {
+    if (_management) {
+      _openQuick();
+    } else if (_preferences) {
+      setState(() => _preferences = false);
+    } else {
+      _host('hide');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
+    child: Focus(
+      autofocus: true,
+      child: Scaffold(
+        body: ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) => _management
+              ? ManagementWindow(
+                  controller: widget.controller,
+                  initialPage: _initialPage,
+                  onQuick: _openQuick,
+                  windowAction: (action) => _host('windowAction', action),
+                )
+              : QuickPanel(
+                  controller: widget.controller,
+                  onManage: _openManagement,
+                  showPreferences: _preferences,
+                  onPreferences: (value) =>
+                      setState(() => _preferences = value),
+                  onResize: (height) => _host('setHeight', height),
+                ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  void dispose() {
+    if (widget.useDesktopHost) desktopChannel.setMethodCallHandler(null);
+    widget.controller.dispose();
+    super.dispose();
+  }
+}

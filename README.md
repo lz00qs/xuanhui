@@ -211,6 +211,7 @@ idf.py -B build-8s -p /dev/cu.usbmodemXXXX monitor --no-reset
 | [hardware/](hardware/README.md) | 4 套 KiCad 工程（Hub / Bar / Plug / 拼板）、生产文件、[采购 BOM](hardware/xuanhui-bom.xlsx) 与 [料号选型表](hardware/parts.csv) |
 | [mechanical/](mechanical/README.md) | [双 400 mm 整灯总装](mechanical/lamp-400/README.md)、[170° 桥架](mechanical/bridge-170/README.md)、[Hub 控制板外壳](mechanical/hub-enclosure/README.md)与 [NB-35 参考模型](mechanical/nb-35/README.md) |
 | [firmware/](firmware/README.md) | ESP32-C3 固件源码、离线中英文 Web 控制台、HomeKit 补丁、`ota.py` 工具与[测试套件说明](firmware/tests/README.md) |
+| [app/](app/README.md) | Flutter 桌面控制台，支持 macOS 菜单栏、Windows 托盘、LAN 控灯和设备管理 |
 | [docs/user-guide.md](docs/user-guide.md) | 详细使用手册：首次配网、功率配置、拨轮操作、Web 控制台、HomeKit 接入与 SW1 恢复出厂 |
 | [docs/hardware-guide.md](docs/hardware-guide.md) | 硬件系统链路、引脚与实装约束、USB PD 选档策略、2 kHz 错相调光/PDM 规格与器件手册 |
 | [docs/http-api.md](docs/http-api.md) | 局域网 HTTP API 接口契约、字段说明与客户端集成建议 |

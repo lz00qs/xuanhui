@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Slider Thumb">
+<g id="Thumb Rim">
+<circle cx="18" cy="16" r="12" fill="white"/>
+</g>
+<circle id="Thumb White" cx="18" cy="16" r="10" fill="white"/>
+<circle id="Thumb Core" cx="18" cy="16" r="5" fill="#FFCE91"/>
+</g>
+</svg>

@@ -1,0 +1,837 @@
+import 'dart:async';
+import 'dart:io';
+
+// Keep compatibility with Flutter releases bundling Material.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'design.dart';
+import 'desktop_controls.dart';
+import 'discovery.dart';
+import 'lamp_connection.dart';
+import 'lamp_controller.dart';
+import 'management_sections.dart';
+
+enum DevicePage {
+  overview('设备概览'),
+  power('功率与亮度'),
+  network('网络与维护'),
+  homeKit('智能家居'),
+  firmware('固件更新'),
+  preferences('本机连接偏好');
+
+  const DevicePage(this.label);
+  final String label;
+}
+
+class ManagementWindow extends StatefulWidget {
+  const ManagementWindow({
+    super.key,
+    required this.controller,
+    this.initialPage = DevicePage.overview,
+    required this.onQuick,
+    required this.windowAction,
+  });
+  final LampController controller;
+  final DevicePage initialPage;
+  final VoidCallback onQuick;
+  final ValueChanged<String> windowAction;
+
+  @override
+  State<ManagementWindow> createState() => _ManagementWindowState();
+}
+
+class _ManagementWindowState extends State<ManagementWindow> {
+  late DevicePage _page = widget.initialPage;
+
+  void _go(DevicePage page) {
+    setState(() => _page = page);
+    if (page != DevicePage.preferences) {
+      unawaited(widget.controller.refresh(details: true));
+    }
+  }
+
+  Future<void> _add() async {
+    if (widget.controller.bleOnly) {
+      _go(DevicePage.preferences);
+      return;
+    }
+    final device = await showDialog<DesktopLamp>(
+      context: context,
+      builder: (_) => _AddDialog(widget.controller),
+    );
+    if (device == null || !mounted) return;
+    if (!device.configured) {
+      if (await widget.controller.activate(device) && mounted) {
+        _go(DevicePage.network);
+      }
+    } else if (device.signedIn && !device.demo) {
+      if (await widget.controller.activate(device) && mounted) {
+        _go(DevicePage.overview);
+      }
+    } else {
+      final connected = await _login(device);
+      if (connected && mounted) {
+        _go(device.powerUnset ? DevicePage.power : DevicePage.overview);
+      }
+    }
+  }
+
+  Future<bool> _login(DesktopLamp device) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(
+          context: context,
+          builder: (_) => _LoginDialog(widget.controller, device),
+        ) ==
+        true;
+  }
+
+  Future<void> _connectCurrent({bool afterWifiChange = false}) async {
+    final controller = widget.controller;
+    if (controller.bleOnly ||
+        controller.preferences.demo &&
+            controller.preferences.mode == LinkMode.ble) {
+      await controller.updatePreferences(
+        LinkMode.lan,
+        controller.preferences.demo,
+      );
+    }
+    if (!mounted) return;
+    final device = controller.current;
+    if (device == null) {
+      await _add();
+    } else {
+      await controller.refresh(details: true);
+      if (!mounted) return;
+      if (afterWifiChange &&
+          !device.demo &&
+          !device.online &&
+          device.host.endsWith('.local') &&
+          device.host != device.address) {
+        final target = await controller.identify(device.host);
+        if (!mounted) return;
+        if (target != null && target.host == device.host) {
+          if (target.configured && !target.signedIn) {
+            if (await _login(target) && mounted) _go(DevicePage.overview);
+          } else {
+            await controller.activate(target);
+          }
+          return;
+        }
+      }
+      if (!device.signedIn && device.configured) await _login(device);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = DeskTokens.of(context);
+    final controller = widget.controller;
+    final device = controller.current;
+    return Material(
+      color: t.canvas,
+      child: Column(
+        children: [
+          _titlebar(t, device),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _sidebar(t, controller),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_page != DevicePage.preferences) _tabs(t, controller),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: ValueKey((device?.address, _page)),
+                          padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (controller.error case final error?) ...[
+                                Notice('操作提示', error, tone: Tone.error),
+                                const SizedBox(height: 12),
+                              ],
+                              _pageBody(controller, device),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _titlebar(DeskTokens t, DesktopLamp? device) {
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(bottom: BorderSide(color: t.border)),
+      ),
+      child: Row(
+        children: [
+          if (Platform.isMacOS)
+            const SizedBox(width: 62)
+          else ...[
+            Container(
+              width: 24,
+              height: 24,
+              decoration: t.box(color: t.accent, stroke: t.accent, radius: 6),
+              alignment: Alignment.center,
+              child: const Glyph('bulb_on'),
+            ),
+            const SizedBox(width: 10),
+          ],
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanStart: Platform.isWindows
+                ? (_) => widget.windowAction('drag')
+                : null,
+            onDoubleTap: Platform.isWindows
+                ? () => widget.windowAction('maximize')
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text('玄晖控制台', style: t.type(14, weight: FontWeight.w500)),
+            ),
+          ),
+          const Spacer(),
+          Flexible(
+            flex: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: t.box(color: t.subtle, radius: 999),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      _page == DevicePage.preferences
+                          ? '本机连接偏好'
+                          : '当前操作：${device?.name ?? '没有选中灯具'}',
+                      overflow: TextOverflow.ellipsis,
+                      style: t.type(13),
+                    ),
+                  ),
+                  if (device != null) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        device.ip,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.type(12, color: t.muted, mono: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    LinkBadge(widget.controller),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const Spacer(),
+          if (Platform.isWindows) ...[
+            for (final (icon, tip) in [
+              ('minimize', '最小化'),
+              ('maximize', '最大化／还原'),
+              ('close', '关闭管理窗口'),
+            ])
+              IconButton(
+                tooltip: tip,
+                onPressed: () => widget.windowAction(icon),
+                icon: Glyph(icon, themed: true),
+              ),
+          ] else
+            DeskButton(
+              '快捷控灯 ↗',
+              quiet: true,
+              accent: true,
+              height: 28,
+              onPressed: widget.onQuick,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sidebar(DeskTokens t, LampController controller) {
+    return Container(
+      width: 260,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(right: BorderSide(color: t.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '我的灯具 (${controller.devices.length})',
+                  style: t.type(12, color: t.secondary),
+                ),
+              ),
+              DeskButton(
+                '添加灯具',
+                height: 28,
+                accent: true,
+                icon: const Glyph('plus', themed: true),
+                onPressed: controller.busy ? null : _add,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: ListView.separated(
+              itemCount: controller.devices.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final device = controller.devices[index];
+                final selected =
+                    controller.current == device &&
+                    _page != DevicePage.preferences;
+                final offline = !device.online;
+                final warning = device.powerUnset || device.address == '模拟设备';
+                final active = device.light?.on == true;
+                final state = offline
+                    ? '离线'
+                    : device.powerUnset
+                    ? '待配置'
+                    : device.address == '模拟设备'
+                    ? '模拟'
+                    : device.signedIn
+                    ? '${active ? '开' : '关'} ${device.light?.brightness ?? 0}%'
+                    : '待登录';
+                return Semantics(
+                  selected: selected,
+                  button: true,
+                  child: InkWell(
+                    onTap: controller.busy
+                        ? null
+                        : () {
+                            controller.select(device);
+                            _go(
+                              device.configured
+                                  ? DevicePage.overview
+                                  : DevicePage.network,
+                            );
+                          },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      height: 66,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: t.box(
+                        color: selected ? t.accentSoft : t.subtle,
+                        stroke: selected ? t.accent : t.border,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Glyph(
+                                offline
+                                    ? 'device_red'
+                                    : warning
+                                    ? 'device_yellow'
+                                    : 'device_green',
+                                themed: true,
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  device.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.type(13, weight: FontWeight.w500),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                state,
+                                style: t.type(
+                                  12,
+                                  color: offline
+                                      ? t.tone(Tone.error).foreground
+                                      : warning
+                                      ? t.tone(Tone.warning).foreground
+                                      : active
+                                      ? t.accentText
+                                      : t.secondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            device.address == '模拟设备'
+                                ? controller.linkLabel
+                                : device.address,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.type(12, color: t.muted, mono: true),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: () => _go(DevicePage.preferences),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(11),
+              decoration: t.box(
+                color: _page == DevicePage.preferences
+                    ? t.accentSoft
+                    : t.subtle,
+                stroke: _page == DevicePage.preferences ? t.accent : t.border,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Glyph('monitor', themed: true),
+                      const SizedBox(width: 5),
+                      const Expanded(child: Text('本机连接偏好')),
+                      Text('仅本机', style: t.type(12, color: t.accentText)),
+                    ],
+                  ),
+                  Caption(
+                    '偏好：${controller.preferences.mode.label} · 模拟${controller.preferences.demo ? '开' : '关'}',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabs(DeskTokens t, LampController controller) {
+    return Container(
+      height: 60,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(bottom: BorderSide(color: t.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final page in DevicePage.values.where(
+                    (p) => p != DevicePage.preferences,
+                  )) ...[
+                    Semantics(
+                      selected: page == _page,
+                      child: DeskButton(
+                        page.label,
+                        height: 36,
+                        accent: page == _page,
+                        quiet: page != _page,
+                        onPressed: () => _go(page),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (controller.current?.signedIn == true &&
+              !controller.preferences.demo)
+            DeskButton(
+              '退出当前设备登录',
+              quiet: true,
+              icon: const Glyph('logout', themed: true),
+              onPressed: controller.busy
+                  ? null
+                  : () => unawaited(controller.logout()),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pageBody(LampController controller, DesktopLamp? device) {
+    if (_page == DevicePage.preferences) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          sectionTitle(context, '本机连接偏好与配置作用域'),
+          const SizedBox(height: 14),
+          SectionPair(
+            DeskCard(
+              child: ConnectionPreferenceControls(
+                controller,
+                onSave: () => _go(DevicePage.overview),
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Notice('设备端共享配置', '功率、Wi-Fi、HomeKit 和固件保存在灯具，并同步影响各控制端。'),
+                const SizedBox(height: 12),
+                DeskCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('当前设备登录会话'),
+                      const Caption('退出当前设备的登录只结束该灯具的管理会话。'),
+                      const SizedBox(height: 8),
+                      DeskButton(
+                        '退出当前设备登录',
+                        icon: const Glyph('logout', themed: true),
+                        onPressed:
+                            device?.signedIn == true &&
+                                !controller.preferences.demo &&
+                                !controller.busy
+                            ? () => unawaited(controller.logout())
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    if (device == null) {
+      return DeskCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('我的灯具'),
+            const Caption('添加同一局域网中的玄晖，或先连接未配网灯具的热点。'),
+            const SizedBox(height: 10),
+            DeskButton('添加灯具', primary: true, onPressed: _add),
+          ],
+        ),
+      );
+    }
+    if (_page == DevicePage.overview) {
+      return OverviewPage(
+        controller,
+        openPower: () => _go(DevicePage.power),
+        connect: _connectCurrent,
+      );
+    }
+    final firstSetup =
+        _page == DevicePage.network &&
+        !device.configured &&
+        !controller.bleOnly;
+    if (!controller.adminAvailable && !firstSetup) {
+      return DeskCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Notice(
+              controller.bleOnly || controller.linkLabel == '模拟 · BLE'
+                  ? '设备管理需要 LAN'
+                  : '连接并登录设备',
+              '连接灯具所在的局域网后可继续当前配置。',
+              tone: Tone.warning,
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: DeskButton(
+                '连接 LAN →',
+                primary: true,
+                onPressed: _connectCurrent,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final key = ValueKey(device.address);
+    return switch (_page) {
+      DevicePage.power =>
+        device.powerConfig == null
+            ? const Notice('功率与亮度暂不可用', '当前固件未提供这项设备配置。')
+            : PowerPage(controller, key: key, onQuick: widget.onQuick),
+      DevicePage.network => NetworkPage(
+        controller,
+        key: key,
+        onReconnect: () => _connectCurrent(afterWifiChange: true),
+      ),
+      DevicePage.homeKit =>
+        device.status['homekit'] != true
+            ? const Notice('智能家居暂不可用', '当前固件未提供 HomeKit 服务。')
+            : HomeKitPage(controller, key: key),
+      DevicePage.firmware => FirmwarePage(controller, key: key),
+      _ => const SizedBox.shrink(),
+    };
+  }
+}
+
+class _AddDialog extends StatefulWidget {
+  const _AddDialog(this.controller);
+  final LampController controller;
+  @override
+  State<_AddDialog> createState() => _AddDialogState();
+}
+
+class _AddDialogState extends State<_AddDialog> {
+  final _address = TextEditingController();
+  List<SavedLamp> _found = [];
+  bool _scanning = false;
+  bool _connecting = false;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_scan());
+    });
+  }
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scan() async {
+    if (_scanning) return;
+    setState(() {
+      _scanning = true;
+      _error = null;
+    });
+    try {
+      final devices = widget.controller.preferences.demo
+          ? [
+              const SavedLamp(
+                '玄晖 · 新发现灯具 (XH-HUB-01)',
+                'xuanhui-hub-a1b2.local',
+              ),
+            ]
+          : await discoverLanLamps();
+      if (mounted) setState(() => _found = devices);
+    } catch (_) {
+      if (mounted) setState(() => _error = '暂时无法扫描，请手动输入局域网地址。');
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  Future<void> _connect() async {
+    if (_address.text.trim().isEmpty) {
+      setState(() => _error = '请选择发现的设备或输入地址');
+      return;
+    }
+    setState(() {
+      _connecting = true;
+      _error = null;
+    });
+    final result = await widget.controller.identify(_address.text);
+    if (!mounted) return;
+    if (result != null) {
+      Navigator.pop(context, result);
+      return;
+    }
+    setState(() {
+      _connecting = false;
+      _error = widget.controller.error ?? '连接失败';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = DeskTokens.of(context);
+    return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: t.accent),
+      ),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text('添加玄晖灯具', style: t.type(18, weight: FontWeight.w700)),
+          ),
+          DeskButton(
+            _scanning ? '正在扫描…' : '重新扫描局域网',
+            quiet: true,
+            accent: true,
+            icon: const Glyph('refresh'),
+            onPressed: _scanning || _connecting ? null : _scan,
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 510,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Caption('局域网发现（mDNS · XH-HUB-01）'),
+              const SizedBox(height: 8),
+              for (final device in _found) ...[
+                InkWell(
+                  onTap: _connecting
+                      ? null
+                      : () => setState(() => _address.text = device.address),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: t.box(
+                      color: _address.text == device.address
+                          ? t.accentSoft
+                          : t.subtle,
+                      stroke: _address.text == device.address
+                          ? t.accent
+                          : t.border,
+                      radius: 8,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [Text(device.name), Caption(device.address)],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (_found.isEmpty && !_scanning)
+                const Caption('暂未发现灯具，可以手动输入地址。'),
+              const SizedBox(height: 8),
+              fieldLabel(context, '局域网主机名 / IP 地址'),
+              TextField(
+                controller: _address,
+                enabled: !_connecting,
+                autocorrect: false,
+                onChanged: (_) => setState(() => _error = null),
+                decoration: const InputDecoration(
+                  hintText: 'xuanhui-hub.local 或 192.168.4.1',
+                ),
+              ),
+              const SizedBox(height: 5),
+              const Caption('管理接口使用明文 HTTP，请在可信局域网中使用。'),
+              if (_error case final error?) ...[
+                const SizedBox(height: 8),
+                Notice('无法连接灯具', error, tone: Tone.error),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        DeskButton(
+          '取消',
+          onPressed: _connecting ? null : () => Navigator.pop(context),
+        ),
+        DeskButton(
+          _connecting ? '正在连接…' : '连接并验证身份 →',
+          primary: true,
+          onPressed: _connecting ? null : _connect,
+        ),
+      ],
+    );
+  }
+}
+
+class _LoginDialog extends StatefulWidget {
+  const _LoginDialog(this.controller, this.device);
+  final LampController controller;
+  final DesktopLamp device;
+  @override
+  State<_LoginDialog> createState() => _LoginDialogState();
+}
+
+class _LoginDialogState extends State<_LoginDialog> {
+  final _password = TextEditingController();
+  bool _saving = false;
+  String? _error;
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final ok = await widget.controller.activate(
+      widget.device,
+      password: _password.text,
+    );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = widget.controller.error ?? '登录未完成';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('设备登录'),
+    content: SizedBox(
+      width: 450,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Caption('${widget.device.name} · ${widget.device.address}'),
+          const SizedBox(height: 12),
+          SecretField(
+            label: '设备管理密码',
+            controller: _password,
+            enabled: !_saving,
+          ),
+          const SizedBox(height: 12),
+          Notice(
+            widget.device.demo ? '模拟设备' : '本次登录会话',
+            widget.device.demo ? '演示灯具可以直接登录。' : '管理密码与会话保留在当前连接内。新登录会替换灯具旧会话。',
+          ),
+          if (_error case final error?) ...[
+            const SizedBox(height: 8),
+            Notice('登录失败', error, tone: Tone.error),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      DeskButton(
+        '取消',
+        onPressed: _saving ? null : () => Navigator.pop(context, false),
+      ),
+      DeskButton(
+        _saving ? '正在登录…' : '登录并管理 →',
+        primary: true,
+        onPressed: _saving ? null : _login,
+      ),
+    ],
+  );
+}
