@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 
 import 'design.dart';
 import 'desktop_controls.dart';
-import 'discovery.dart';
 import 'lamp_connection.dart';
 import 'lamp_controller.dart';
 import 'management_sections.dart';
@@ -71,6 +70,11 @@ class _ManagementWindowState extends State<ManagementWindow> {
       }
     } else {
       final connected = await _login(device);
+      if (!connected &&
+          !device.demo &&
+          !widget.controller.devices.contains(device)) {
+        device.session?.close();
+      }
       if (connected && mounted) {
         _go(device.powerUnset ? DevicePage.power : DevicePage.overview);
       }
@@ -112,14 +116,20 @@ class _ManagementWindowState extends State<ManagementWindow> {
         if (!mounted) return;
         if (target != null && target.host == device.host) {
           if (target.configured && !target.signedIn) {
-            if (await _login(target) && mounted) _go(DevicePage.overview);
+            final ok = await _login(target);
+            if (!ok && !controller.devices.contains(target)) {
+              target.session?.close();
+            }
+            if (ok && mounted) _go(DevicePage.overview);
           } else {
             await controller.activate(target);
           }
           return;
         }
       }
-      if (!device.signedIn && device.configured) await _login(device);
+      if (device.online && !device.signedIn && device.configured) {
+        await _login(device);
+      }
     }
   }
 
@@ -303,7 +313,10 @@ class _ManagementWindowState extends State<ManagementWindow> {
                     controller.current == device &&
                     _page != DevicePage.preferences;
                 final offline = !device.online;
-                final warning = device.powerUnset || device.address == '模拟设备';
+                final warning =
+                    device.powerUnset ||
+                    !device.signedIn ||
+                    device.address == '模拟设备';
                 final active = device.light?.on == true;
                 final state = offline
                     ? '离线'
@@ -603,6 +616,7 @@ class _AddDialogState extends State<_AddDialog> {
   List<SavedLamp> _found = [];
   bool _scanning = false;
   bool _connecting = false;
+  String? _scanError;
   String? _error;
   @override
   void initState() {
@@ -622,7 +636,7 @@ class _AddDialogState extends State<_AddDialog> {
     if (_scanning) return;
     setState(() {
       _scanning = true;
-      _error = null;
+      _scanError = null;
     });
     try {
       final devices = widget.controller.preferences.demo
@@ -632,10 +646,12 @@ class _AddDialogState extends State<_AddDialog> {
                 'xuanhui-hub-a1b2.local',
               ),
             ]
-          : await discoverLanLamps();
+          : await widget.controller.discoverLan();
       if (mounted) setState(() => _found = devices);
     } catch (_) {
-      if (mounted) setState(() => _error = '暂时无法扫描，请手动输入局域网地址。');
+      if (mounted) {
+        setState(() => _scanError = '当前网络环境暂不支持自动发现，请直接手动输入主机名或 IP 地址。');
+      }
     } finally {
       if (mounted) setState(() => _scanning = false);
     }
@@ -718,7 +734,10 @@ class _AddDialogState extends State<_AddDialog> {
                 ),
                 const SizedBox(height: 8),
               ],
-              if (_found.isEmpty && !_scanning)
+              if (_scanError case final scanError?) ...[
+                Notice('局域网自动发现不可用', scanError, tone: Tone.warning),
+                const SizedBox(height: 8),
+              ] else if (_found.isEmpty && !_scanning)
                 const Caption('暂未发现灯具，可以手动输入地址。'),
               const SizedBox(height: 8),
               fieldLabel(context, '局域网主机名 / IP 地址'),
@@ -727,6 +746,7 @@ class _AddDialogState extends State<_AddDialog> {
                 enabled: !_connecting,
                 autocorrect: false,
                 onChanged: (_) => setState(() => _error = null),
+                onSubmitted: (_) => _connecting ? null : unawaited(_connect()),
                 decoration: const InputDecoration(
                   hintText: 'xuanhui-hub.local 或 192.168.4.1',
                 ),
@@ -770,6 +790,7 @@ class _LoginDialogState extends State<_LoginDialog> {
   String? _error;
   @override
   void dispose() {
+    _password.clear();
     _password.dispose();
     super.dispose();
   }
@@ -785,6 +806,7 @@ class _LoginDialogState extends State<_LoginDialog> {
     );
     if (!mounted) return;
     if (ok) {
+      _password.clear();
       Navigator.pop(context, true);
       return;
     }
@@ -795,43 +817,55 @@ class _LoginDialogState extends State<_LoginDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('设备登录'),
-    content: SizedBox(
-      width: 450,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Caption('${widget.device.name} · ${widget.device.address}'),
-          const SizedBox(height: 12),
-          SecretField(
-            label: '设备管理密码',
-            controller: _password,
-            enabled: !_saving,
-          ),
-          const SizedBox(height: 12),
-          Notice(
-            widget.device.demo ? '模拟设备' : '本次登录会话',
-            widget.device.demo ? '演示灯具可以直接登录。' : '管理密码与会话保留在当前连接内。新登录会替换灯具旧会话。',
-          ),
-          if (_error case final error?) ...[
-            const SizedBox(height: 8),
-            Notice('登录失败', error, tone: Tone.error),
+  Widget build(BuildContext context) {
+    final device = widget.device;
+    final version = device.status['version']?.toString();
+    final hostname = device.status['hostname']?.toString();
+    final identity = [
+      device.name,
+      device.address,
+      if (hostname != null && hostname.isNotEmpty && hostname != device.address)
+        hostname,
+      if (version != null && version.isNotEmpty) version,
+    ].join(' · ');
+    return AlertDialog(
+      title: const Text('设备登录'),
+      content: SizedBox(
+        width: 450,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Caption(identity),
+            const SizedBox(height: 12),
+            SecretField(
+              label: '设备管理密码',
+              controller: _password,
+              enabled: !_saving,
+            ),
+            const SizedBox(height: 12),
+            Notice(
+              device.demo ? '模拟设备' : '本次登录会话',
+              device.demo ? '演示灯具可以直接登录。' : '管理密码与会话保留在当前连接内。新登录会替换灯具旧会话。',
+            ),
+            if (_error case final error?) ...[
+              const SizedBox(height: 8),
+              Notice('登录失败', error, tone: Tone.error),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
-    actions: [
-      DeskButton(
-        '取消',
-        onPressed: _saving ? null : () => Navigator.pop(context, false),
-      ),
-      DeskButton(
-        _saving ? '正在登录…' : '登录并管理 →',
-        primary: true,
-        onPressed: _saving ? null : _login,
-      ),
-    ],
-  );
+      actions: [
+        DeskButton(
+          '取消',
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+        ),
+        DeskButton(
+          _saving ? '正在登录…' : '登录并管理 →',
+          primary: true,
+          onPressed: _saving ? null : _login,
+        ),
+      ],
+    );
+  }
 }

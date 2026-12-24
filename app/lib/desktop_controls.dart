@@ -11,6 +11,7 @@ Tone linkTone(LampController controller) {
   if (controller.linkLabel.startsWith('模拟')) return Tone.warning;
   if (controller.connected) return Tone.success;
   if (controller.bleOnly || controller.connecting) return Tone.info;
+  if (controller.current == null) return Tone.neutral;
   return controller.current?.online == true ? Tone.warning : Tone.error;
 }
 
@@ -24,14 +25,31 @@ class LinkBadge extends StatelessWidget {
 
 String supplyLabel(LampState? lamp) {
   final power = lamp?.power;
-  if (power == null || power.isEmpty) return '等待灯具状态';
-  final voltage = power['requested_mv'];
-  final limited = power['scale_ppm'];
-  if (limited is num && limited < 1000000) return '供电限亮';
-  if (voltage is num && voltage > 0) {
-    return 'PD ${voltage / 1000 == (voltage / 1000).truncate() ? (voltage / 1000).truncate() : voltage / 1000} V 供电正常';
+  if (lamp == null || power == null || power.isEmpty) return '等待灯具状态';
+  switch (lamp.supplyKind) {
+    case SupplyKind.limited:
+      return '供电限亮';
+    case SupplyKind.unset:
+      return '待设置灯具功率';
+    case SupplyKind.weak:
+      return '当前供电仅支持维护';
+    case SupplyKind.waiting:
+      return '正在等待供电稳定';
+    case SupplyKind.fault:
+      return '灯光输出保护已触发';
+    case SupplyKind.unavailable:
+      return '供电状态以设备回读为准';
+    case SupplyKind.normal:
+      final voltage = power['requested_mv'];
+      if (voltage is num && voltage > 0) {
+        final volts = voltage / 1000;
+        final text = volts == volts.truncate()
+            ? '${volts.truncate()}'
+            : volts.toStringAsFixed(1);
+        return 'PD $text V 供电正常';
+      }
+      return '供电正常';
   }
-  return '供电状态以设备回读为准';
 }
 
 /// The visible rail comes from the design tokens; Slider supplies input,
@@ -548,11 +566,17 @@ class _QuickPanelState extends State<QuickPanel> {
     final current = widget.controller.current;
     final devices = widget.controller.devices;
     final preferences = widget.showPreferences;
+    final lamp = widget.controller.lamp;
+    final supplyBlocked =
+        lamp != null &&
+        !lamp.on &&
+        !lamp.canStart &&
+        lamp.supplyKind != SupplyKind.normal &&
+        lamp.supplyKind != SupplyKind.limited;
     final showNotice =
         current?.powerUnset == true ||
         !widget.controller.connected ||
-        widget.controller.lamp?.on == false &&
-            widget.controller.lamp?.canStart == false;
+        supplyBlocked;
     return Material(
       color: t.surface,
       child: SizedBox.expand(
@@ -707,11 +731,12 @@ class _QuickPanelState extends State<QuickPanel> {
                                         child: Row(
                                           children: [
                                             Glyph(
-                                              device.powerUnset
+                                              !device.online
+                                                  ? 'device_red'
+                                                  : device.powerUnset ||
+                                                        !device.signedIn
                                                   ? 'device_yellow'
-                                                  : device.online
-                                                  ? 'device_green'
-                                                  : 'device_red',
+                                                  : 'device_green',
                                               themed: true,
                                             ),
                                             const SizedBox(width: 8),
@@ -750,14 +775,37 @@ class _QuickPanelState extends State<QuickPanel> {
                           const SizedBox(height: 9),
                           Notice(
                             widget.controller.lightMessage,
-                            current?.powerUnset == true ? '在设备管理中设置功率与亮度。' : '',
-                            tone: Tone.warning,
+                            current?.powerUnset == true
+                                ? '在设备管理中设置功率与亮度。'
+                                : '',
+                            tone:
+                                current != null &&
+                                    !current.online &&
+                                    !widget.controller.bleOnly
+                                ? Tone.error
+                                : Tone.warning,
                           ),
                           if (current?.powerUnset == true)
                             Align(
                               alignment: Alignment.centerRight,
                               child: DeskButton(
                                 '前往功率与亮度 →',
+                                quiet: true,
+                                accent: true,
+                                height: 30,
+                                onPressed: widget.onManage,
+                              ),
+                            )
+                          else if (!widget.controller.connected &&
+                              !widget.controller.bleOnly)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: DeskButton(
+                                current == null
+                                    ? '添加灯具 →'
+                                    : current.online && !current.signedIn
+                                    ? '前往登录 →'
+                                    : '打开设备管理 →',
                                 quiet: true,
                                 accent: true,
                                 height: 30,
@@ -771,8 +819,15 @@ class _QuickPanelState extends State<QuickPanel> {
                             Expanded(
                               child: Caption(
                                 widget.controller.connected
-                                    ? supplyLabel(current?.light)
-                                    : widget.controller.lightMessage,
+                                    ? (current?.light?.needsFastPoll == true
+                                          ? widget.controller.lightMessage
+                                          : supplyLabel(current?.light))
+                                    : (current?.address ??
+                                          widget
+                                              .controller
+                                              .preferences
+                                              .mode
+                                              .label),
                               ),
                             ),
                             DeskButton(

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 typedef Json = Map<String, dynamic>;
@@ -12,6 +13,16 @@ enum LinkMode {
 
   const LinkMode(this.label);
   final String label;
+}
+
+enum SupplyKind {
+  normal,
+  limited,
+  unset,
+  weak,
+  waiting,
+  fault,
+  unavailable,
 }
 
 class SavedLamp {
@@ -82,7 +93,18 @@ class LampState {
     this.max = 100,
     this.canStart = true,
     this.pending = false,
+    this.fading,
+    this.boot,
+    this.version,
+    this.appliedVersion,
+    this.sampleMs,
+    this.outputState,
+    this.outputEn,
     this.outputActive,
+    this.fixture = false,
+    this.warmCount,
+    this.coolCount,
+    this.period,
     this.power = const {},
   });
 
@@ -98,28 +120,173 @@ class LampState {
     final power = data['power'] is Json
         ? data['power'] as Json
         : <String, dynamic>{};
-    final output = data['output'];
+    final output = data['output'] is Json ? data['output'] as Json : null;
     final min = power['min_pct'];
     final max = power['max_pct'];
     final validRange =
         min is int && max is int && min >= 1 && max <= 100 && min < max;
+    final minPct = validRange ? min : 1;
+    final maxPct = validRange ? max : 100;
+    final outputState = output?['state']?.toString();
+    final fixture = output?['fixture'] == true;
+    final period = output?['period'] is int ? output!['period'] as int : null;
+    final kind = _classifySupply(
+      power,
+      outputState: outputState,
+      period: period,
+      maxPct: maxPct,
+    );
+    final sample = power['pwm_cap_counts'] is int;
+    final localStart = power['local_start'] == true;
+    final canStart =
+        !fixture &&
+        !localStart &&
+        (!sample || power['web_start_ready'] == true) &&
+        (kind == SupplyKind.normal || kind == SupplyKind.limited);
     return LampState(
       on: on,
-      brightness: validRange ? brightness.clamp(min, max) : brightness,
+      brightness: brightness.clamp(minPct, maxPct),
       cct: (data['cct_k'] is int ? data['cct_k'] as int : 4000).clamp(
         2700,
         5000,
       ),
-      min: validRange ? min : 1,
-      max: validRange ? max : 100,
-      canStart: power['web_start_ready'] != false,
+      min: minPct,
+      max: maxPct,
+      canStart: canStart,
       pending: data['pending'] == true,
-      outputActive: output is Json && output['active'] is bool
-          ? output['active'] as bool
+      fading: data['fading'] is bool ? data['fading'] as bool : null,
+      boot: data['boot']?.toString(),
+      version: data['version'] is int ? data['version'] as int : null,
+      appliedVersion: output?['applied_version'] is int
+          ? output!['applied_version'] as int
           : null,
+      sampleMs: output?['sample_ms'] is int
+          ? output!['sample_ms'] as int
+          : null,
+      outputState: outputState,
+      outputEn: output?['en'] is bool ? output!['en'] as bool : null,
+      outputActive: output?['active'] is bool ? output!['active'] as bool : null,
+      fixture: fixture,
+      warmCount: output?['warm_count'] is int
+          ? output!['warm_count'] as int
+          : null,
+      coolCount: output?['cool_count'] is int
+          ? output!['cool_count'] as int
+          : null,
+      period: period,
       power: power,
     );
   }
+
+  static SupplyKind _classifySupply(
+    Json power, {
+    String? outputState,
+    int? period,
+    int maxPct = 100,
+  }) {
+    if (power.isEmpty) return SupplyKind.unavailable;
+    final reason = power['reason']?.toString();
+    final pd = power['pd_state']?.toString();
+    final sample = power['pwm_cap_counts'] is int;
+    final starting =
+        outputState == 'boost_start' && power['sample_source_ready'] == true;
+    if (outputState == 'board_fault' ||
+        outputState == 'en_lost' ||
+        outputState == 'backoff' ||
+        reason == 'board_fault' ||
+        reason == 'invalid' ||
+        pd == 'board_error') {
+      return SupplyKind.fault;
+    }
+    if (outputState == 'unavailable' ||
+        reason == 'stale' ||
+        reason == 'unavailable' ||
+        pd == 'stale' ||
+        pd == 'i2c_error' ||
+        pd == 'write_error') {
+      return SupplyKind.unavailable;
+    }
+    if (reason == 'lamp_input_unset') return SupplyKind.unset;
+    if (pd == 'starting' ||
+        pd == 'settling' ||
+        pd == 'requesting' ||
+        pd == 'verifying' ||
+        outputState == 'stabilizing' ||
+        (!starting &&
+            (outputState == 'boost_start' || reason == 'sample_stabilizing'))) {
+      return SupplyKind.waiting;
+    }
+    if (reason == 'sample_source_required' ||
+        reason == 'no_pd' ||
+        reason == 'no_budget' ||
+        reason == 'over_3a' ||
+        (sample &&
+            ((power['pwm_cap_counts'] as int) <= 0 ||
+                (power['input_budget_mw'] as num? ?? 0) <= 0))) {
+      return SupplyKind.weak;
+    }
+    if (sample && power['sample_source_ready'] != true) {
+      return SupplyKind.waiting;
+    }
+    if (reason == 'uncalibrated' || reason == 'no_voltage_floor') {
+      return SupplyKind.unavailable;
+    }
+    final limitedByReason =
+        reason == 'lamp_input_limit' ||
+        reason == 'power_limit' ||
+        reason == 'phase_limit' ||
+        reason == 'min_pulse';
+    if (limitedByReason) return SupplyKind.limited;
+    if (sample && period != null && period > 318) {
+      final cap = power['pwm_cap_counts'] as int;
+      if (cap > 0 && cap < period) {
+        final low = math.pow(318 / period, 1 / 2.2);
+        final level = (math.pow(cap / period, 1 / 2.2) - low) / (1 - low);
+        final capPct = (100 * level).round().clamp(0, 100);
+        if (capPct < maxPct) return SupplyKind.limited;
+      }
+      return SupplyKind.normal;
+    }
+    if (reason == null && (power['scale_ppm'] as num? ?? 1000000) < 1000000) {
+      return SupplyKind.limited;
+    }
+    return SupplyKind.normal;
+  }
+
+  SupplyKind get supplyKind => _classifySupply(
+    power,
+    outputState: outputState,
+    period: period,
+    maxPct: max,
+  );
+
+  bool get isPowerLimited => supplyKind == SupplyKind.limited;
+
+  bool get needsFastPoll {
+    final kind = supplyKind;
+    return pending ||
+        fading == true ||
+        outputState == 'boost_start' ||
+        (on && outputActive == false) ||
+        (!on && (outputActive == true || outputEn == true)) ||
+        (!on &&
+            !canStart &&
+            (kind == SupplyKind.normal || kind == SupplyKind.limited));
+  }
+
+  bool get outputConfirmed =>
+      !pending && outputActive == on && (on || outputEn != true);
+
+  String get protocolLabel => switch (power['protocol']?.toString()) {
+    'pd' => 'USB PD',
+    'epr' => 'USB PD EPR',
+    'qc2' => 'QC 2.0',
+    'qc3' => 'QC 3.0',
+    'bc' => 'USB BC',
+    'unknown' => '未知',
+    final value? when value.isNotEmpty => value,
+    _ => '—',
+  };
 
   LampState change({
     bool? on,
@@ -139,7 +306,19 @@ class LampState {
       min: min ?? this.min,
       max: max ?? this.max,
       canStart: canStart ?? this.canStart,
+      pending: false,
+      fading: false,
+      boot: boot,
+      version: version,
+      appliedVersion: appliedVersion,
+      sampleMs: sampleMs,
+      outputState: (on ?? this.on) ? 'running' : 'idle',
+      outputEn: on ?? outputEn ?? this.on,
       outputActive: on ?? outputActive,
+      fixture: fixture,
+      warmCount: warmCount,
+      coolCount: coolCount,
+      period: period,
       power: power,
     );
   }
@@ -151,7 +330,18 @@ class LampState {
   final int max;
   final bool canStart;
   final bool pending;
+  final bool? fading;
+  final String? boot;
+  final int? version;
+  final int? appliedVersion;
+  final int? sampleMs;
+  final String? outputState;
+  final bool? outputEn;
   final bool? outputActive;
+  final bool fixture;
+  final int? warmCount;
+  final int? coolCount;
+  final int? period;
   final Json power;
 }
 
@@ -164,6 +354,7 @@ class LampException implements Exception {
 
 String lampError(Object error) => switch (error) {
   LampException(:final message) => message,
+  TimeoutException() => '灯具响应超时，请检查局域网连接',
   FormatException() => '灯具返回了无法识别的数据',
   _ => '无法连接灯具，请检查局域网和设备地址',
 };
@@ -215,16 +406,24 @@ class FirmwareImage {
 }
 
 class LanLamp {
-  LanLamp(String address)
+  LanLamp(String address, {Duration timeout = _defaultTimeout})
     : _base = parseAddress(address),
-      _client = HttpClient()..connectionTimeout = _timeout;
+      _timeout = timeout,
+      _client = HttpClient() {
+    _client.connectionTimeout = timeout;
+    _client.idleTimeout = const Duration(seconds: 10);
+    _client.maxConnectionsPerHost = 2;
+    _client.findProxy = (_) => 'DIRECT';
+  }
 
-  static const _timeout = Duration(seconds: 4);
+  static const _defaultTimeout = Duration(seconds: 4);
   final Uri _base;
+  final Duration _timeout;
   final HttpClient _client;
   String? _session;
   bool get authenticated => _session != null;
   String get address => _base.authority;
+  void clearSession() => _session = null;
 
   static Uri parseAddress(String address) {
     final input = address.trim();
@@ -238,7 +437,11 @@ class LanLamp {
         uri.hasFragment) {
       throw const LampException('请输入灯具的局域网主机名或 IP 地址');
     }
-    return uri;
+    return Uri(
+      scheme: 'http',
+      host: uri.host,
+      port: uri.hasPort && uri.port != 80 ? uri.port : null,
+    );
   }
 
   Future<Json> status() async {
@@ -329,30 +532,58 @@ class LanLamp {
   Future<Object?> _request(
     String endpoint, {
     Json? body,
-    Duration timeout = _timeout,
+    Duration? timeout,
   }) async {
-    final request = await _open(endpoint, write: body != null);
+    final effectiveTimeout = timeout ?? _timeout;
+    final request = await _open(
+      endpoint,
+      write: body != null,
+      timeout: effectiveTimeout,
+    );
     if (body != null) {
       request.headers.contentType = ContentType.json;
       final bytes = utf8.encode(jsonEncode(body));
       request.contentLength = bytes.length;
       request.add(bytes);
     }
-    return _finish(request, endpoint, timeout);
+    return _finish(request, endpoint, effectiveTimeout);
   }
 
   Future<HttpClientRequest> _open(
     String endpoint, {
     required bool write,
+    Duration? timeout,
   }) async {
     final request = await _client
         .openUrl(write ? 'POST' : 'GET', _base.replace(path: '/api/$endpoint'))
-        .timeout(_timeout);
+        .timeout(timeout ?? _timeout);
     request.followRedirects = false;
     request.headers.set('X-XH-Language', 'zh');
-    if (_session case final token?) request.headers.set('X-XH-Session', token);
+    if (endpoint != 'login') {
+      if (_session case final token?) {
+        request.headers.set('X-XH-Session', token);
+      }
+    }
     if (write) request.headers.set('X-XH-Request', '1');
     return request;
+  }
+
+  static String? _parseErrorBody(String content) {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final json = jsonDecode(trimmed);
+      if (json is Json) {
+        final msg = (json['error'] ?? json['message'])?.toString().trim();
+        if (msg != null && msg.isNotEmpty) return msg;
+      }
+    } on FormatException {
+      // Firmware errors use text/plain; avoid surfacing raw HTML responses.
+      if (!trimmed.startsWith('<') && trimmed.length <= 240) {
+        return trimmed;
+      }
+    }
+    return null;
   }
 
   Future<Object?> _finish(
@@ -372,21 +603,17 @@ class LanLamp {
     if (code == 401) {
       if (endpoint != 'login') _session = null;
       throw LampException(
-        endpoint == 'login' ? '管理密码错误' : '会话已失效，请重新连接',
+        endpoint == 'login'
+            ? (_parseErrorBody(content) ?? '管理密码错误')
+            : '会话已失效，请重新登录',
         status: code,
       );
     }
     if (code != 200) {
-      String? error;
-      try {
-        final json = jsonDecode(content);
-        if (json is Json) {
-          error = (json['error'] ?? json['message'])?.toString();
-        }
-      } on FormatException {
-        // Fall back to the HTTP status.
-      }
-      throw LampException(error ?? '灯具返回 HTTP $code', status: code);
+      throw LampException(
+        _parseErrorBody(content) ?? '灯具返回 HTTP $code',
+        status: code,
+      );
     }
     return jsonDecode(content);
   }

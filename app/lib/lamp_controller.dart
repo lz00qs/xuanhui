@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'discovery.dart';
 import 'lamp_connection.dart';
 
 class DesktopLamp {
@@ -13,7 +14,8 @@ class DesktopLamp {
     this.online = false,
     this.light,
     this.status = const {},
-  }) : session = demo ? null : LanLamp(address);
+    LanLamp? session,
+  }) : session = demo ? null : (session ?? LanLamp(address));
 
   final String name;
   final String address;
@@ -34,7 +36,8 @@ class DesktopLamp {
   bool get configured => status['configured'] != false;
   bool get signedIn => demo || session?.authenticated == true;
   Json? get powerConfig => status['lamp_power'] as Json?;
-  bool get powerUnset => powerConfig?['full_mw'] == 0;
+  bool get powerUnset =>
+      powerConfig?['full_mw'] == 0 || light?.supplyKind == SupplyKind.unset;
 }
 
 enum UpdateStage {
@@ -79,7 +82,16 @@ class FirmwareRun {
 }
 
 class LampController extends ChangeNotifier {
-  LampController(this.preferences, {this.savePreferences}) {
+  LampController(
+    this.preferences, {
+    this.savePreferences,
+    LanLamp Function(String address)? createSession,
+    Future<List<SavedLamp>> Function()? discoverLan,
+    this.pollInterval = const Duration(seconds: 1),
+    this.fastPollInterval = const Duration(milliseconds: 240),
+    this.coalesceInterval = const Duration(milliseconds: 120),
+  }) : _createSession = createSession ?? LanLamp.new,
+       discoverLan = discoverLan ?? discoverLanLamps {
     for (final device in preferences.devices) {
       try {
         final address = LanLamp.parseAddress(
@@ -87,7 +99,11 @@ class LampController extends ChangeNotifier {
         ).authority.toLowerCase();
         _saved.putIfAbsent(
           address,
-          () => DesktopLamp(name: device.name, address: address),
+          () => DesktopLamp(
+            name: device.name,
+            address: address,
+            session: _createSession(address),
+          ),
         );
       } on LampException {
         // Ignore malformed historical addresses.
@@ -98,13 +114,17 @@ class LampController extends ChangeNotifier {
         final address = LanLamp.parseAddress(
           preferences.address,
         ).authority.toLowerCase();
-        _saved[address] = DesktopLamp(name: '玄晖', address: address);
+        _saved[address] = DesktopLamp(
+          name: '玄晖',
+          address: address,
+          session: _createSession(address),
+        );
       } on LampException {
         // An empty catalogue can be repaired by adding a lamp.
       }
     }
     if (!preferences.demo) {
-      _selected = _saved[preferences.address] ?? _saved.values.firstOrNull;
+      _selected = _preferredSavedLamp();
     }
   }
 
@@ -133,6 +153,8 @@ class LampController extends ChangeNotifier {
         on: on,
         brightness: brightness,
         canStart: configured,
+        outputState: on ? 'running' : 'idle',
+        outputEn: on,
         outputActive: on,
         power: _demoPower,
       ),
@@ -174,12 +196,20 @@ class LampController extends ChangeNotifier {
   int _demoSelected = 0;
   PanelPreferences preferences;
   final Future<void> Function(PanelPreferences)? savePreferences;
+  final LanLamp Function(String address) _createSession;
+  final Future<List<SavedLamp>> Function() discoverLan;
+  final Duration pollInterval;
+  final Duration fastPollInterval;
+  final Duration coalesceInterval;
 
   Timer? _sliderTimer;
   Timer? _pollTimer;
   bool _visible = false;
   bool _disposed = false;
   bool _requestInFlight = false;
+  bool _reconcileNeeded = false;
+  bool _preserveErrorOnReconcile = false;
+  int _postWriteChecksRemaining = 0;
   int _generation = 0;
   int _brightnessEdit = 0;
   int _cctEdit = 0;
@@ -192,6 +222,16 @@ class LampController extends ChangeNotifier {
   String? _error;
   String? operation;
   FirmwareRun? firmwareRun;
+
+  DesktopLamp? _preferredSavedLamp() {
+    String? key;
+    try {
+      key = LanLamp.parseAddress(preferences.address).authority.toLowerCase();
+    } on LampException {
+      key = preferences.address.trim().toLowerCase();
+    }
+    return _saved[key] ?? _saved.values.firstOrNull;
+  }
 
   List<DesktopLamp> get devices =>
       preferences.demo ? _demoDevices : _saved.values.toList(growable: false);
@@ -208,16 +248,22 @@ class LampController extends ChangeNotifier {
   bool get adminAvailable =>
       connected && (!preferences.demo || preferences.mode != LinkMode.ble);
   bool get canAdjust =>
-      connected && !busy && lamp?.on == true && !_powerPending;
+      connected &&
+      !busy &&
+      !_reconcileNeeded &&
+      lamp?.on == true &&
+      !_powerPending;
   bool get canToggle =>
       connected &&
       !busy &&
+      !_reconcileNeeded &&
       !_powerPending &&
       (lamp?.on == true || lamp?.canStart == true);
   String? get error => _error;
   String get linkLabel {
     if (connecting) return '正在连接 LAN';
     if (bleOnly) return '仅 BLE（待固件支持）';
+    if (current == null) return '未添加设备';
     if (current?.online != true) return '离线';
     if (preferences.demo) {
       return preferences.mode == LinkMode.ble ? '模拟 · BLE' : '模拟 · LAN';
@@ -229,10 +275,24 @@ class LampController extends ChangeNotifier {
     if (_error case final error?) return error;
     if (operation case final label?) return label;
     if (bleOnly) return '实机 BLE 需要灯端 GATT 支持';
-    if (!connected) return '设备离线或待登录';
+    if (current == null) return '请先在设备管理中添加灯具';
+    if (current?.online != true) return '设备离线，请检查局域网和电源';
+    if (current?.signedIn != true) return '设备在线，请登录后控灯';
     if (current?.powerUnset == true) return '未配置灯具功率，暂不可开灯';
     if (_powerPending || lamp?.pending == true) return '正在同步灯具状态';
-    if (lamp?.on == false && lamp?.canStart == false) return '当前供电条件暂不可开灯';
+    if (lamp?.on == true && lamp?.outputActive == false) {
+      return '正在开启灯光，等待输出确认';
+    }
+    if (lamp?.on == false &&
+        (lamp?.outputActive == true || lamp?.outputEn == true)) {
+      return '正在关闭灯光，等待输出确认';
+    }
+    if (lamp?.on == false && lamp?.canStart == false) {
+      final kind = lamp?.supplyKind;
+      return kind == SupplyKind.normal || kind == SupplyKind.limited
+          ? '正在等待灯具就绪'
+          : '当前供电条件暂不可开灯';
+    }
     return lamp?.on == true ? '灯已开启' : '灯已关闭，保留亮度与色温';
   }
 
@@ -243,15 +303,47 @@ class LampController extends ChangeNotifier {
   void setVisible(bool visible) {
     _visible = visible;
     _pollTimer?.cancel();
+    _pollTimer = null;
     if (visible) {
       unawaited(refresh());
-      _pollTimer = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => unawaited(refresh()),
-      );
+      _schedulePoll();
     } else {
       _flush();
     }
+  }
+
+  void _schedulePoll() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    final device = current;
+    if (_disposed ||
+        bleOnly ||
+        busy ||
+        _requestInFlight ||
+        device == null ||
+        device.session == null) {
+      return;
+    }
+    if (_reconcileNeeded) {
+      final generation = _generation;
+      _pollTimer = Timer(Duration.zero, () {
+        if (!_disposed && _generation == generation) {
+          unawaited(refresh(reconcile: true));
+        }
+      });
+      return;
+    }
+    final fast =
+        device.signedIn && (lamp?.needsFastPoll == true || _powerPending);
+    if (!_visible && !(fast && _postWriteChecksRemaining > 0)) return;
+    final delay = fast ? fastPollInterval : pollInterval;
+    final generation = _generation;
+    _pollTimer = Timer(delay, () {
+      if (_disposed || _generation != generation) return;
+      final followUp = !_visible && _postWriteChecksRemaining > 0;
+      if (followUp) _postWriteChecksRemaining--;
+      unawaited(refresh(reconcile: followUp));
+    });
   }
 
   void select(DesktopLamp device) {
@@ -265,6 +357,7 @@ class LampController extends ChangeNotifier {
     }
     _emit();
     unawaited(refresh());
+    _schedulePoll();
   }
 
   Future<void> updatePreferences(LinkMode mode, bool demo) async {
@@ -276,9 +369,13 @@ class LampController extends ChangeNotifier {
       address: preferences.address,
       devices: preferences.devices,
     );
+    if (!demo && _selected == null && _saved.isNotEmpty) {
+      _selected = _preferredSavedLamp();
+    }
     _emit();
     await _persist();
     unawaited(refresh());
+    _schedulePoll();
   }
 
   Future<void> _persist() async {
@@ -312,10 +409,16 @@ class LampController extends ChangeNotifier {
       }
       final address = LanLamp.parseAddress(input).authority.toLowerCase();
       final existing = _saved[address];
-      final session = existing?.session ?? LanLamp(address);
+      final session = existing?.session ?? _createSession(address);
       try {
         final status = await session.status();
-        candidate = existing ?? DesktopLamp(name: '玄晖', address: address);
+        candidate =
+            existing ??
+            DesktopLamp(
+              name: '玄晖',
+              address: address,
+              session: _createSession(address),
+            );
         candidate!
           ..status = status
           ..online = true;
@@ -345,84 +448,187 @@ class LampController extends ChangeNotifier {
         await _persist();
       }
     });
+    if (result) _schedulePoll();
     return result;
   }
 
-  Future<void> refresh({bool details = false}) async {
+  bool _applyLightState(
+    DesktopLamp device,
+    LampState next, {
+    required bool polled,
+  }) {
+    final prev = device.light;
+    final restarted =
+        prev != null &&
+        prev.boot != null &&
+        next.boot != null &&
+        prev.boot != next.boot;
+    if (restarted) {
+      _discardEdits();
+    }
+    final stale =
+        prev != null &&
+        !restarted &&
+        prev.version != null &&
+        next.version != null &&
+        (next.version! < prev.version! ||
+            (next.version == prev.version &&
+                prev.sampleMs != null &&
+                next.sampleMs != null &&
+                next.sampleMs! < prev.sampleMs!));
+    if (_queuedPower == true &&
+        (stale ||
+            next.on ||
+            !next.canStart ||
+            (polled && prev?.version != next.version))) {
+      _queuedPower = null;
+      _powerPending = false;
+    }
+    if (stale) return restarted;
+    device.light = next;
+    final powerConfig = device.status['lamp_power'];
+    if (powerConfig is Json &&
+        next.power['min_pct'] is int &&
+        next.power['max_pct'] is int) {
+      powerConfig['min_pct'] = next.min;
+      powerConfig['max_pct'] = next.max;
+    }
+    if (!next.needsFastPoll) _postWriteChecksRemaining = 0;
+    return restarted;
+  }
+
+  void _handleSessionExpired(DesktopLamp device, Object error) {
+    device.session?.clearSession();
+    device.online = true;
+    device.homeKit = null;
+    device.maintenance = null;
+    _discardEdits();
+    _reconcileNeeded = false;
+    _preserveErrorOnReconcile = false;
+    _postWriteChecksRemaining = 0;
+    _error = lampError(error);
+  }
+
+  Future<void> refresh({bool details = false, bool reconcile = false}) async {
     final device = current;
     final session = device?.session;
-    if (!(_visible || details) ||
+    if (!(_visible || details || reconcile) ||
         device == null ||
         session == null ||
         bleOnly ||
         busy ||
         _requestInFlight ||
-        _sliderTimer != null) {
+        (!reconcile && _sliderTimer != null)) {
       return;
     }
-    if (!details && !device.signedIn && device.online) return;
     final generation = _generation;
+    final wasOnline = device.online;
+    final preserveError = _preserveErrorOnReconcile;
+    _pollTimer?.cancel();
+    _pollTimer = null;
     _requestInFlight = true;
     try {
-      if (details || !device.online || !device.signedIn) {
+      if (details || !wasOnline || !device.signedIn) {
         final status = await session.status();
         if (_generation != generation) return;
         device.status = status;
+        device.online = true;
+        if (device.signedIn && status['authenticated'] == false) {
+          _handleSessionExpired(
+            device,
+            const LampException('会话已失效，请重新登录', status: 401),
+          );
+          return;
+        }
       }
       if (device.signedIn) {
         final state = await session.read();
         if (_generation != generation) return;
-        device.light = state;
+        device.online = true;
+        final restarted = _applyLightState(device, state, polled: true);
+        if (restarted) {
+          final status = await session.status();
+          if (_generation != generation) return;
+          device.status = status;
+        }
       }
-      if (!device.online) _error = null;
-      device.online = true;
+      _reconcileNeeded = false;
+      _preserveErrorOnReconcile = false;
+      if (!preserveError && (!wasOnline || reconcile || device.signedIn)) {
+        _error = null;
+      }
     } catch (error) {
       if (_generation != generation) return;
-      _discardEdits();
-      _error = lampError(error);
-      if (error is! LampException || error.status != 401) device.online = false;
+      if (error is LampException && error.sessionExpired) {
+        _handleSessionExpired(device, error);
+      } else {
+        _discardEdits();
+        _reconcileNeeded = false;
+        _preserveErrorOnReconcile = false;
+        _postWriteChecksRemaining = 0;
+        _error = lampError(error);
+        if (error is! LampException) device.online = false;
+      }
     } finally {
       if (_generation == generation) {
         _requestInFlight = false;
         _emit();
-        unawaited(_drain());
+        if (_queuedBrightness != null ||
+            _queuedCct != null ||
+            _queuedPower != null) {
+          unawaited(_drain());
+        } else {
+          _schedulePoll();
+        }
       }
     }
   }
 
   void previewBrightness(int value) {
     if (!canAdjust) return;
+    final min = lamp?.min ?? 1;
+    final max = lamp?.max ?? 100;
+    final clamped = value.clamp(min, max);
     _brightnessEdit++;
-    _sliderValue = _queuedBrightness = value;
+    _sliderValue = _queuedBrightness = clamped;
     _schedule();
   }
 
   void previewCct(int value) {
     if (!canAdjust) return;
+    final clamped = value.clamp(2700, 5000);
     _cctEdit++;
-    _cctValue = _queuedCct = value;
+    _cctValue = _queuedCct = clamped;
     _schedule();
   }
 
   void _schedule() {
-    _sliderTimer ??= Timer(const Duration(milliseconds: 120), _flush);
+    _sliderTimer ??= Timer(coalesceInterval, _flush);
     _emit();
   }
 
   void commitBrightness(int value) {
     if (!canAdjust) return;
-    if (value != brightness) previewBrightness(value);
+    final min = lamp?.min ?? 1;
+    final max = lamp?.max ?? 100;
+    final clamped = value.clamp(min, max);
+    if (clamped != brightness) previewBrightness(clamped);
     _flush();
   }
 
   void commitCct(int value) {
     if (!canAdjust) return;
-    if (value != cct) previewCct(value);
+    final clamped = value.clamp(2700, 5000);
+    if (clamped != cct) previewCct(clamped);
     _flush();
   }
 
   void togglePower() {
     if (!canToggle) return;
+    _sliderTimer?.cancel();
+    _sliderTimer = null;
+    _queuedBrightness = _queuedCct = null;
+    _sliderValue = _cctValue = null;
     _queuedPower = !(lamp?.on ?? false);
     _powerPending = true;
     _flush();
@@ -439,6 +645,7 @@ class LampController extends ChangeNotifier {
     final device = current;
     if (busy ||
         _requestInFlight ||
+        _reconcileNeeded ||
         _sliderTimer != null ||
         !connected ||
         device == null) {
@@ -447,12 +654,17 @@ class LampController extends ChangeNotifier {
     final brightness = _queuedBrightness;
     final cct = _queuedCct;
     final power = _queuedPower;
-    if (brightness == null && cct == null && power == null) return;
+    if (brightness == null && cct == null && power == null) {
+      _schedulePoll();
+      return;
+    }
     final generation = _generation;
     final brightnessEdit = _brightnessEdit;
     final cctEdit = _cctEdit;
     _queuedBrightness = _queuedCct = null;
     _queuedPower = null;
+    _pollTimer?.cancel();
+    _pollTimer = null;
     _requestInFlight = true;
     try {
       final state = device.demo
@@ -470,21 +682,43 @@ class LampController extends ChangeNotifier {
               cct: cct,
             );
       if (generation != _generation) return;
-      device.light = state;
+      if (state != null) {
+        _applyLightState(device, state, polled: false);
+        if (!device.demo && state.needsFastPoll) {
+          _postWriteChecksRemaining = 12;
+        }
+      }
       if (brightnessEdit == _brightnessEdit) _sliderValue = null;
       if (cctEdit == _cctEdit) _cctValue = null;
       if (power != null) _powerPending = false;
       _error = null;
     } catch (error) {
       if (generation != _generation) return;
-      _discardEdits();
-      _error = lampError(error);
-      if (error is! LampException) device.online = false;
+      if (error is LampException && error.sessionExpired) {
+        _handleSessionExpired(device, error);
+      } else {
+        // Never auto-replay a failed or timed-out write; read back the lamp's
+        // current state first so local wheel / HomeKit changes are preserved.
+        _discardEdits();
+        _error = lampError(error);
+        if (!device.demo) {
+          _reconcileNeeded = true;
+          _preserveErrorOnReconcile = error is LampException;
+        }
+      }
     } finally {
       if (generation == _generation) {
         _requestInFlight = false;
         _emit();
-        unawaited(_drain());
+        if (_reconcileNeeded) {
+          unawaited(refresh(reconcile: true));
+        } else if (_queuedBrightness != null ||
+            _queuedCct != null ||
+            _queuedPower != null) {
+          unawaited(_drain());
+        } else {
+          _schedulePoll();
+        }
       }
     }
   }
@@ -494,6 +728,8 @@ class LampController extends ChangeNotifier {
     operation = label;
     _error = null;
     _discardEdits();
+    _pollTimer?.cancel();
+    _pollTimer = null;
     _emit();
     try {
       // Let the current refresh or light write finish before issuing a config write.
@@ -504,11 +740,19 @@ class LampController extends ChangeNotifier {
       await action();
       return true;
     } catch (error) {
-      _error = lampError(error);
+      if (error is LampException &&
+          error.sessionExpired &&
+          current != null &&
+          !current!.demo) {
+        _handleSessionExpired(current!, error);
+      } else {
+        _error = lampError(error);
+      }
       return false;
     } finally {
       operation = null;
       _emit();
+      _schedulePoll();
     }
   }
 
@@ -516,7 +760,11 @@ class LampController extends ChangeNotifier {
     final device = current;
     if (device == null || device.demo || !device.signedIn) return false;
     return _manage('正在退出登录', () async {
-      await device.session!.logout();
+      try {
+        await device.session!.logout();
+      } on LampException catch (error) {
+        if (!error.sessionExpired) rethrow;
+      }
       device.light = null;
       device.homeKit = device.maintenance = null;
     });
@@ -822,6 +1070,11 @@ class LampController extends ChangeNotifier {
     _generation++;
     _error = null;
     _requestInFlight = false;
+    _reconcileNeeded = false;
+    _preserveErrorOnReconcile = false;
+    _postWriteChecksRemaining = 0;
+    _pollTimer?.cancel();
+    _pollTimer = null;
     _discardEdits();
   }
 
@@ -830,6 +1083,7 @@ class LampController extends ChangeNotifier {
     _disposed = true;
     _generation++;
     _pollTimer?.cancel();
+    _pollTimer = null;
     _discardEdits();
     for (final device in _saved.values) {
       device.session?.close();

@@ -9,6 +9,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   private var controller: FlutterViewController?
   private var quickHeight: CGFloat = 238
   private var outsideClickMonitor: Any?
+  private var activeDiscoveries: [BonjourLanDiscovery] = []
 
   private lazy var quickPanel: NSPanel = {
     let panel = NSPanel(
@@ -88,6 +89,20 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
         self.showManagement()
       case "showQuick":
         self.showPanel()
+      case "discoverLan":
+        let discovery = BonjourLanDiscovery()
+        self.activeDiscoveries.append(discovery)
+        discovery.start { [weak self, weak discovery] services, error in
+          if let discovery = discovery {
+            self?.activeDiscoveries.removeAll { $0 === discovery }
+          }
+          if let error = error {
+            result(FlutterError(code: "mdns_failed", message: error, details: nil))
+          } else {
+            result(services)
+          }
+        }
+        return
       case "windowAction":
         switch call.arguments as? String {
         case "close": self.manager.performClose(nil)
@@ -225,5 +240,65 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
+  }
+}
+
+private final class BonjourLanDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+  private let browser = NetServiceBrowser()
+  private var pending: [NetService] = []
+  private var found: [String: [String: Any]] = [:]
+  private var completion: (([[String: Any]], String?) -> Void)?
+  private var timer: DispatchWorkItem?
+
+  func start(completion: @escaping ([[String: Any]], String?) -> Void) {
+    self.completion = completion
+    browser.delegate = self
+    let finishTask = DispatchWorkItem { [weak self] in
+      self?.finish(error: nil)
+    }
+    timer = finishTask
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: finishTask)
+    browser.searchForServices(ofType: "_http._tcp.", inDomain: "local.")
+  }
+
+  private func finish(error: String?) {
+    guard let done = completion else { return }
+    completion = nil
+    timer?.cancel()
+    timer = nil
+    browser.stop()
+    browser.delegate = nil
+    for service in pending {
+      service.stop()
+      service.delegate = nil
+    }
+    pending.removeAll()
+    let items = Array(found.values)
+    done(items, error)
+  }
+
+  func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+    service.delegate = self
+    pending.append(service)
+    service.resolve(withTimeout: 1.5)
+  }
+
+  func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
+    let code = errorDict[NetService.errorCode]?.intValue ?? -1
+    finish(error: "Bonjour scan failed (\(code))")
+  }
+
+  func netServiceDidResolveAddress(_ sender: NetService) {
+    guard let rawHost = sender.hostName?.trimmingCharacters(in: CharacterSet(charactersIn: ".")) else {
+      return
+    }
+    let host = rawHost.lowercased()
+    let port = sender.port > 0 ? sender.port : 80
+    let key = "\(host):\(port)"
+    found[key] = [
+      "name": sender.name,
+      "host": host,
+      "port": port,
+    ]
   }
 }

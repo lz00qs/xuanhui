@@ -130,7 +130,8 @@ class OverviewPage extends StatelessWidget {
     final state = device.light;
     final power = state?.power ?? const <String, dynamic>{};
     final powerConfig = device.powerConfig;
-    final limited = (power['scale_ppm'] as num? ?? 1000000) < 1000000;
+    final kind = state?.supplyKind ?? SupplyKind.unavailable;
+    final limited = kind == SupplyKind.limited;
     final reason = power['reason']?.toString();
     final suffix = device.status['slot'] == null
         ? ''
@@ -142,6 +143,40 @@ class OverviewPage extends StatelessWidget {
       ('局域网地址', device.ip),
       ('运行固件', '${device.status['version'] ?? '—'}$suffix'),
     ];
+    final (supplyBadge, supplyTone) = switch (kind) {
+      _ when power.isEmpty => ('待回读', Tone.info),
+      SupplyKind.normal => ('供电正常', Tone.success),
+      SupplyKind.limited => ('供电限亮', Tone.warning),
+      SupplyKind.unset => ('待设置', Tone.warning),
+      SupplyKind.weak => ('仅维护', Tone.warning),
+      SupplyKind.waiting => ('等待供电', Tone.info),
+      SupplyKind.fault => ('输出异常', Tone.error),
+      SupplyKind.unavailable => ('待回读', Tone.info),
+    };
+    final limitText = power.isEmpty
+        ? '—'
+        : switch (kind) {
+            SupplyKind.normal => '未限亮',
+            SupplyKind.limited => switch (reason) {
+              'lamp_input_limit' => '输入功率预算',
+              'power_limit' => '供电预算',
+              'phase_limit' => '错相上限',
+              'min_pulse' => '最小脉宽',
+              _ => '供电受限',
+            },
+            SupplyKind.unset => '待设置灯具功率',
+            SupplyKind.weak => '供电不足（仅维护）',
+            SupplyKind.waiting => '等待供电稳定',
+            SupplyKind.fault => '输出保护已触发',
+            SupplyKind.unavailable => switch (reason) {
+              'uncalibrated' => '未标定功率',
+              _ => '—',
+            },
+          };
+    final showOverviewNotice =
+        device.powerUnset ||
+        limited ||
+        (!controller.connected && controller.error == null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -177,7 +212,7 @@ class OverviewPage extends StatelessWidget {
             ],
           ),
         ),
-        if (device.powerUnset || !controller.connected || limited) ...[
+        if (showOverviewNotice) ...[
           const SizedBox(height: 16),
           Notice(
             device.powerUnset
@@ -189,8 +224,12 @@ class OverviewPage extends StatelessWidget {
                 ? '设置满亮、待机功率和亮度范围后即可点灯。'
                 : limited
                 ? '当前输出受供电预算限制，目标亮度和色温仍会保留。'
+                : device.online && !device.signedIn
+                ? '设备当前在线，输入管理密码登录后可控制灯光与修改配置。'
                 : '通过局域网连接灯具后可读取并修改设备配置。',
-            tone: Tone.warning,
+            tone: !device.online && !controller.bleOnly
+                ? Tone.error
+                : Tone.warning,
           ),
         ],
         const SizedBox(height: 16),
@@ -258,11 +297,19 @@ class OverviewPage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                const Caption('拖动色温滑杆可在 2700–5000 K 间连续调节。'),
+                Caption(
+                  controller.connected
+                      ? '${controller.lightMessage} · 拖动色温滑杆可在 2700–5000 K 间连续调节。'
+                      : '拖动色温滑杆可在 2700–5000 K 间连续调节。',
+                ),
                 if (!controller.connected) ...[
                   const SizedBox(height: 12),
                   DeskButton(
-                    controller.bleOnly ? '切换至 LAN' : '重新连接',
+                    controller.bleOnly
+                        ? '切换至 LAN'
+                        : device.online && !device.signedIn
+                        ? '登录设备'
+                        : '重新连接',
                     primary: true,
                     onPressed: connect,
                   ),
@@ -282,37 +329,19 @@ class OverviewPage extends StatelessWidget {
                         style: t.type(16, weight: FontWeight.w500),
                       ),
                     ),
-                    DeskBadge(
-                      power.isEmpty
-                          ? '待回读'
-                          : limited
-                          ? '供电限亮'
-                          : '供电正常',
-                      tone: limited ? Tone.warning : Tone.info,
-                    ),
+                    DeskBadge(supplyBadge, tone: supplyTone),
                   ],
                 ),
                 const SizedBox(height: 12),
                 readout(context, [
-                  ('供电协议', power['protocol']?.toString() ?? '—'),
+                  ('供电协议', state?.protocolLabel ?? '—'),
                   ('请求电压', unitValue(power, 'requested_mv', 1000, 'V')),
                   ('可用电流', unitValue(power, 'available_ma', 1000, 'A')),
                   (
                     '预计可用功率（估算）',
                     unitValue(power, 'input_budget_mw', 1000, 'W'),
                   ),
-                  (
-                    '限亮原因',
-                    limited
-                        ? switch (reason) {
-                            'lamp_input_unset' => '待设置灯具功率',
-                            'lamp_input_limit' => '输入功率预算',
-                            _ => '供电受限',
-                          }
-                        : power.isEmpty
-                        ? '—'
-                        : '未限亮',
-                  ),
+                  ('限亮原因', limitText),
                 ]),
                 const SizedBox(height: 12),
                 Container(

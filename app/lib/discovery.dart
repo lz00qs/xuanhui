@@ -1,15 +1,99 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 
 import 'lamp_connection.dart';
 
+const _discoveryChannel = MethodChannel('com.xuanhui.app/panel');
+final _xuanHuiHostPattern = RegExp(r'^xuanhui-hub(?:-[0-9a-f]{4})?\.local$');
+
+SavedLamp? discoveredLampFromService(
+  String target,
+  int port, {
+  String? name,
+}) {
+  final host = target.trim().replaceFirst(RegExp(r'\.$'), '').toLowerCase();
+  if (!_xuanHuiHostPattern.hasMatch(host)) return null;
+  final address = port <= 0 || port == 80 ? host : '$host:$port';
+  final label = name?.trim();
+  return SavedLamp(
+    label != null && label.isNotEmpty ? label : '玄晖 · 新发现灯具',
+    address,
+  );
+}
+
 Future<List<SavedLamp>> discoverLanLamps() async {
-  final mdns = MDnsClient();
-  await mdns.start();
+  if (Platform.isMacOS) {
+    try {
+      final raw = await _discoveryChannel.invokeMethod<List<Object?>>(
+        'discoverLan',
+      );
+      if (raw != null) {
+        final found = <String, SavedLamp>{};
+        for (final item in raw) {
+          if (item is Map) {
+            final host = item['host']?.toString() ?? '';
+            final port = item['port'] is int ? item['port'] as int : 80;
+            final name = item['name']?.toString();
+            final lamp = discoveredLampFromService(host, port, name: name);
+            if (lamp != null) found[lamp.address] = lamp;
+          }
+        }
+        return found.values.toList();
+      }
+    } on MissingPluginException {
+      // Fall back to direct mDNS lookup when the macOS host channel is absent.
+    } on FlutterError {
+      // Fall back when called outside an initialized Flutter binding.
+    }
+  }
+  return _discoverWithMdnsClient();
+}
+
+Future<List<SavedLamp>> _discoverWithMdnsClient() async {
+  final mdns = MDnsClient(
+    rawDatagramSocketFactory:
+        (
+          dynamic host,
+          int port, {
+          bool reuseAddress = true,
+          bool reusePort = true,
+          int ttl = 255,
+        }) {
+          return RawDatagramSocket.bind(
+            host,
+            port,
+            reuseAddress: reuseAddress,
+            reusePort: !Platform.isWindows && reusePort,
+            ttl: ttl,
+          );
+        },
+  );
+  await mdns.start(
+    onError: (_, _) {},
+    interfacesFactory: (type) async {
+      final all = await NetworkInterface.list(
+        includeLinkLocal: true,
+        type: type,
+        includeLoopback: false,
+      );
+      final preferred = all.where((iface) {
+        final name = iface.name.toLowerCase();
+        return !name.startsWith('utun') &&
+            !name.startsWith('llw') &&
+            !name.startsWith('awdl') &&
+            !name.startsWith('bridge');
+      }).toList();
+      return preferred.isNotEmpty ? preferred : all;
+    },
+  );
   try {
     final pointers = await mdns
         .lookup<PtrResourceRecord>(
           ResourceRecordQuery.serverPointer('_http._tcp.local'),
-          timeout: const Duration(milliseconds: 1200),
+          timeout: const Duration(milliseconds: 1800),
         )
         .toList();
     final names = pointers.map((p) => p.domainName).toSet();
@@ -18,19 +102,15 @@ Future<List<SavedLamp>> discoverLanLamps() async {
         return mdns
             .lookup<SrvResourceRecord>(
               ResourceRecordQuery.service(name),
-              timeout: const Duration(milliseconds: 900),
+              timeout: const Duration(milliseconds: 1000),
             )
             .toList();
       }),
     );
     final found = <String, SavedLamp>{};
     for (final srv in services.expand((group) => group)) {
-      final host = srv.target.replaceFirst(RegExp(r'\.$'), '').toLowerCase();
-      if (!RegExp(r'^xuanhui-hub(?:-[0-9a-f]{4})?\.local$').hasMatch(host)) {
-        continue;
-      }
-      final address = srv.port == 80 ? host : '$host:${srv.port}';
-      found[address] = SavedLamp('玄晖 · 新发现灯具', address);
+      final lamp = discoveredLampFromService(srv.target, srv.port);
+      if (lamp != null) found[lamp.address] = lamp;
     }
     return found.values.toList();
   } finally {
