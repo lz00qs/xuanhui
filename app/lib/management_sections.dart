@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:qr/qr.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'credential_store.dart';
 import 'design.dart';
 import 'desktop_controls.dart';
 import 'lamp_connection.dart';
@@ -579,11 +580,13 @@ class SecretField extends StatefulWidget {
     required this.controller,
     this.readOnly = false,
     this.enabled = true,
+    this.onSubmitted,
   });
   final String label;
   final TextEditingController controller;
   final bool readOnly;
   final bool enabled;
+  final VoidCallback? onSubmitted;
   @override
   State<SecretField> createState() => _SecretFieldState();
 }
@@ -602,6 +605,9 @@ class _SecretFieldState extends State<SecretField> {
         obscureText: _hidden,
         autocorrect: false,
         enableSuggestions: false,
+        onSubmitted: widget.onSubmitted == null
+            ? null
+            : (_) => widget.onSubmitted!(),
         decoration: InputDecoration(
           prefixIcon: const Center(
             widthFactor: 1,
@@ -636,6 +642,7 @@ class _NetworkPageState extends State<NetworkPage> {
   String? _result;
   String? _validation;
   bool _maintenance = false;
+  bool _rememberAdmin = true;
 
   @override
   void dispose() {
@@ -670,6 +677,7 @@ class _NetworkPageState extends State<NetworkPage> {
       ssid,
       _password.text,
       _admin.text,
+      rememberAdmin: _rememberAdmin,
     );
     if (!mounted) return;
     if (result != null) {
@@ -828,6 +836,37 @@ class _NetworkPageState extends State<NetworkPage> {
                       controller: _admin,
                       enabled: !busy,
                     ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: t.box(color: t.subtle, radius: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('记住此设备密码'),
+                                Caption(
+                                  '保存到${credentialStorageLabel()}，配网切回局域网后自动登录',
+                                ),
+                              ],
+                            ),
+                          ),
+                          DeskToggle(
+                            value: _rememberAdmin,
+                            label: '记住此设备密码',
+                            onChanged: busy
+                                ? null
+                                : (value) =>
+                                      setState(() => _rememberAdmin = value),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                   const SizedBox(height: 12),
                   Notice(
@@ -944,6 +983,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
   Future<void> _confirm(String title, String detail, Json change) async {
     final accepted = await showDialog<bool>(
       context: context,
+      useRootNavigator: false,
       builder: (context) => AlertDialog(
         title: Text(title),
         content: Text(detail),

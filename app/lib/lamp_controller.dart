@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'credential_store.dart';
 import 'discovery.dart';
 import 'lamp_connection.dart';
 
@@ -10,15 +11,21 @@ class DesktopLamp {
   DesktopLamp({
     required this.name,
     required this.address,
+    this.savedHostname,
+    this.savedIp,
     this.demo = false,
     this.online = false,
     this.light,
     this.status = const {},
     LanLamp? session,
-  }) : session = demo ? null : (session ?? LanLamp(address));
+  }) : session = demo ? null : (session ?? LanLamp(address)) {
+    this.session?.rememberIp(savedIp);
+  }
 
   final String name;
   final String address;
+  String? savedHostname;
+  String? savedIp;
   final bool demo;
   bool online;
   LampState? light;
@@ -26,11 +33,27 @@ class DesktopLamp {
   Json? homeKit;
   Json? maintenance;
   LanLamp? session;
+  bool hasSavedPassword = false;
+  bool autoLoginPaused = false;
+  bool _triedStoredToken = false;
+  DateTime? _lastAutoLoginAt;
+  String? _lastAutoLoginBoot;
+  String? _lastKnownBoot;
 
-  String get host => status['hostname']?.toString() ?? address;
+  String get host {
+    final live = status['hostname']?.toString();
+    if (live != null && live.isNotEmpty) return live;
+    if (savedHostname != null && savedHostname!.isNotEmpty) {
+      return savedHostname!;
+    }
+    return address;
+  }
+
   String get ip {
     final ip = status['ip'];
-    return ip is String && ip.isNotEmpty ? ip : address;
+    if (ip is String && ip.isNotEmpty) return ip;
+    if (savedIp != null && savedIp!.isNotEmpty) return savedIp!;
+    return address;
   }
 
   bool get configured => status['configured'] != false;
@@ -85,13 +108,18 @@ class LampController extends ChangeNotifier {
   LampController(
     this.preferences, {
     this.savePreferences,
+    CredentialStore? credentialStore,
     LanLamp Function(String address)? createSession,
     Future<List<SavedLamp>> Function()? discoverLan,
+    DateTime Function()? now,
     this.pollInterval = const Duration(seconds: 1),
     this.fastPollInterval = const Duration(milliseconds: 240),
     this.coalesceInterval = const Duration(milliseconds: 120),
-  }) : _createSession = createSession ?? LanLamp.new,
-       discoverLan = discoverLan ?? discoverLanLamps {
+    this.autoReloginCooldown = const Duration(seconds: 15),
+  }) : _credentialStore = credentialStore ?? const NoopCredentialStore(),
+       _createSession = createSession ?? LanLamp.new,
+       discoverLan = discoverLan ?? discoverLanLamps,
+       _now = now ?? DateTime.now {
     for (final device in preferences.devices) {
       try {
         final address = LanLamp.parseAddress(
@@ -102,6 +130,8 @@ class LampController extends ChangeNotifier {
           () => DesktopLamp(
             name: device.name,
             address: address,
+            savedHostname: device.hostname,
+            savedIp: device.ip,
             session: _createSession(address),
           ),
         );
@@ -203,11 +233,14 @@ class LampController extends ChangeNotifier {
   int _demoSelected = 0;
   PanelPreferences preferences;
   final Future<void> Function(PanelPreferences)? savePreferences;
+  final CredentialStore _credentialStore;
   final LanLamp Function(String address) _createSession;
   final Future<List<SavedLamp>> Function() discoverLan;
+  final DateTime Function() _now;
   final Duration pollInterval;
   final Duration fastPollInterval;
   final Duration coalesceInterval;
+  final Duration autoReloginCooldown;
 
   Timer? _sliderTimer;
   Timer? _pollTimer;
@@ -386,12 +419,22 @@ class LampController extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
+    final address = _saved.isEmpty && !preferences.demo
+        ? ''
+        : (_selected?.address ?? preferences.address);
     final value = PanelPreferences(
       demo: preferences.demo,
       mode: preferences.mode,
-      address: _selected?.address ?? preferences.address,
+      address: address,
       devices: _saved.values
-          .map((device) => SavedLamp(device.name, device.address))
+          .map(
+            (device) => SavedLamp(
+              device.name,
+              device.address,
+              hostname: device.savedHostname,
+              ip: device.savedIp,
+            ),
+          )
           .toList(),
     );
     preferences = value;
@@ -400,6 +443,168 @@ class LampController extends ChangeNotifier {
     } catch (_) {
       _error = '无法保存本机设置';
       _emit();
+    }
+  }
+
+  String _primaryCredentialKey(DesktopLamp device) {
+    try {
+      final uri = LanLamp.parseAddress(device.address);
+      final host = uri.host.toLowerCase();
+      if (host == '127.0.0.1' || host == 'localhost' || host == '::1') {
+        return device.address.toLowerCase();
+      }
+    } on LampException {
+      return device.address.toLowerCase();
+    }
+    final live = device.status['hostname']?.toString().trim().toLowerCase();
+    if (live != null && live.isNotEmpty) return live;
+    final saved = device.savedHostname?.trim().toLowerCase();
+    if (saved != null && saved.isNotEmpty) return saved;
+    return device.address.toLowerCase();
+  }
+
+  List<String> _credentialKeys(DesktopLamp device) {
+    final primary = _primaryCredentialKey(device);
+    final addr = device.address.toLowerCase();
+    return primary == addr ? [primary] : [primary, addr];
+  }
+
+  void _recordStatus(DesktopLamp device, Json status) {
+    device.status = status;
+    final boot = status['boot']?.toString();
+    if (boot != null && boot.isNotEmpty) {
+      device._lastKnownBoot = boot;
+    }
+    var changed = false;
+    final hostname = status['hostname']?.toString().trim();
+    if (hostname != null &&
+        hostname.isNotEmpty &&
+        hostname != device.savedHostname) {
+      device.savedHostname = hostname;
+      changed = true;
+    }
+    final ip = status['ip']?.toString().trim();
+    if (ip != null && ip.isNotEmpty && ip != device.savedIp) {
+      device.savedIp = ip;
+      device.session?.rememberIp(ip);
+      changed = true;
+    }
+    if (changed && _saved[device.address] == device) {
+      unawaited(_persist());
+    }
+  }
+
+  Future<DeviceSecret?> _readSecret(DesktopLamp device) async {
+    if (device.demo) return null;
+    final keys = _credentialKeys(device);
+    for (var i = 0; i < keys.length; i++) {
+      final secret = await _credentialStore.read(keys[i]);
+      if (secret != null && !secret.isEmpty) {
+        if (i > 0) {
+          // Migrate legacy address-keyed entry to stable hostname key.
+          await _credentialStore.write(keys.first, secret);
+          await _credentialStore.delete(keys[i]);
+        }
+        device.hasSavedPassword = secret.hasPassword;
+        return secret;
+      }
+    }
+    device.hasSavedPassword = false;
+    return null;
+  }
+
+  Future<void> _saveSecret(DesktopLamp device, DeviceSecret secret) async {
+    if (device.demo) return;
+    if (secret.isEmpty) {
+      await _deleteSecret(device);
+      return;
+    }
+    final keys = _credentialKeys(device);
+    await _credentialStore.write(keys.first, secret);
+    for (var i = 1; i < keys.length; i++) {
+      await _credentialStore.delete(keys[i]);
+    }
+    device.hasSavedPassword = secret.hasPassword;
+  }
+
+  Future<void> _deleteSecret(DesktopLamp device) async {
+    if (device.demo) return;
+    for (final key in _credentialKeys(device)) {
+      await _credentialStore.delete(key);
+    }
+    device.hasSavedPassword = false;
+  }
+
+  Future<void> _clearStoredToken(DesktopLamp device) async {
+    if (device.demo) return;
+    final secret = await _readSecret(device);
+    if (secret == null) return;
+    if (secret.hasPassword) {
+      await _saveSecret(device, secret.withToken(null));
+    } else {
+      await _deleteSecret(device);
+    }
+  }
+
+  Future<({bool ok, String? authError})> _trySilentRelogin(
+    DesktopLamp device, {
+    required bool userInitiated,
+    String? previousBoot,
+    String? currentBoot,
+  }) async {
+    if (device.demo || !device.configured || device.session == null) {
+      return (ok: false, authError: null);
+    }
+    if (!userInitiated && device.autoLoginPaused) {
+      return (ok: false, authError: null);
+    }
+    final secret = await _readSecret(device);
+    if (secret == null || !secret.hasPassword) {
+      return (ok: false, authError: null);
+    }
+
+    final bootChanged =
+        previousBoot != null &&
+        currentBoot != null &&
+        previousBoot != currentBoot;
+    if (!userInitiated && !bootChanged && device._lastAutoLoginAt != null) {
+      final elapsed = _now().difference(device._lastAutoLoginAt!);
+      final sameBoot =
+          currentBoot == null || currentBoot == device._lastAutoLoginBoot;
+      if (elapsed < autoReloginCooldown && sameBoot) {
+        device.autoLoginPaused = true;
+        return (ok: false, authError: '会话已在其他端登录，请点击重新登录接管');
+      }
+    }
+
+    final session = device.session!;
+    session.clearSession();
+    try {
+      final light = await session.connect(secret.password!);
+      final status = await session.status();
+      _recordStatus(device, status);
+      device.light = light;
+      device.online = true;
+      device.autoLoginPaused = false;
+      device._triedStoredToken = true;
+      device._lastAutoLoginAt = _now();
+      device._lastAutoLoginBoot = status['boot']?.toString() ?? light.boot;
+      final token = session.sessionToken;
+      if (token != null) {
+        await _saveSecret(device, secret.withToken(token));
+      }
+      return (ok: true, authError: null);
+    } on LampException catch (error) {
+      if (error.invalidCredentials) {
+        await _deleteSecret(device);
+        device.autoLoginPaused = true;
+        return (ok: false, authError: '已保存的管理密码已失效，请重新登录');
+      }
+      if (error.status == 429) {
+        device.autoLoginPaused = true;
+        return (ok: false, authError: error.message);
+      }
+      rethrow;
     }
   }
 
@@ -426,9 +631,9 @@ class LampController extends ChangeNotifier {
               address: address,
               session: _createSession(address),
             );
-        candidate!
-          ..status = status
-          ..online = true;
+        _recordStatus(candidate!, status);
+        candidate!.online = true;
+        await _readSecret(candidate!);
       } finally {
         if (existing == null) session.close();
       }
@@ -436,15 +641,33 @@ class LampController extends ChangeNotifier {
     return candidate;
   }
 
-  Future<bool> activate(DesktopLamp device, {String password = ''}) async {
+  Future<bool> activate(
+    DesktopLamp device, {
+    String password = '',
+    bool remember = true,
+  }) async {
     if (busy || bleOnly) return false;
     final result = await _manage('正在连接', () async {
       if (!device.demo && device.configured && !device.signedIn) {
         if (password.isEmpty) throw const LampException('请输入设备管理密码');
         final session = device.session!;
         device.light = await session.connect(password);
-        device.status = await session.status();
+        final status = await session.status();
+        _recordStatus(device, status);
         device.online = true;
+        device.autoLoginPaused = false;
+        device._triedStoredToken = true;
+        device._lastAutoLoginAt = null;
+        device._lastAutoLoginBoot =
+            status['boot']?.toString() ?? device.light?.boot;
+        if (remember) {
+          await _saveSecret(
+            device,
+            DeviceSecret(password: password, token: session.sessionToken),
+          );
+        } else {
+          await _deleteSecret(device);
+        }
       }
       _switchTarget();
       if (device.demo) {
@@ -457,6 +680,62 @@ class LampController extends ChangeNotifier {
     });
     if (result) _schedulePoll();
     return result;
+  }
+
+  Future<bool> activateWithSavedPassword(DesktopLamp device) async {
+    if (busy || bleOnly || device.demo) return false;
+    var recovered = false;
+    final ok = await _manage('正在连接', () async {
+      if (!device.configured) {
+        recovered = true;
+      } else if (device.signedIn) {
+        recovered = true;
+      } else {
+        final secret = await _readSecret(device);
+        if (secret == null || !secret.hasPassword) {
+          recovered = false;
+          return;
+        }
+        if (secret.hasToken && device.session != null) {
+          device.session!.restoreSession(secret.token!);
+          final status = await device.session!.status();
+          _recordStatus(device, status);
+          device.online = true;
+          if (status['authenticated'] == true) {
+            device.light = await device.session!.read();
+            device.autoLoginPaused = false;
+            device._triedStoredToken = true;
+            recovered = true;
+          } else {
+            device.session!.clearSession();
+          }
+        }
+        if (!recovered) {
+          final attempt = await _trySilentRelogin(device, userInitiated: true);
+          recovered = attempt.ok;
+          if (!recovered && attempt.authError != null) {
+            _error = attempt.authError;
+          }
+        }
+      }
+      if (!recovered) return;
+      _switchTarget();
+      _saved[device.address] = device;
+      _selected = device;
+      await _persist();
+    });
+    if (ok && recovered) {
+      _schedulePoll();
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> forgetSavedPassword([DesktopLamp? target]) async {
+    final device = target ?? current;
+    if (device == null || device.demo || busy) return;
+    await _deleteSecret(device);
+    _emit();
   }
 
   bool _applyLightState(
@@ -504,7 +783,11 @@ class LampController extends ChangeNotifier {
     return restarted;
   }
 
-  void _handleSessionExpired(DesktopLamp device, Object error) {
+  void _handleSessionExpired(
+    DesktopLamp device,
+    Object error, {
+    String? overrideMessage,
+  }) {
     device.session?.clearSession();
     device.online = true;
     device.homeKit = null;
@@ -513,7 +796,7 @@ class LampController extends ChangeNotifier {
     _reconcileNeeded = false;
     _preserveErrorOnReconcile = false;
     _postWriteChecksRemaining = 0;
-    _error = lampError(error);
+    _error = overrideMessage ?? lampError(error);
   }
 
   Future<void> refresh({bool details = false, bool reconcile = false}) async {
@@ -530,25 +813,70 @@ class LampController extends ChangeNotifier {
     }
     final generation = _generation;
     final wasOnline = device.online;
+    final wasSignedIn = device.signedIn;
+    final previousBoot = device._lastKnownBoot;
     final preserveError = _preserveErrorOnReconcile;
+    var restoredFromStore = false;
+    var justAutoLoggedIn = false;
+    var authErrorSet = false;
     _pollTimer?.cancel();
     _pollTimer = null;
     _requestInFlight = true;
     try {
-      if (details || !wasOnline || !device.signedIn) {
-        final status = await session.status();
+      if (!device.signedIn && !device._triedStoredToken && !device.autoLoginPaused) {
+        device._triedStoredToken = true;
+        final secret = await _readSecret(device);
         if (_generation != generation) return;
-        device.status = status;
-        device.online = true;
-        if (device.signedIn && status['authenticated'] == false) {
-          _handleSessionExpired(
-            device,
-            const LampException('会话已失效，请重新登录', status: 401),
-          );
-          return;
+        if (secret?.hasToken == true) {
+          session.restoreSession(secret!.token!);
+          restoredFromStore = true;
         }
       }
-      if (device.signedIn) {
+      if (details || !wasOnline || !wasSignedIn || restoredFromStore) {
+        final status = await session.status();
+        if (_generation != generation) return;
+        _recordStatus(device, status);
+        device.online = true;
+        final currentBoot = status['boot']?.toString();
+        if (device.signedIn && status['authenticated'] == false) {
+          session.clearSession();
+          final attempt = await _trySilentRelogin(
+            device,
+            userInitiated: false,
+            previousBoot: previousBoot,
+            currentBoot: currentBoot,
+          );
+          if (_generation != generation) return;
+          if (attempt.ok) {
+            justAutoLoggedIn = true;
+          } else if (wasSignedIn) {
+            _handleSessionExpired(
+              device,
+              const LampException('会话已失效，请重新登录', status: 401),
+              overrideMessage: attempt.authError,
+            );
+            return;
+          } else if (attempt.authError != null) {
+            _error = attempt.authError;
+            authErrorSet = true;
+          }
+        } else if (!device.signedIn && device.configured && !device.autoLoginPaused) {
+          final attempt = await _trySilentRelogin(
+            device,
+            userInitiated: false,
+            previousBoot: previousBoot,
+            currentBoot: currentBoot,
+          );
+          if (_generation != generation) return;
+          if (attempt.ok) {
+            justAutoLoggedIn = true;
+          } else if (attempt.authError != null) {
+            _error = attempt.authError;
+            authErrorSet = true;
+          }
+        }
+      }
+      if (device.signedIn && !justAutoLoggedIn) {
         final state = await session.read();
         if (_generation != generation) return;
         device.online = true;
@@ -556,18 +884,57 @@ class LampController extends ChangeNotifier {
         if (restarted) {
           final status = await session.status();
           if (_generation != generation) return;
-          device.status = status;
+          _recordStatus(device, status);
         }
       }
       _reconcileNeeded = false;
       _preserveErrorOnReconcile = false;
-      if (!preserveError && (!wasOnline || reconcile || device.signedIn)) {
+      if (!preserveError &&
+          !authErrorSet &&
+          (!wasOnline || reconcile || device.signedIn)) {
         _error = null;
       }
     } catch (error) {
       if (_generation != generation) return;
       if (error is LampException && error.sessionExpired) {
-        _handleSessionExpired(device, error);
+        String? currentBoot;
+        try {
+          final status = await session.status();
+          if (_generation != generation) return;
+          _recordStatus(device, status);
+          device.online = true;
+          currentBoot = status['boot']?.toString();
+        } catch (_) {
+          // Proceed with silent relogin check using cached metadata.
+        }
+        try {
+          final attempt = await _trySilentRelogin(
+            device,
+            userInitiated: false,
+            previousBoot: previousBoot,
+            currentBoot: currentBoot,
+          );
+          if (_generation != generation) return;
+          if (attempt.ok) {
+            _reconcileNeeded = false;
+            _preserveErrorOnReconcile = false;
+            _error = null;
+          } else {
+            _handleSessionExpired(
+              device,
+              error,
+              overrideMessage: attempt.authError,
+            );
+          }
+        } catch (reloginError) {
+          if (_generation != generation) return;
+          _discardEdits();
+          _reconcileNeeded = false;
+          _preserveErrorOnReconcile = false;
+          _postWriteChecksRemaining = 0;
+          _error = lampError(reloginError);
+          if (reloginError is! LampException) device.online = false;
+        }
       } else {
         _discardEdits();
         _reconcileNeeded = false;
@@ -674,20 +1041,43 @@ class LampController extends ChangeNotifier {
     _pollTimer = null;
     _requestInFlight = true;
     try {
-      final state = device.demo
-          ? await Future<LampState?>.delayed(
-              const Duration(milliseconds: 45),
-              () => device.light?.change(
-                on: power,
-                brightness: brightness,
-                cct: cct,
-              ),
-            )
-          : await device.session!.write(
-              on: power,
-              brightness: brightness,
-              cct: cct,
-            );
+      LampState? state;
+      if (device.demo) {
+        state = await Future<LampState?>.delayed(
+          const Duration(milliseconds: 45),
+          () => device.light?.change(
+            on: power,
+            brightness: brightness,
+            cct: cct,
+          ),
+        );
+      } else {
+        String? authError;
+        try {
+          state = await device.session!.write(
+            on: power,
+            brightness: brightness,
+            cct: cct,
+          );
+        } on LampException catch (error) {
+          if (!error.sessionExpired) rethrow;
+          final attempt = await _trySilentRelogin(
+            device,
+            userInitiated: true,
+          );
+          if (generation != _generation) return;
+          if (!attempt.ok) {
+            authError = attempt.authError;
+            _handleSessionExpired(device, error, overrideMessage: authError);
+            return;
+          }
+          state = await device.session!.write(
+            on: power,
+            brightness: brightness,
+            cct: cct,
+          );
+        }
+      }
       if (generation != _generation) return;
       if (state != null) {
         _applyLightState(device, state, polled: false);
@@ -730,7 +1120,11 @@ class LampController extends ChangeNotifier {
     }
   }
 
-  Future<bool> _manage(String label, Future<void> Function() action) async {
+  Future<bool> _manage(
+    String label,
+    Future<void> Function() action, {
+    bool retryOnSessionExpired = false,
+  }) async {
     if (busy || _disposed) return false;
     operation = label;
     _error = null;
@@ -738,20 +1132,40 @@ class LampController extends ChangeNotifier {
     _pollTimer?.cancel();
     _pollTimer = null;
     _emit();
+    String? authError;
     try {
       // Let the current refresh or light write finish before issuing a config write.
       while (_requestInFlight && !_disposed) {
         await Future<void>.delayed(const Duration(milliseconds: 30));
       }
       if (_disposed) return false;
-      await action();
+      try {
+        await action();
+      } on LampException catch (error) {
+        if (!retryOnSessionExpired ||
+            !error.sessionExpired ||
+            current == null ||
+            current!.demo) {
+          rethrow;
+        }
+        final attempt = await _trySilentRelogin(
+          current!,
+          userInitiated: true,
+        );
+        if (_disposed) return false;
+        if (!attempt.ok) {
+          authError = attempt.authError;
+          rethrow;
+        }
+        await action();
+      }
       return true;
     } catch (error) {
       if (error is LampException &&
           error.sessionExpired &&
           current != null &&
           !current!.demo) {
-        _handleSessionExpired(current!, error);
+        _handleSessionExpired(current!, error, overrideMessage: authError);
       } else {
         _error = lampError(error);
       }
@@ -772,9 +1186,79 @@ class LampController extends ChangeNotifier {
       } on LampException catch (error) {
         if (!error.sessionExpired) rethrow;
       }
+      device.autoLoginPaused = true;
       device.light = null;
       device.homeKit = device.maintenance = null;
+      await _clearStoredToken(device);
     });
+  }
+
+  Future<bool> remove(DesktopLamp device) async {
+    if (busy || _disposed || device.demo) return false;
+    final ordered = _saved.values.toList(growable: false);
+    final index = ordered.indexOf(device);
+    if (index == -1) return false;
+
+    final wasCurrent = current == device;
+    final session = device.session;
+    final shouldLogout =
+        session != null && session.authenticated && device.online && !bleOnly;
+
+    if (wasCurrent) {
+      _switchTarget();
+    }
+    _saved.remove(device.address);
+    if (firmwareRun?.device == device) {
+      firmwareRun = null;
+    }
+    if (wasCurrent) {
+      final remaining = _saved.values.toList(growable: false);
+      _selected = remaining.isEmpty
+          ? null
+          : remaining[index.clamp(0, remaining.length - 1)];
+    }
+    await _deleteSecret(device);
+    device
+      ..session = null
+      ..light = null
+      ..homeKit = null
+      ..maintenance = null
+      ..online = false;
+
+    if (shouldLogout) {
+      operation = '正在移除灯具';
+    }
+    _emit();
+    await _persist();
+
+    if (session != null) {
+      if (shouldLogout && !_disposed) {
+        try {
+          await session.logout(timeout: const Duration(milliseconds: 1500));
+        } catch (_) {
+          // Best-effort server logout; always remove locally even if unreachable.
+        } finally {
+          session.close();
+          operation = null;
+        }
+      } else {
+        session.clearSession();
+        session.close();
+        if (shouldLogout) operation = null;
+      }
+    }
+
+    if (_disposed) return true;
+    if (shouldLogout) {
+      _emit();
+    }
+    if (wasCurrent && _selected != null) {
+      unawaited(refresh(details: true));
+      _schedulePoll();
+    } else if (shouldLogout && _selected != null) {
+      _schedulePoll();
+    }
+    return true;
   }
 
   Future<String?> savePower(int full, int idle, int min, int max) async {
@@ -820,7 +1304,7 @@ class LampController extends ChangeNotifier {
           : device.light?.outputActive == false
           ? '已保存，灯具已确认关闭'
           : '设置已保存，关灯状态未确认';
-    });
+    }, retryOnSessionExpired: true);
     return saved ? result : null;
   }
 
@@ -836,11 +1320,16 @@ class LampController extends ChangeNotifier {
               {'ssid': 'Lab_Guest_2.4G', 'rssi': -76, 'locked': false},
             ]
           : await device.session!.scanWifi();
-    });
+    }, retryOnSessionExpired: true);
     return result;
   }
 
-  Future<String?> changeWifi(String ssid, String password, String admin) async {
+  Future<String?> changeWifi(
+    String ssid,
+    String password,
+    String admin, {
+    bool rememberAdmin = true,
+  }) async {
     final device = current;
     if (device == null || bleOnly || (device.configured && !adminAvailable)) {
       return null;
@@ -855,6 +1344,8 @@ class LampController extends ChangeNotifier {
       }
       final session = device.session!;
       final before = await session.status();
+      final wasConfigured = before['configured'] == true;
+      _recordStatus(device, before);
       final oldBoot = before['boot'];
       var acknowledged = false;
       try {
@@ -873,6 +1364,9 @@ class LampController extends ChangeNotifier {
       } on TimeoutException {
         // Continue with status readback.
       }
+      if (!wasConfigured && rememberAdmin && admin.isNotEmpty) {
+        await _saveSecret(device, DeviceSecret(password: admin));
+      }
       for (var attempt = 0; attempt < 16; attempt++) {
         await Future<void>.delayed(const Duration(seconds: 1));
         Json status;
@@ -884,7 +1378,7 @@ class LampController extends ChangeNotifier {
           continue;
         }
         if (oldBoot != null && status['boot'] != oldBoot) break;
-        device.status = status;
+        _recordStatus(device, status);
         if (status['connecting'] == true) {
           acknowledged = true;
           continue;
@@ -915,7 +1409,7 @@ class LampController extends ChangeNotifier {
               'ip': '192.168.4.1',
             }
           : await device.session!.maintenance();
-    });
+    }, retryOnSessionExpired: true);
   }
 
   Future<bool> loadHomeKit([Json? change]) async {
@@ -947,22 +1441,33 @@ class LampController extends ChangeNotifier {
       } else {
         final result = await device.session!.homeKit(change);
         if (result['restarting'] == true) {
+          device.session?.clearSession();
           device.homeKit = null;
           device.online = false;
         } else {
           device.homeKit = result;
         }
       }
-    });
+    }, retryOnSessionExpired: true);
   }
 
   Future<bool> install(FirmwareImage firmware) async {
     final device = current;
     if (device == null || !adminAvailable || busy) return false;
     return _manage('正在更新固件', () async {
-      final before = device.demo
+      var before = device.demo
           ? Json.of(device.status)
           : await device.session!.status();
+      if (!device.demo && before['authenticated'] == false) {
+        final attempt = await _trySilentRelogin(device, userInitiated: true);
+        if (!attempt.ok) {
+          throw LampException(
+            attempt.authError ?? '会话已失效，请重新登录',
+            status: 401,
+          );
+        }
+        before = await device.session!.status();
+      }
       if (firmware.size > (before['capacity'] as int? ?? 0)) {
         throw const LampException('固件文件超过目标分区容量');
       }
@@ -1040,7 +1545,8 @@ class LampController extends ChangeNotifier {
       if (status['boot'] == run.before['boot'] || status['valid'] != true) {
         continue;
       }
-      device.status = status;
+      device.session?.clearSession();
+      _recordStatus(device, status);
       device.light = null;
       final success =
           status['version'] == run.firmware.version &&
@@ -1049,6 +1555,16 @@ class LampController extends ChangeNotifier {
       final rollback =
           status['image'] == run.before['image'] &&
           status['slot'] == run.before['slot'];
+      try {
+        await _trySilentRelogin(
+          device,
+          userInitiated: false,
+          previousBoot: run.before['boot']?.toString(),
+          currentBoot: status['boot']?.toString(),
+        );
+      } catch (_) {
+        // Keep OTA verification result even if silent relogin cannot complete yet.
+      }
       firmwareRun = success
           ? run.next(
               UpdateStage.success,

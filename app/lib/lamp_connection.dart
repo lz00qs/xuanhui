@@ -15,22 +15,21 @@ enum LinkMode {
   final String label;
 }
 
-enum SupplyKind {
-  normal,
-  limited,
-  unset,
-  weak,
-  waiting,
-  fault,
-  unavailable,
-}
+enum SupplyKind { normal, limited, unset, weak, waiting, fault, unavailable }
 
 class SavedLamp {
-  const SavedLamp(this.name, this.address);
+  const SavedLamp(this.name, this.address, {this.hostname, this.ip});
   final String name;
   final String address;
+  final String? hostname;
+  final String? ip;
 
-  Json toJson() => {'name': name, 'address': address};
+  Json toJson() => {
+    'name': name,
+    'address': address,
+    if (hostname != null && hostname!.isNotEmpty) 'hostname': hostname,
+    if (ip != null && ip!.isNotEmpty) 'ip': ip,
+  };
 }
 
 class PanelPreferences {
@@ -59,6 +58,16 @@ class PanelPreferences {
                   SavedLamp(
                     record['name'] as String,
                     record['address'] as String,
+                    hostname:
+                        record['hostname'] is String &&
+                            (record['hostname'] as String).isNotEmpty
+                        ? record['hostname'] as String
+                        : null,
+                    ip:
+                        record['ip'] is String &&
+                            (record['ip'] as String).isNotEmpty
+                        ? record['ip'] as String
+                        : null,
                   ),
           ],
         );
@@ -163,7 +172,9 @@ class LampState {
           : null,
       outputState: outputState,
       outputEn: output?['en'] is bool ? output!['en'] as bool : null,
-      outputActive: output?['active'] is bool ? output!['active'] as bool : null,
+      outputActive: output?['active'] is bool
+          ? output!['active'] as bool
+          : null,
       fixture: fixture,
       warmCount: output?['warm_count'] is int
           ? output!['warm_count'] as int
@@ -344,10 +355,15 @@ class LampState {
 }
 
 class LampException implements Exception {
-  const LampException(this.message, {this.status});
+  const LampException(
+    this.message, {
+    this.status,
+    this.invalidCredentials = false,
+  });
   final String message;
   final int? status;
-  bool get sessionExpired => status == 401;
+  final bool invalidCredentials;
+  bool get sessionExpired => status == 401 && !invalidCredentials;
 }
 
 String lampError(Object error) => switch (error) {
@@ -403,25 +419,60 @@ class FirmwareImage {
   }
 }
 
+typedef HostLookup =
+    Future<List<InternetAddress>> Function(
+      String host, {
+      InternetAddressType type,
+    });
+
 class LanLamp {
-  LanLamp(String address, {Duration timeout = _defaultTimeout})
-    : _base = parseAddress(address),
-      _timeout = timeout,
-      _client = HttpClient() {
+  LanLamp(
+    String address, {
+    Duration timeout = _defaultTimeout,
+    String? cachedIp,
+    HostLookup? lookup,
+  }) : _base = parseAddress(address),
+       _timeout = timeout,
+       _lookup = lookup ?? InternetAddress.lookup,
+       _client = HttpClient() {
     _client.connectionTimeout = timeout;
     _client.idleTimeout = const Duration(seconds: 10);
     _client.maxConnectionsPerHost = 2;
     _client.findProxy = (_) => 'DIRECT';
+    rememberIp(cachedIp);
   }
 
   static const _defaultTimeout = Duration(seconds: 4);
   final Uri _base;
   final Duration _timeout;
+  final HostLookup _lookup;
   final HttpClient _client;
   String? _session;
+  String? _resolvedIp;
+  String? _fallbackIp;
+  String? get sessionToken => _session;
+  String? get resolvedIp => _resolvedIp ?? _fallbackIp;
   bool get authenticated => _session != null;
   String get address => _base.authority;
+  bool get _isLocalHost => _base.host.toLowerCase().endsWith('.local');
+  bool get _isIpLiteral => InternetAddress.tryParse(_base.host) != null;
+  void restoreSession(String token) =>
+      _session = token.isNotEmpty ? token : null;
   void clearSession() => _session = null;
+
+  static bool _isValidIpv4(String value) {
+    final parsed = InternetAddress.tryParse(value.trim());
+    return parsed != null && parsed.type == InternetAddressType.IPv4;
+  }
+
+  void rememberIp(String? ip) {
+    if (ip == null || !_isValidIpv4(ip)) return;
+    final clean = ip.trim();
+    _fallbackIp = clean;
+    if (_isLocalHost && _resolvedIp == null) {
+      _resolvedIp = clean;
+    }
+  }
 
   static Uri parseAddress(String address) {
     final input = address.trim();
@@ -443,10 +494,35 @@ class LanLamp {
   }
 
   Future<Json> status() async {
-    final identity = await _object('status');
+    final usedCachedIp = _isLocalHost && _resolvedIp != null;
+    var identity = await _object('status');
     if (identity['project'] != 'xuanhui-hub' ||
         identity['model'] != 'XH-HUB-01') {
       throw const LampException('此地址未识别为玄晖灯具');
+    }
+    if (_isLocalHost) {
+      final reported = identity['hostname']?.toString().trim().toLowerCase();
+      if (reported != null &&
+          reported.isNotEmpty &&
+          reported != _base.host.toLowerCase()) {
+        if (!usedCachedIp) {
+          throw const LampException('此地址未识别为目标玄晖灯具');
+        }
+        // Cached IP now belongs to a different lamp (e.g. DHCP swap); re-resolve fresh.
+        _resolvedIp = null;
+        _fallbackIp = null;
+        identity = await _object('status');
+        if (identity['project'] != 'xuanhui-hub' ||
+            identity['model'] != 'XH-HUB-01') {
+          throw const LampException('此地址未识别为玄晖灯具');
+        }
+        final refreshed = identity['hostname']?.toString().trim().toLowerCase();
+        if (refreshed != null &&
+            refreshed.isNotEmpty &&
+            refreshed != _base.host.toLowerCase()) {
+          throw const LampException('此地址未识别为目标玄晖灯具');
+        }
+      }
     }
     return identity;
   }
@@ -486,9 +562,9 @@ class LanLamp {
   Future<Json> homeKit([Json? change]) => _object('homekit', change);
   Future<Json> configurePower(Json config) => _object('lamp-power', config);
   Future<Json> configureWifi(Json config) => _object('setup', config);
-  Future<void> logout() async {
+  Future<void> logout({Duration? timeout}) async {
     try {
-      await _object('logout', {});
+      await _object('logout', const {}, timeout);
     } finally {
       _session = null;
     }
@@ -521,10 +597,55 @@ class LanLamp {
     }
   }
 
-  Future<Json> _object(String endpoint, [Json? body]) async {
-    final decoded = await _request(endpoint, body: body);
+  Future<Json> _object(String endpoint, [Json? body, Duration? timeout]) async {
+    final decoded = await _request(endpoint, body: body, timeout: timeout);
     if (decoded is! Json) throw const FormatException('Expected an object');
     return decoded;
+  }
+
+  Future<String?> _lookupIpv4(Duration timeout) async {
+    try {
+      final addresses = await _lookup(
+        _base.host,
+        type: InternetAddressType.IPv4,
+      ).timeout(timeout);
+      for (final addr in addresses) {
+        if (addr.type == InternetAddressType.IPv4) {
+          return addr.address;
+        }
+      }
+    } catch (_) {
+      // Caller decides whether to fall back or propagate the connect failure.
+    }
+    return null;
+  }
+
+  Future<Uri> _targetUri(String endpoint, Duration timeout) async {
+    if (_isIpLiteral || !_isLocalHost) {
+      return _base.replace(path: '/api/$endpoint');
+    }
+    var ip = _resolvedIp;
+    if (ip == null) {
+      // Avoid dual-stack AF_UNSPEC lookups for .local hosts: macOS waits 5 s
+      // for a nonexistent IPv6 AAAA mDNS reply, exceeding our 4 s timeout.
+      ip = await _lookupIpv4(timeout);
+      if (ip != null) {
+        _resolvedIp = ip;
+        _fallbackIp = ip;
+      } else if (_fallbackIp != null) {
+        ip = _fallbackIp;
+        _resolvedIp = ip;
+      }
+    }
+    if (ip == null) {
+      throw TimeoutException('灯具响应超时');
+    }
+    return Uri(
+      scheme: 'http',
+      host: ip,
+      port: _base.hasPort ? _base.port : null,
+      path: '/api/$endpoint',
+    );
   }
 
   Future<Object?> _request(
@@ -533,18 +654,63 @@ class LanLamp {
     Duration? timeout,
   }) async {
     final effectiveTimeout = timeout ?? _timeout;
-    final request = await _open(
-      endpoint,
-      write: body != null,
-      timeout: effectiveTimeout,
-    );
+    final usedCachedIp = _isLocalHost && _resolvedIp != null;
+    final attemptedIp = _resolvedIp;
+    HttpClientRequest request;
+    try {
+      request = await _open(
+        endpoint,
+        write: body != null,
+        timeout: effectiveTimeout,
+      );
+    } on Object catch (error) {
+      if (usedCachedIp &&
+          (error is SocketException || error is TimeoutException)) {
+        _resolvedIp = null;
+        final fresh = await _lookupIpv4(effectiveTimeout);
+        if (fresh != null && fresh != attemptedIp) {
+          _resolvedIp = fresh;
+          _fallbackIp = fresh;
+          request = await _open(
+            endpoint,
+            write: body != null,
+            timeout: effectiveTimeout,
+          );
+        } else {
+          rethrow;
+        }
+      } else {
+        rethrow;
+      }
+    }
     if (body != null) {
       request.headers.contentType = ContentType.json;
       final bytes = utf8.encode(jsonEncode(body));
       request.contentLength = bytes.length;
       request.add(bytes);
     }
-    return _finish(request, endpoint, effectiveTimeout);
+    try {
+      return await _finish(request, endpoint, effectiveTimeout);
+    } on Object catch (error) {
+      if (_isLocalHost &&
+          (error is SocketException || error is TimeoutException)) {
+        _resolvedIp = null;
+        if (usedCachedIp && body == null) {
+          final fresh = await _lookupIpv4(effectiveTimeout);
+          if (fresh != null && fresh != attemptedIp) {
+            _resolvedIp = fresh;
+            _fallbackIp = fresh;
+            final retryReq = await _open(
+              endpoint,
+              write: false,
+              timeout: effectiveTimeout,
+            );
+            return _finish(retryReq, endpoint, effectiveTimeout);
+          }
+        }
+      }
+      rethrow;
+    }
   }
 
   Future<HttpClientRequest> _open(
@@ -552,10 +718,15 @@ class LanLamp {
     required bool write,
     Duration? timeout,
   }) async {
+    final effectiveTimeout = timeout ?? _timeout;
+    final target = await _targetUri(endpoint, effectiveTimeout);
     final request = await _client
-        .openUrl(write ? 'POST' : 'GET', _base.replace(path: '/api/$endpoint'))
-        .timeout(timeout ?? _timeout);
+        .openUrl(write ? 'POST' : 'GET', target)
+        .timeout(effectiveTimeout);
     request.followRedirects = false;
+    if (_isLocalHost) {
+      request.headers.set(HttpHeaders.hostHeader, _base.authority);
+    }
     request.headers.set('X-XH-Language', 'zh');
     if (endpoint != 'login') {
       if (_session case final token?) {
@@ -605,6 +776,7 @@ class LanLamp {
             ? (_parseErrorBody(content) ?? '管理密码错误')
             : '会话已失效，请重新登录',
         status: code,
+        invalidCredentials: endpoint == 'login',
       );
     }
     if (code != 200) {

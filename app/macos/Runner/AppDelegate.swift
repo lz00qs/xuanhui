@@ -1,11 +1,14 @@
 import Cocoa
 import FlutterMacOS
+import Security
 
 @main
 class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   private let quickWidth: CGFloat = 360
   private var statusItem: NSStatusItem?
   private var panelChannel: FlutterMethodChannel?
+  private var credentialsChannel: FlutterMethodChannel?
+  private let credentialStore = DeviceCredentialStore()
   private var controller: FlutterViewController?
   private var quickHeight: CGFloat = 238
   private var outsideClickMonitor: Any?
@@ -116,6 +119,51 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
       }
       result(nil)
     }
+
+    let credChannel = FlutterMethodChannel(
+      name: "com.xuanhui.app/credentials", binaryMessenger: viewController.engine.binaryMessenger
+    )
+    credentialsChannel = credChannel
+    credChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { result(FlutterMethodNotImplemented); return }
+      let args = call.arguments as? [String: Any]
+      guard let key = args?["key"] as? String, !key.isEmpty else {
+        result(FlutterError(code: "invalid_args", message: "Missing credential key", details: nil))
+        return
+      }
+      switch call.method {
+      case "read":
+        self.credentialStore.read(account: key) { value, status in
+          if status == errSecSuccess {
+            result(value)
+          } else {
+            result(FlutterError(code: "keychain_read_failed", message: "OSStatus \(status)", details: nil))
+          }
+        }
+      case "write":
+        guard let value = args?["value"] as? String else {
+          result(FlutterError(code: "invalid_args", message: "Missing credential value", details: nil))
+          return
+        }
+        self.credentialStore.write(account: key, value: value) { status in
+          if status == errSecSuccess {
+            result(nil)
+          } else {
+            result(FlutterError(code: "keychain_write_failed", message: "OSStatus \(status)", details: nil))
+          }
+        }
+      case "delete":
+        self.credentialStore.delete(account: key) { status in
+          if status == errSecSuccess {
+            result(nil)
+          } else {
+            result(FlutterError(code: "keychain_delete_failed", message: "OSStatus \(status)", details: nil))
+          }
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
     DispatchQueue.main.async { [weak self] in self?.showPanel() }
   }
 
@@ -214,8 +262,8 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   }
 
   @objc private func showSettings() {
-    showPanel()
     panelChannel?.invokeMethod("openSettings", arguments: nil)
+    showPanel()
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -230,7 +278,12 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   }
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    if !manager.isVisible { showPanel() }
+    if manager.isMiniaturized {
+      showManagement()
+    } else if !manager.isVisible {
+      panelChannel?.invokeMethod("openQuick", arguments: nil)
+      showPanel()
+    }
     return false
   }
 
@@ -300,5 +353,79 @@ private final class BonjourLanDiscovery: NSObject, NetServiceBrowserDelegate, Ne
       "host": host,
       "port": port,
     ]
+  }
+}
+
+private final class DeviceCredentialStore {
+  private let service = "com.xuanhui.app.device-credentials"
+  private let queue = DispatchQueue(label: "com.xuanhui.app.credentials", qos: .userInitiated)
+
+  func read(account: String, completion: @escaping (String?, OSStatus) -> Void) {
+    queue.async { [service] in
+      let query: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: service,
+        kSecAttrAccount: account,
+        kSecReturnData: true,
+        kSecMatchLimit: kSecMatchLimitOne,
+      ]
+      var item: CFTypeRef?
+      let status = SecItemCopyMatching(query as CFDictionary, &item)
+      let resultValue: String?
+      let finalStatus: OSStatus
+      if status == errSecItemNotFound {
+        resultValue = nil
+        finalStatus = errSecSuccess
+      } else if status == errSecSuccess, let data = item as? Data {
+        resultValue = String(data: data, encoding: .utf8)
+        finalStatus = errSecSuccess
+      } else {
+        resultValue = nil
+        finalStatus = status
+      }
+      DispatchQueue.main.async { completion(resultValue, finalStatus) }
+    }
+  }
+
+  func write(account: String, value: String, completion: @escaping (OSStatus) -> Void) {
+    queue.async { [service] in
+      guard let data = value.data(using: .utf8) else {
+        DispatchQueue.main.async { completion(errSecParam) }
+        return
+      }
+      let query: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: service,
+        kSecAttrAccount: account,
+      ]
+      let update: [CFString: Any] = [
+        kSecValueData: data,
+        kSecAttrLabel: "XuanHui \(account)",
+      ]
+      var status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+      if status != errSecSuccess {
+        if status != errSecItemNotFound {
+          SecItemDelete(query as CFDictionary)
+        }
+        var addQuery = query
+        addQuery[kSecValueData] = data
+        addQuery[kSecAttrLabel] = "XuanHui \(account)"
+        status = SecItemAdd(addQuery as CFDictionary, nil)
+      }
+      DispatchQueue.main.async { completion(status) }
+    }
+  }
+
+  func delete(account: String, completion: @escaping (OSStatus) -> Void) {
+    queue.async { [service] in
+      let query: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: service,
+        kSecAttrAccount: account,
+      ]
+      let status = SecItemDelete(query as CFDictionary)
+      let finalStatus = (status == errSecSuccess || status == errSecItemNotFound) ? errSecSuccess : status
+      DispatchQueue.main.async { completion(finalStatus) }
+    }
   }
 }

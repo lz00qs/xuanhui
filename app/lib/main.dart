@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'credential_store.dart';
 import 'design.dart';
 import 'desktop_controls.dart';
 import 'lamp_connection.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
       controller: LampController(
         PanelPreferences.decode(value),
         savePreferences: (p) => storage.setString(_preferencesKey, p.encode()),
+        credentialStore: const DesktopCredentialStore(),
       ),
     ),
   );
@@ -87,6 +89,7 @@ class _DesktopState extends State<_Desktop> {
       case 'hidden':
         widget.controller.setVisible(false);
       case 'openSettings':
+        _dismissRootRoutes();
         if (_management) _host('showQuick');
         setState(() {
           _management = false;
@@ -95,6 +98,7 @@ class _DesktopState extends State<_Desktop> {
       case 'openManagement':
         _openManagement();
       case 'openQuick':
+        _dismissRootRoutes();
         setState(() {
           _management = false;
           _preferences = false;
@@ -108,8 +112,18 @@ class _DesktopState extends State<_Desktop> {
     }
   }
 
+  void _dismissRootRoutes() {
+    final navigator = Navigator.maybeOf(context, rootNavigator: true);
+    if (navigator != null && navigator.canPop()) {
+      navigator.popUntil((route) => route.isFirst);
+    }
+  }
+
   void _openManagement() {
-    if (_management) return;
+    if (_management) {
+      _host('showManagement');
+      return;
+    }
     setState(() {
       _initialPage = widget.controller.current?.powerUnset == true
           ? DevicePage.power
@@ -121,6 +135,7 @@ class _DesktopState extends State<_Desktop> {
   }
 
   void _openQuick() {
+    _dismissRootRoutes();
     setState(() {
       _management = false;
       _preferences = false;
@@ -128,10 +143,8 @@ class _DesktopState extends State<_Desktop> {
     _host('showQuick');
   }
 
-  void _escape() {
-    if (_management) {
-      _openQuick();
-    } else if (_preferences) {
+  void _escapeQuick() {
+    if (_preferences) {
       setState(() => _preferences = false);
     } else {
       _host('hide');
@@ -139,21 +152,23 @@ class _DesktopState extends State<_Desktop> {
   }
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
-    child: Focus(
-      autofocus: true,
-      child: Scaffold(
-        body: ListenableBuilder(
-          listenable: widget.controller,
-          builder: (context, _) => _management
-              ? ManagementWindow(
-                  controller: widget.controller,
-                  initialPage: _initialPage,
-                  onQuick: _openQuick,
-                  windowAction: (action) => _host('windowAction', action),
-                )
-              : QuickPanel(
+  Widget build(BuildContext context) => Scaffold(
+    body: _management
+        ? ManagementWindow(
+            controller: widget.controller,
+            initialPage: _initialPage,
+            onQuick: _openQuick,
+            windowAction: (action) => _host('windowAction', action),
+          )
+        : CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): _escapeQuick,
+            },
+            child: Focus(
+              autofocus: true,
+              child: ListenableBuilder(
+                listenable: widget.controller,
+                builder: (context, _) => QuickPanel(
                   controller: widget.controller,
                   onManage: _openManagement,
                   showPreferences: _preferences,
@@ -161,9 +176,9 @@ class _DesktopState extends State<_Desktop> {
                       setState(() => _preferences = value),
                   onResize: (height) => _host('setHeight', height),
                 ),
-        ),
-      ),
-    ),
+              ),
+            ),
+          ),
   );
 
   @override

@@ -803,13 +803,34 @@ class _QuickPanelState extends State<QuickPanel> {
                               child: DeskButton(
                                 current == null
                                     ? '添加灯具 →'
+                                    : current.online &&
+                                          !current.signedIn &&
+                                          current.hasSavedPassword
+                                    ? '使用已保存凭据登录 →'
                                     : current.online && !current.signedIn
                                     ? '前往登录 →'
                                     : '打开设备管理 →',
                                 quiet: true,
                                 accent: true,
                                 height: 30,
-                                onPressed: widget.onManage,
+                                onPressed: widget.controller.busy
+                                    ? null
+                                    : () async {
+                                        if (current != null &&
+                                            current.online &&
+                                            !current.signedIn &&
+                                            current.hasSavedPassword) {
+                                          final ok = await widget.controller
+                                              .activateWithSavedPassword(
+                                                current,
+                                              );
+                                          if (!ok && mounted) {
+                                            widget.onManage();
+                                          }
+                                          return;
+                                        }
+                                        widget.onManage();
+                                      },
                               ),
                             ),
                         ],

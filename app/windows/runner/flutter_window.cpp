@@ -2,10 +2,12 @@
 
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
+#include <wincred.h>
 
 #include <algorithm>
 #include <cwchar>
 #include <optional>
+#include <string>
 #include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -17,6 +19,29 @@ constexpr int kSettings = 1;
 constexpr int kQuit = 2;
 constexpr int kManagement = 3;
 constexpr int kPanelWidth = 360;
+
+std::wstring Utf16FromUtf8(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  const int needed = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+      static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return {};
+  std::wstring out(static_cast<size_t>(needed), L'\0');
+  const int written = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+      static_cast<int>(utf8.size()), out.data(), needed);
+  if (written != needed) return {};
+  return out;
+}
+
+std::optional<std::string> MapString(const flutter::EncodableMap* map,
+                                     const char* key) {
+  if (!map) return std::nullopt;
+  const auto it = map->find(flutter::EncodableValue(key));
+  if (it == map->end()) return std::nullopt;
+  if (const auto* value = std::get_if<std::string>(&it->second)) return *value;
+  return std::nullopt;
+}
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -91,6 +116,77 @@ bool FlutterWindow::OnCreate() {
       return;
     }
     result->Success();
+  });
+
+  credentials_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.xuanhui.app/credentials",
+          &flutter::StandardMethodCodec::GetInstance());
+  credentials_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+    const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+    const auto key = MapString(args, "key");
+    if (!key || key->empty()) {
+      result->Error("invalid_args", "Missing credential key");
+      return;
+    }
+    const std::wstring wide_key = Utf16FromUtf8(*key);
+    if (wide_key.empty()) {
+      result->Error("invalid_args", "Invalid credential key");
+      return;
+    }
+    const std::wstring target = L"XuanHui:" + wide_key;
+    if (call.method_name() == "read") {
+      PCREDENTIALW cred = nullptr;
+      if (CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &cred)) {
+        std::string secret;
+        if (cred->CredentialBlob && cred->CredentialBlobSize > 0) {
+          secret.assign(reinterpret_cast<const char*>(cred->CredentialBlob),
+                        cred->CredentialBlobSize);
+        }
+        CredFree(cred);
+        result->Success(flutter::EncodableValue(secret));
+      } else if (GetLastError() == ERROR_NOT_FOUND) {
+        result->Success(flutter::EncodableValue());
+      } else {
+        result->Error("credential_read_failed",
+                      "Failed to read Windows credential");
+      }
+      return;
+    }
+    if (call.method_name() == "write") {
+      const auto value = MapString(args, "value");
+      if (!value) {
+        result->Error("invalid_args", "Missing credential value");
+        return;
+      }
+      CREDENTIALW cred{};
+      cred.Type = CRED_TYPE_GENERIC;
+      cred.TargetName = const_cast<LPWSTR>(target.c_str());
+      cred.UserName = const_cast<LPWSTR>(wide_key.c_str());
+      cred.CredentialBlobSize = static_cast<DWORD>(value->size());
+      cred.CredentialBlob =
+          reinterpret_cast<LPBYTE>(const_cast<char*>(value->data()));
+      cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+      if (CredWriteW(&cred, 0)) {
+        result->Success();
+      } else {
+        result->Error("credential_write_failed",
+                      "Failed to write Windows credential");
+      }
+      return;
+    }
+    if (call.method_name() == "delete") {
+      if (CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0) ||
+          GetLastError() == ERROR_NOT_FOUND) {
+        result->Success();
+      } else {
+        result->Error("credential_delete_failed",
+                      "Failed to delete Windows credential");
+      }
+      return;
+    }
+    result->NotImplemented();
   });
   flutter_controller_->ForceRedraw();
 
@@ -219,8 +315,8 @@ void FlutterWindow::ShowTrayMenu() {
   DestroyMenu(menu);
   PostMessageW(GetHandle(), WM_NULL, 0, 0);
   if (action == kSettings) {
-    ShowPanel();
     if (panel_channel_) panel_channel_->InvokeMethod("openSettings", nullptr);
+    ShowPanel();
   } else if (action == kManagement) {
     ShowManagement();
     if (panel_channel_) panel_channel_->InvokeMethod("openManagement", nullptr);
@@ -234,6 +330,7 @@ void FlutterWindow::OnDestroy() {
     Shell_NotifyIconW(NIM_DELETE, &tray_icon_);
     tray_registered_ = false;
   }
+  credentials_channel_.reset();
   panel_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

@@ -128,6 +128,15 @@ class DeskTokens {
         labelLarge: type(14, weight: FontWeight.w500),
       ),
       dialogTheme: DialogThemeData(backgroundColor: surface),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: border),
+        ),
+        textStyle: type(13),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: subtle,
@@ -177,6 +186,7 @@ class DeskButton extends StatelessWidget {
     this.quiet = false,
     this.icon,
     this.accent = false,
+    this.danger = false,
     this.height = 38,
   });
   final String label;
@@ -184,13 +194,19 @@ class DeskButton extends StatelessWidget {
   final bool primary;
   final bool quiet;
   final bool accent;
+  final bool danger;
   final Widget? icon;
   final double height;
 
   @override
   Widget build(BuildContext context) {
     final t = DeskTokens.of(context);
-    final color = accent ? t.accentText : t.text;
+    final error = t.tone(Tone.error);
+    final color = danger
+        ? error.foreground
+        : accent
+        ? t.accentText
+        : t.text;
     final content = Wrap(
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -231,8 +247,18 @@ class DeskButton extends StatelessWidget {
         minimumSize: Size(0, height),
         shape: shape,
         foregroundColor: color,
-        side: BorderSide(color: accent ? t.accent : t.strong),
-        backgroundColor: accent ? t.accentSoft : t.slider,
+        side: BorderSide(
+          color: danger
+              ? error.stroke
+              : accent
+              ? t.accent
+              : t.strong,
+        ),
+        backgroundColor: danger
+            ? error.background
+            : accent
+            ? t.accentSoft
+            : t.slider,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       ),
       child: content,

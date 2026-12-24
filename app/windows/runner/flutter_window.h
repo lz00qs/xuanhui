@@ -40,6 +40,8 @@ class FlutterWindow : public Win32Window {
   bool tray_registered_ = false;
   bool managing_ = false;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> panel_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      credentials_channel_;
 
   // The project to run.
   flutter::DartProject project_;

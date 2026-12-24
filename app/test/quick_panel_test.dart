@@ -1,11 +1,14 @@
+import 'package:flutter/gestures.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanhui_app/design.dart';
 import 'package:xuanhui_app/desktop_controls.dart';
 import 'package:xuanhui_app/lamp_connection.dart';
 import 'package:xuanhui_app/lamp_controller.dart';
 import 'package:xuanhui_app/main.dart';
+import 'package:xuanhui_app/management.dart';
 
 void main() {
   testWidgets('保持上次亮度，关灯时禁用滑杆', (tester) async {
@@ -164,4 +167,113 @@ void main() {
     expect(heights.last, greaterThan(prefsHeight));
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('模拟模式下不显示单条移除按钮，右键可跳转至本机连接偏好', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1080, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = LampController(const PanelPreferences());
+    await tester.pumpWidget(
+      XuanHuiApp(controller: controller, useDesktopHost: false),
+    );
+
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.pumpAndSettle();
+
+    final demoCard = find.text('玄晖 · 书桌主灯').first;
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await gesture.moveTo(tester.getCenter(demoCard));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('移除灯具'), findsNothing);
+    expect(await controller.remove(controller.current!), isFalse);
+    expect(controller.devices.length, 4);
+
+    await tester.tap(demoCard, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('模拟灯具不可单独移除'), findsOneWidget);
+    await tester.tap(find.text('前往本机连接偏好关闭模拟'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本机连接偏好与配置作用域'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('添加设备弹窗仅限管理窗口，切回顶栏快捷面板时立即销毁不残留', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1080, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final hostCalls = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(desktopChannel, (call) async {
+      hostCalls.add(call.method);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(desktopChannel, null));
+
+    Future<void> sendFromHost(String method) async {
+      final bytes = const StandardMethodCodec().encodeMethodCall(
+        MethodCall(method),
+      );
+      await messenger.handlePlatformMessage(desktopChannel.name, bytes, (_) {});
+    }
+
+    final controller = LampController(const PanelPreferences(demo: false));
+    await tester.pumpWidget(XuanHuiApp(controller: controller));
+    await tester.pump();
+
+    // QuickPanel with no devices never pops AddDialog directly; clicking CTA opens ManagementWindow.
+    expect(find.byType(QuickPanel), findsOneWidget);
+    expect(find.text('添加玄晖灯具'), findsNothing);
+    await tester.tap(find.text('添加灯具 →'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ManagementWindow), findsOneWidget);
+    expect(find.text('添加玄晖灯具'), findsNothing);
+    expect(hostCalls, contains('showManagement'));
+
+    // Open AddDialog inside ManagementWindow.
+    await tester.tap(find.text('添加灯具').first);
+    await tester.pumpAndSettle();
+    expect(find.text('添加玄晖灯具'), findsOneWidget);
+
+    // Host switches back to QuickPanel (e.g. menu bar click or closing management window).
+    await sendFromHost('openQuick');
+    await tester.pump();
+    expect(find.byType(QuickPanel), findsOneWidget);
+    expect(find.byType(ManagementWindow), findsNothing);
+    expect(find.text('添加玄晖灯具'), findsNothing);
+
+    // Reopen ManagementWindow -> open AddDialog -> host switches to QuickPanel preferences.
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加灯具').first);
+    await tester.pumpAndSettle();
+    expect(find.text('添加玄晖灯具'), findsOneWidget);
+
+    await sendFromHost('openSettings');
+    await tester.pump();
+    expect(find.byType(QuickPanel), findsOneWidget);
+    expect(find.text('本机连接偏好'), findsOneWidget);
+    expect(find.text('添加玄晖灯具'), findsNothing);
+
+    // Reopen ManagementWindow -> open AddDialog -> Escape closes dialog first, then ManagementWindow.
+    await sendFromHost('openManagement');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加灯具').first);
+    await tester.pumpAndSettle();
+    expect(find.text('添加玄晖灯具'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('添加玄晖灯具'), findsNothing);
+    expect(find.byType(ManagementWindow), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(ManagementWindow), findsNothing);
+    expect(find.byType(QuickPanel), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

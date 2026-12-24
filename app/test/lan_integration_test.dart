@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanhui_app/credential_store.dart';
 import 'package:xuanhui_app/design.dart';
 import 'package:xuanhui_app/desktop_controls.dart';
 import 'package:xuanhui_app/discovery.dart';
@@ -48,6 +50,7 @@ class _MockLampServer {
   final List<Json> lightPosts = [];
   int lightGets = 0;
   int statusGets = 0;
+  int loginPosts = 0;
   int inFlightLightPosts = 0;
   int maxInFlightLightPosts = 0;
   Duration postDelay = Duration.zero;
@@ -194,14 +197,11 @@ class _MockLampServer {
       return;
     }
     if (method == 'POST' && path == '/api/login') {
+      loginPosts++;
       final raw = await utf8.decoder.bind(req).join();
       final body = jsonDecode(raw) as Json;
       if (body['password'] != password) {
-        await _sendText(
-          req.response,
-          HttpStatus.unauthorized,
-          '管理密码错误，请重新输入',
-        );
+        await _sendText(req.response, HttpStatus.unauthorized, '管理密码错误，请重新输入');
         return;
       }
       _tokenSeq++;
@@ -744,5 +744,525 @@ void main() {
     expect(find.text('45%'), findsOneWidget);
     expect(find.text('3200 K'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('真实灯具支持悬浮移除与右键移除，确认后清理会话与持久化且离线可删', (tester) async {
+    final prevOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = prevOverrides);
+
+    final onlineMock = await tester.runAsync(_MockLampServer.start);
+    final offlineMock = await tester.runAsync(_MockLampServer.start);
+    addTearDown(() => onlineMock!.close());
+    addTearDown(() => offlineMock!.close());
+    offlineMock!.failAll = true;
+
+    PanelPreferences? saved;
+    final controller = LampController(
+      PanelPreferences(
+        mode: LinkMode.lan,
+        demo: false,
+        address: onlineMock!.address,
+        devices: [
+          SavedLamp('玄晖 · 在线主灯', onlineMock.address),
+          SavedLamp('玄晖 · 离线辅灯', offlineMock.address),
+        ],
+      ),
+      savePreferences: (p) async => saved = p,
+      pollInterval: const Duration(seconds: 30),
+    );
+
+    final signedIn = await tester.runAsync(
+      () => controller.activate(
+        controller.current!,
+        password: onlineMock.password,
+      ),
+    );
+    expect(signedIn, isTrue);
+    expect(onlineMock.activeToken, isNotNull);
+
+    await tester.binding.setSurfaceSize(const Size(1080, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      XuanHuiApp(controller: controller, useDesktopHost: false),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    expect(find.text('我的灯具 (2)'), findsOneWidget);
+
+    // Hover online lamp card -> remove button appears.
+    final onlineCard = find.text('玄晖 · 在线主灯').first;
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await gesture.moveTo(tester.getCenter(onlineCard));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('移除灯具'), findsOneWidget);
+
+    // Click remove -> cancel keeps the lamp and session intact.
+    await tester.tap(find.byTooltip('移除灯具'));
+    await tester.pumpAndSettle();
+    expect(find.text('移除灯具'), findsOneWidget);
+    expect(find.text('仅从本机列表移除'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.devices.length, 2);
+    expect(onlineMock.activeToken, isNotNull);
+
+    // Hover again and confirm removal -> logs out, removes, selects remaining lamp.
+    await gesture.moveTo(Offset.zero);
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(onlineCard));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('移除灯具'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认移除'));
+    await tester.pump();
+    for (
+      var i = 0;
+      i < 15 && (onlineMock.activeToken != null || controller.busy);
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+
+    expect(onlineMock.activeToken, isNull);
+    expect(controller.devices.length, 1);
+    expect(controller.current?.address, offlineMock.address);
+    expect(saved?.devices.map((d) => d.address).toList(), [
+      offlineMock.address,
+    ]);
+    expect(saved?.address, offlineMock.address);
+    expect(find.text('我的灯具 (1)'), findsOneWidget);
+
+    // Right-click offline lamp -> remove -> confirm works even when unreachable.
+    await tester.tap(find.text('玄晖 · 离线辅灯').first, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('从本机移除'), findsOneWidget);
+    await tester.tap(find.text('从本机移除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认移除'));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.devices, isEmpty);
+    expect(controller.current, isNull);
+    expect(find.text('我的灯具 (0)'), findsOneWidget);
+    expect(find.text('添加同一局域网中的玄晖，或先连接未配网灯具的热点。'), findsOneWidget);
+    expect(saved?.devices, isEmpty);
+    expect(saved?.address, isEmpty);
+
+    // Rebuilding controller from persisted preferences does not resurrect removed lamps.
+    final reloaded = LampController(PanelPreferences.decode(saved!.encode()));
+    addTearDown(reloaded.dispose);
+    expect(reloaded.devices, isEmpty);
+    expect(reloaded.current, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('安全保存凭据：冷启动复用有效令牌、重启/过期静默重登、控灯 401 自动恢复，且 SharedPreferences 不含凭据', () async {
+    final mock = await _MockLampServer.start();
+    addTearDown(mock.close);
+
+    final store = MemoryCredentialStore();
+    PanelPreferences? persisted;
+    var fakeNow = DateTime(2026, 12, 24, 10, 0, 0);
+
+    final first = LampController(
+      const PanelPreferences(mode: LinkMode.lan, demo: false, devices: []),
+      savePreferences: (p) async => persisted = p,
+      credentialStore: store,
+      createSession: (addr) =>
+          LanLamp(addr, timeout: const Duration(milliseconds: 500)),
+      now: () => fakeNow,
+      pollInterval: const Duration(seconds: 30),
+    );
+    addTearDown(first.dispose);
+
+    final device = (await first.identify(mock.address))!;
+    expect(
+      await first.activate(device, password: mock.password, remember: true),
+      isTrue,
+    );
+    expect(mock.loginPosts, 1);
+    expect(device.hasSavedPassword, isTrue);
+
+    // Preferences JSON must NEVER contain password or session token.
+    final encodedPrefs = persisted!.encode();
+    expect(encodedPrefs.contains(mock.password), isFalse);
+    expect(encodedPrefs.contains(mock.activeToken!), isFalse);
+    expect(encodedPrefs.contains(mock.hostname), isTrue);
+
+    // Cold-start a new controller with same preferences & credential store:
+    // reuses valid cached token WITHOUT calling POST /api/login.
+    final second = LampController(
+      PanelPreferences.decode(encodedPrefs),
+      savePreferences: (p) async => persisted = p,
+      credentialStore: store,
+      createSession: (addr) =>
+          LanLamp(addr, timeout: const Duration(milliseconds: 500)),
+      now: () => fakeNow,
+      pollInterval: const Duration(seconds: 30),
+    );
+    addTearDown(second.dispose);
+
+    await second.refresh(details: true);
+    expect(second.connected, isTrue);
+    expect(second.linkLabel, 'LAN 已连接');
+    expect(mock.loginPosts, 1);
+    expect(second.current?.hasSavedPassword, isTrue);
+
+    // Device reboots (boot changes and RAM sessions cleared) -> silent relogin recovers automatically.
+    mock
+      ..boot = 'rebooted-boot-002'
+      ..activeToken = null;
+    await second.refresh(details: true);
+    expect(second.connected, isTrue);
+    expect(second.error, isNull);
+    expect(mock.loginPosts, 2);
+
+    // Session expires right before a user power toggle -> silent relogin + write retry succeeds.
+    fakeNow = fakeNow.add(const Duration(hours: 2));
+    mock.activeToken = null;
+    second.togglePower();
+    for (var i = 0; i < 20 && mock.on == false; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    expect(mock.on, isTrue);
+    expect(second.connected, isTrue);
+    expect(second.error, isNull);
+    expect(mock.loginPosts, 3);
+  });
+
+  test('单会话互踢防乒乓、密码失效清理防死循环、退出暂停自动登录、移除/忘记密码清理凭据', () async {
+    final mock = await _MockLampServer.start();
+    addTearDown(mock.close);
+
+    final store = MemoryCredentialStore();
+    var fakeNow = DateTime(2026, 12, 24, 12, 0, 0);
+
+    final controller = LampController(
+      PanelPreferences(
+        mode: LinkMode.lan,
+        demo: false,
+        address: mock.address,
+        devices: [SavedLamp('玄晖', mock.address)],
+      ),
+      credentialStore: store,
+      createSession: (addr) =>
+          LanLamp(addr, timeout: const Duration(milliseconds: 500)),
+      now: () => fakeNow,
+      pollInterval: const Duration(seconds: 30),
+      autoReloginCooldown: const Duration(seconds: 15),
+    );
+    addTearDown(controller.dispose);
+
+    // Save credentials on login.
+    await controller.refresh(details: true);
+    expect(
+      await controller.activate(
+        controller.current!,
+        password: mock.password,
+        remember: true,
+      ),
+      isTrue,
+    );
+    expect(mock.loginPosts, 1);
+
+    // First external kick on same boot -> silent relogin succeeds once.
+    mock.activeToken = 'other-client-1';
+    await controller.refresh(details: true);
+    expect(controller.connected, isTrue);
+    expect(mock.loginPosts, 2);
+
+    // Immediate second kick within cooldown on same boot -> anti-ping-pong pauses background relogin.
+    fakeNow = fakeNow.add(const Duration(seconds: 3));
+    mock.activeToken = 'other-client-2';
+    await controller.refresh(details: true);
+    expect(controller.connected, isFalse);
+    expect(controller.current?.autoLoginPaused, isTrue);
+    expect(controller.error, '会话已在其他端登录，请点击重新登录接管');
+    expect(mock.loginPosts, 2);
+
+    // Subsequent background poll stays paused and does not spam /api/login.
+    await controller.refresh(details: true);
+    expect(mock.loginPosts, 2);
+
+    // User explicitly clicks reconnect with saved password -> takes over cleanly.
+    expect(
+      await controller.activateWithSavedPassword(controller.current!),
+      isTrue,
+    );
+    expect(controller.connected, isTrue);
+    expect(mock.loginPosts, 3);
+
+    // Explicit logout pauses auto-login and clears stored token while keeping saved password.
+    expect(await controller.logout(), isTrue);
+    expect(controller.connected, isFalse);
+    expect(controller.current?.autoLoginPaused, isTrue);
+    expect(controller.current?.hasSavedPassword, isTrue);
+    final afterLogout = await store.read(mock.address.toLowerCase());
+    expect(afterLogout?.hasPassword, isTrue);
+    expect(afterLogout?.hasToken, isFalse);
+    await controller.refresh(details: true);
+    expect(controller.connected, isFalse);
+    expect(mock.loginPosts, 3);
+
+    // If device password changed, explicit reconnect clears stale credential instead of looping.
+    mock.password = 'new-admin-password';
+    expect(
+      await controller.activateWithSavedPassword(controller.current!),
+      isFalse,
+    );
+    expect(controller.current?.hasSavedPassword, isFalse);
+    expect(controller.error, '已保存的管理密码已失效，请重新登录');
+    expect(store.snapshot, isEmpty);
+
+    // Logging in with remember: false does not write to credential store.
+    expect(
+      await controller.activate(
+        controller.current!,
+        password: mock.password,
+        remember: false,
+      ),
+      isTrue,
+    );
+    expect(controller.current?.hasSavedPassword, isFalse);
+    expect(store.snapshot, isEmpty);
+
+    // Save again, then remove lamp -> credential store is wiped.
+    expect(await controller.logout(), isTrue);
+    expect(
+      await controller.activate(
+        controller.current!,
+        password: mock.password,
+        remember: true,
+      ),
+      isTrue,
+    );
+    expect(store.snapshot, isNotEmpty);
+    expect(await controller.remove(controller.current!), isTrue);
+    expect(store.snapshot, isEmpty);
+  });
+
+  test('DesktopCredentialStore 通过 MethodChannel 正确读写与删除凭据', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final backed = <String, String>{};
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(credentialsChannel, (call) async {
+      final args = Map<String, dynamic>.from(call.arguments as Map);
+      final key = args['key'] as String;
+      switch (call.method) {
+        case 'read':
+          return backed[key];
+        case 'write':
+          backed[key] = args['value'] as String;
+          return null;
+        case 'delete':
+          backed.remove(key);
+          return null;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(credentialsChannel, null),
+    );
+
+    const store = DesktopCredentialStore();
+    expect(await store.read('xuanhui-hub-b9f8.local'), isNull);
+
+    await store.write(
+      'xuanhui-hub-b9f8.local',
+      const DeviceSecret(password: 'secret-pw', token: 'tok-1'),
+    );
+    final loaded = await store.read('xuanhui-hub-b9f8.local');
+    expect(loaded?.password, 'secret-pw');
+    expect(loaded?.token, 'tok-1');
+
+    await store.delete('xuanhui-hub-b9f8.local');
+    expect(await store.read('xuanhui-hub-b9f8.local'), isNull);
+  });
+
+  testWidgets('登录弹窗默认记住密码，并可在连接偏好页忘记已保存密码', (tester) async {
+    final prevOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = prevOverrides);
+
+    final mock = await tester.runAsync(_MockLampServer.start);
+    addTearDown(() => mock!.close());
+
+    final store = MemoryCredentialStore();
+    final controller = LampController(
+      PanelPreferences(
+        mode: LinkMode.lan,
+        demo: false,
+        address: mock!.address,
+        devices: [SavedLamp('玄晖', mock.address)],
+      ),
+      credentialStore: store,
+      createSession: (addr) =>
+          LanLamp(addr, timeout: const Duration(milliseconds: 500)),
+      pollInterval: const Duration(seconds: 30),
+    );
+    await tester.runAsync(() => controller.refresh(details: true));
+
+    // Test at the minimum management window size (760x480) to guard against dialog overflow.
+    await tester.binding.setSurfaceSize(const Size(760, 480));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      XuanHuiApp(controller: controller, useDesktopHost: false),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pumpAndSettle();
+
+    // Open login dialog from OverviewPage.
+    await tester.ensureVisible(find.text('登录设备'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('登录设备'));
+    await tester.pump();
+    for (
+      var i = 0;
+      i < 15 && find.text('记住此设备密码').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('记住此设备密码'), findsOneWidget);
+
+    // Wrong password displays error notice without bottom overflow at 760x480.
+    await tester.enterText(find.byType(TextField), 'wrong-password');
+    await tester.tap(find.text('登录并管理 →'));
+    await tester.pump();
+    for (
+      var i = 0;
+      i < 15 && find.text('登录失败').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('登录失败'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.enterText(find.byType(TextField), mock.password);
+    await tester.tap(find.text('登录并管理 →'));
+    await tester.pump();
+    for (var i = 0; i < 15 && (!controller.connected || controller.busy); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+
+    expect(controller.connected, isTrue);
+    expect(controller.current?.hasSavedPassword, isTrue);
+    expect(store.snapshot, isNotEmpty);
+
+    // Go to Preferences and click 忘记已保存密码.
+    await tester.tap(find.text('本机连接偏好'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('忘记已保存密码'));
+    await tester.pumpAndSettle();
+    expect(find.text('忘记已保存密码'), findsOneWidget);
+
+    await tester.tap(find.text('忘记已保存密码'));
+    await tester.pump();
+    for (var i = 0; i < 10 && store.snapshot.isNotEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.pumpAndSettle();
+
+    expect(controller.current?.hasSavedPassword, isFalse);
+    expect(store.snapshot, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('.local 主机强制 IPv4 解析、缓存 IP 兜底、DHCP 换 IP 重解析且防串台', () async {
+    final mock = await _MockLampServer.start();
+    addTearDown(mock.close);
+    mock.hostname = 'xuanhui-hub-b9f8.local';
+
+    final otherMock = await _MockLampServer.start();
+    addTearDown(otherMock.close);
+    otherMock.hostname = 'xuanhui-hub-9999.local';
+
+    final types = <InternetAddressType>[];
+    var lookups = 0;
+    final lamp = LanLamp(
+      'xuanhui-hub-b9f8.local:${mock.server.port}',
+      timeout: const Duration(milliseconds: 500),
+      lookup: (host, {type = InternetAddressType.any}) async {
+        lookups++;
+        types.add(type);
+        expect(host, 'xuanhui-hub-b9f8.local');
+        return [InternetAddress.loopbackIPv4];
+      },
+    );
+    addTearDown(lamp.close);
+
+    // 1. First request uses IPv4-only lookup (never dual-stack any) and caches IP.
+    final status1 = await lamp.status();
+    expect(status1['hostname'], 'xuanhui-hub-b9f8.local');
+    expect(types, [InternetAddressType.IPv4]);
+    expect(lookups, 1);
+
+    // 2. Subsequent requests reuse cached IPv4 without repeating mDNS lookup.
+    await lamp.status();
+    expect(lookups, 1);
+
+    // 3. Cached IP pointing to a different XuanHui lamp (e.g. DHCP swap) is rejected
+    // and triggers fresh IPv4 re-resolution instead of connecting to the wrong device.
+    var swappedLookups = 0;
+    final swapped = LanLamp(
+      'xuanhui-hub-b9f8.local:${otherMock.server.port}',
+      cachedIp: '127.0.0.1',
+      timeout: const Duration(milliseconds: 500),
+      lookup: (host, {type = InternetAddressType.any}) async {
+        swappedLookups++;
+        return [InternetAddress.loopbackIPv4];
+      },
+    );
+    addTearDown(swapped.close);
+    await expectLater(
+      swapped.status(),
+      throwsA(
+        isA<LampException>().having(
+          (e) => e.message,
+          'message',
+          '此地址未识别为目标玄晖灯具',
+        ),
+      ),
+    );
+    expect(swappedLookups, 1);
   });
 }
