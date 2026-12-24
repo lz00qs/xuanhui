@@ -4,6 +4,8 @@
 
 整机采用双 400 mm 2611 铝型材与 170° 桥架组成 8 串双色温灯体（冷暖各 120 颗高显指 2835 灯珠），默认实测满亮功率约 **24 W**；可通过调整恒流驱动采样电阻（PT4115E `Rcs`）提升至 **36 W**（实机散热已验证）。首台元器件及结构线束造价估算约 **¥104**（详见 [xuanhui-bom.xlsx](hardware/xuanhui-bom.xlsx)）。
 
+> **免编译一站式制作包**：无需克隆源码或搭建 ESP-IDF，直接前往 [GitHub Releases](https://github.com/lz00qs/xuanhui/releases/latest) 下载 `xuanhui-v1.0.0-diy-kit.zip`（含全部 PCB Gerber/BOM/iBOM、3D 打印件、预编译直刷与 OTA 固件及离线教程）。
+
 | 桌面点亮实拍 | SOLIDWORKS 整灯总装 |
 | --- | --- |
 | ![玄晖整灯桌面点亮实拍](docs/images/lamp-installed.jpg) | ![双 400 mm 整灯总装渲染图](mechanical/lamp-400/xuanhui-lamp-400.png) |
@@ -103,11 +105,26 @@ Hub 与 Plug 均使用 `WAFER-PH2.0-4PWB` 四针板座，两者 1–4 脚信号�
 
 ## 三、固件编译与烧录教程
 
-固件基于 **ESP-IDF 6.1**（面向 ESP32-C3-FH4，4 MB Flash，双 1700 KiB OTA 分区 + 自动回滚保护）。详细变体说明与测试套件见 [firmware/README.md](firmware/README.md)。
+固件面向 ESP32-C3-FH4（4 MB Flash，双 1700 KiB OTA 分区 + 自动回滚保护）。普通制作直接用预编译固件即可；如需自行修改源码，再使用 ESP-IDF 6.1 编译（详见 [firmware/README.md](firmware/README.md)）。
 
-### 1. 编译与首次 USB 完整烧录
+> **安全准备**：首次 USB 烧录前务必**断电、确认 C34 放电至接近 0 V 并断开灯板**。因实装 R4 已焊、R3 未焊，USB-C 默认直连 ESP32-C3 USB Serial/JTAG。若无法自动进入下载模式，请**按住 SW1（BOOT）再插电**（切勿同时将拨轮拨向 USB-C），烧录完成后松开 SW1 并重新上电。
 
-> **安全准备**：首次烧录前务必**断开灯板**（断电并确认 C34 放电至接近 0 V）。因实装 R4 已焊、R3 未焊，USB-C 默认直连 ESP32-C3 USB Serial/JTAG。
+### 1. 免编译直接烧录（推荐）
+
+从 [GitHub Releases](https://github.com/lz00qs/xuanhui/releases/latest) 下载 `xuanhui-v1.0.0-firmware-8s-factory.bin`（或解压制作包内的 `03-firmware-8s/`），任选以下方式写入：
+
+- **浏览器一键烧录（最简单，免装软件）**：
+  1. 用 Chrome / Edge 打开乐鑫官方网页烧录工具 [ESP Tool JS](https://espressif.github.io/esptool-js/)；
+  2. 用数据线连接 Hub，点击 **Connect** 选择对应的 `USB JTAG/serial debug unit` 串口（波特率选 `460800` 或 `115200`）；
+  3. **Flash Address** 填 `0x0`，文件选择 `xuanhui-v1.0.0-firmware-8s-factory.bin`，点击 **Program** 等待完成并重新上电。
+- **esptool 命令行直刷**：
+  ```sh
+  esptool.py --chip esp32c3 --port <串口> --baud 460800 \
+    write_flash --flash_mode dio --flash_freq 80m --flash_size 4MB \
+    0x0 xuanhui-v1.0.0-firmware-8s-factory.bin
+  ```
+
+### 2. 自行编译与 USB 烧录（ESP-IDF 6.1）
 
 在仓库根目录执行（请将串口路径替换为本机实际端口；同局域网多台灯共存时改用 `-DXH_MULTI_DEVICE=ON`）：
 
@@ -123,14 +140,13 @@ idf.py -B build-8s -p /dev/cu.usbmodemXXXX flash
 idf.py -B build-8s -p /dev/cu.usbmodemXXXX monitor --no-reset
 ```
 
-- 若无法自动进入下载模式：请**按住 SW1（BOOT）再插电**（切勿同时将拨轮拨向 USB-C，GPIO2 为启动绑带脚）。烧录完成后松开 SW1，完全断电重启。
-- 串口应输出 `xh_board: EN=0, warm=0, cool=0, PWM=2000 Hz`。
+烧录后串口应输出 `xh_board: EN=0, warm=0, cool=0, PWM=2000 Hz`。
 
-### 2. 后续升级（浏览器 OTA / 命令行 OTA）
+### 3. 后续升级（浏览器 OTA / 命令行 OTA）
 
 完成首次烧录与配网后，日常升级无需拆壳或接数据线：
 
-- **浏览器手动 OTA（全平台通用）**：编译会在 `firmware/build-8s/ota/` 下生成 `xuanhui-hub-v8s-*.bin`。登录 Web 控制台进入 **「设备管理 → 固件更新」**，上传该 `.bin` 文件点击 **「安装并重启」** 即可（保留 Wi-Fi、管理密码、功率配置与 HomeKit 配对）。
+- **浏览器手动 OTA（全平台通用）**：从 Releases 下载或本地编译获取 `xuanhui-hub-v8s-*.bin`（勿上传 `*-factory.bin`）。登录 Web 控制台进入 **「设备管理 → 固件更新」**，上传该 `.bin` 文件点击 **「安装并重启」** 即可（保留 Wi-Fi、管理密码、功率配置与 HomeKit 配对）。
 - **macOS 命令行一键 OTA（可选）**：在 `firmware/` 目录首次执行 `./ota.py --setup <设备IP>` 绑定设备（密码存入钥匙串），之后执行 `./ota.py --8s` 即可自动编译、上传并核验重启。
 - **防变砖机制**：升级前自动渐灭并确认 EN/PWM 归零；新镜像首次启动需通过板级输出、NVS、灯控与 HTTP 自检才标记有效，异常自动回滚至旧分区；若长期失联路由器，自动开启 WPA2 离线维护热点 `XuanHui-Recovery-XXXX` 供 `http://192.168.4.1` 换网或救砖。
 
