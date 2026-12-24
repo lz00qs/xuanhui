@@ -276,4 +276,71 @@ void main() {
     expect(find.byType(QuickPanel), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('管理窗口移除冗余顶栏信息与快捷控灯入口，窄窗完整显示全部标签且支持顶栏拖动缩放', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(760, 480));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final actions = <String>[];
+    final controller = LampController(const PanelPreferences());
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: const DeskTokens(true).theme(),
+        home: Scaffold(
+          body: ManagementWindow(
+            controller: controller,
+            onQuick: () {},
+            windowAction: actions.add,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('玄晖控制台'), findsNothing);
+    expect(find.textContaining('当前操作'), findsNothing);
+    expect(find.textContaining('快捷控灯'), findsNothing);
+
+    // All 5 device tabs stay fully visible inside the 760px minimum window width.
+    for (final label in ['设备概览', '功率与亮度', '网络与维护', '智能家居', '固件更新']) {
+      final tab = find.text(label);
+      expect(tab, findsOneWidget);
+      final rect = tester.getRect(tab);
+      expect(rect.left, greaterThanOrEqualTo(248));
+      expect(rect.right, lessThanOrEqualTo(760));
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(52));
+    }
+
+    // Dragging empty header space triggers window drag.
+    final dragStart = const Offset(730, 26);
+    final gesture = await tester.startGesture(
+      dragStart,
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await gesture.moveBy(const Offset(10, 0));
+    await gesture.up();
+    await tester.pump();
+    expect(actions, contains('drag'));
+
+    // Double-clicking empty header space triggers window maximize/zoom.
+    await tester.tapAt(dragStart);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(dragStart);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(actions, contains('maximize'));
+
+    // Switching to preferences keeps the unified 52px header without duplicating the title.
+    await tester.tap(find.text('本机连接偏好'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机连接偏好与配置作用域'), findsOneWidget);
+    expect(
+      tester.getRect(find.text('本机连接偏好与配置作用域')).bottom,
+      lessThanOrEqualTo(52),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

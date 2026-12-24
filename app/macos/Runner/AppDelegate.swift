@@ -33,8 +33,8 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     return panel
   }()
 
-  private lazy var manager: NSWindow = {
-    let window = NSWindow(
+  private lazy var manager: ManagementNSWindow = {
+    let window = ManagementNSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
       backing: .buffered,
@@ -43,7 +43,14 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     window.title = "玄晖控制台"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
-    window.isMovableByWindowBackground = true
+    let toolbar = NSToolbar(identifier: "ManagementToolbar")
+    toolbar.displayMode = .iconOnly
+    toolbar.allowsUserCustomization = false
+    toolbar.autosavesConfiguration = false
+    window.toolbar = toolbar
+    window.toolbarStyle = .unified
+    window.titlebarSeparatorStyle = .none
+    window.isMovableByWindowBackground = false
     window.isReleasedWhenClosed = false
     window.minSize = NSSize(width: 760, height: 480)
     window.delegate = self
@@ -111,6 +118,23 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
         case "close": self.manager.performClose(nil)
         case "minimize": self.manager.miniaturize(nil)
         case "maximize": self.manager.zoom(nil)
+        case "drag":
+          if let event = self.manager.consumeDragEvent() {
+            self.manager.performDrag(with: event)
+            if let up = NSEvent.mouseEvent(
+              with: .leftMouseUp,
+              location: self.manager.mouseLocationOutsideOfEventStream,
+              modifierFlags: [],
+              timestamp: ProcessInfo.processInfo.systemUptime,
+              windowNumber: self.manager.windowNumber,
+              context: nil,
+              eventNumber: 0,
+              clickCount: 1,
+              pressure: 0
+            ) {
+              self.controller?.view.mouseUp(with: up)
+            }
+          }
         default: break
         }
       default:
@@ -293,6 +317,28 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
+  }
+}
+
+private final class ManagementNSWindow: NSWindow {
+  private var activeLeftMouseDown: NSEvent?
+
+  override func sendEvent(_ event: NSEvent) {
+    switch event.type {
+    case .leftMouseDown:
+      activeLeftMouseDown = event
+    case .leftMouseUp:
+      activeLeftMouseDown = nil
+    default:
+      break
+    }
+    super.sendEvent(event)
+  }
+
+  func consumeDragEvent() -> NSEvent? {
+    let event = activeLeftMouseDown
+    activeLeftMouseDown = nil
+    return event
   }
 }
 
