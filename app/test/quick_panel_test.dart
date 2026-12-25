@@ -305,7 +305,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ManagementWindow), findsOneWidget);
     expect(find.text('添加玄晖灯具'), findsNothing);
-    expect(hostCalls, contains('showManagement'));
+    expect(
+      hostCalls.where((method) => method == 'showManagement'),
+      hasLength(1),
+    );
 
     // Open AddDialog inside ManagementWindow.
     await tester.tap(find.text('添加灯具').first);
@@ -348,6 +351,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ManagementWindow), findsNothing);
     expect(find.byType(QuickPanel), findsOneWidget);
+    expect(
+      hostCalls.where(
+        (method) => method == 'showManagement' || method == 'showQuick',
+      ),
+      [
+        'showManagement',
+        'showManagement',
+        'showQuick',
+        'showManagement',
+        'showQuick',
+      ],
+    );
     expect(tester.takeException(), isNull);
   });
 

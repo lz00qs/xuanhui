@@ -13,6 +13,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   private let credentialStore = DeviceCredentialStore()
   private var controller: FlutterViewController?
   private var quickHeight: CGFloat = 232
+  private var panelResizeScheduled = false
   private var outsideClickMonitor: Any?
   private var activeDiscoveries: [BonjourLanDiscovery] = []
 
@@ -34,6 +35,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.delegate = self
+    installFlutterHost(in: panel)
     return panel
   }()
 
@@ -60,6 +62,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     window.isReleasedWhenClosed = false
     window.minSize = NSSize(width: 680, height: 440)
     window.delegate = self
+    installFlutterHost(in: window)
     window.center()
     return window
   }()
@@ -85,26 +88,28 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     panelChannel = channel
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { result(FlutterMethodNotImplemented); return }
+      // Flutter waits synchronously for a new frame during resize. Defer handoffs
+      // and measured panel resizes out of the Flutter method callback's run loop.
       switch call.method {
       case "ready":
-        if self.quickPanel.isVisible {
-          self.panelChannel?.invokeMethod("shown", arguments: nil)
-        } else {
-          self.showPanel()
-        }
-      case "hide":
-        self.hidePanel()
-      case "setHeight":
-        if let height = call.arguments as? Int {
-          self.quickHeight = CGFloat(min(max(height, 140), 460))
+        DispatchQueue.main.async { [weak self] in
+          guard let self = self else { return }
           if self.quickPanel.isVisible {
-            self.positionPanel()
+            self.panelChannel?.invokeMethod("shown", arguments: nil)
+          } else {
+            self.showPanel()
           }
         }
+      case "hide":
+        DispatchQueue.main.async { [weak self] in self?.hidePanel() }
+      case "setHeight":
+        if let height = call.arguments as? Int {
+          self.setPanelHeight(height)
+        }
       case "showManagement":
-        self.showManagement()
+        DispatchQueue.main.async { [weak self] in self?.showManagement() }
       case "showQuick":
-        self.showPanel()
+        DispatchQueue.main.async { [weak self] in self?.showPanel() }
       case "discoverLan":
         let discovery = BonjourLanDiscovery()
         self.activeDiscoveries.append(discovery)
@@ -197,6 +202,21 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     DispatchQueue.main.async { [weak self] in self?.showPanel() }
   }
 
+  private func setPanelHeight(_ height: Int) {
+    let clamped = CGFloat(min(max(height, 140), 460))
+    guard clamped != quickHeight else { return }
+    quickHeight = clamped
+    guard !panelResizeScheduled else { return }
+    panelResizeScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      self.panelResizeScheduled = false
+      guard self.quickPanel.isVisible,
+            self.controller?.parent === self.quickPanel.contentViewController else { return }
+      self.positionPanel()
+    }
+  }
+
   private func positionPanel() {
     let button = statusItem?.button
     let window = button?.window
@@ -210,7 +230,8 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
       area.maxX
     }
     let left = min(max(anchorX - width / 2, area.minX), area.maxX - width)
-    quickPanel.setFrame(NSRect(x: left, y: area.maxY - height, width: width, height: height), display: true)
+    let frame = NSRect(x: left, y: area.maxY - height, width: width, height: height)
+    if quickPanel.frame != frame { quickPanel.setFrame(frame, display: true) }
   }
 
   @objc private func statusClick(_ sender: NSStatusBarButton) {
@@ -237,18 +258,42 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     }
   }
 
+  private func installFlutterHost(in window: NSWindow) {
+    // Keep each window's frame independent of the shared Flutter view's last size.
+    let host = NSViewController()
+    host.view = NSView(frame: window.contentView?.bounds ?? .zero)
+    window.contentViewController = host
+  }
+
+  /// Returns true when the window becomes visible or receives the shared view.
+  private func showFlutterContent(in window: NSWindow, controller: FlutterViewController) -> Bool {
+    guard let host = window.contentViewController else { return false }
+    let wasVisible = window.isVisible && !window.isMiniaturized
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    if !window.isVisible { window.orderFrontRegardless() }
+    guard controller.parent !== host else { return !wasVisible }
+
+    // Resize only after the view belongs to the visible destination (and its display).
+    let previousWindow = controller.parent?.view.window
+    let view = controller.view
+    view.removeFromSuperview()
+    controller.removeFromParent()
+    host.addChild(controller)
+    host.view.addSubview(view)
+    view.frame = host.view.bounds
+    view.autoresizingMask = [.width, .height]
+    previousWindow?.orderOut(nil)
+    return true
+  }
+
   private func showPanel() {
     guard let controller = controller else { return }
-    if manager.contentViewController === controller {
-      manager.orderOut(nil)
-      manager.contentViewController = nil
-    }
-    if quickPanel.contentViewController !== controller {
-      quickPanel.contentViewController = controller
-    }
-    positionPanel()
+    let ownsController = controller.parent === quickPanel.contentViewController
+    if !ownsController { positionPanel() }
+    let didShow = showFlutterContent(in: quickPanel, controller: controller)
+    if ownsController { positionPanel() }
     quickPanel.makeKeyAndOrderFront(nil)
-    quickPanel.makeFirstResponder(controller.view)
+    if didShow { quickPanel.makeFirstResponder(controller.view) }
     if outsideClickMonitor == nil {
       outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
         guard let self = self, !self.quickPanel.frame.contains(NSEvent.mouseLocation) else { return }
@@ -259,14 +304,18 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
         self.hidePanel()
       }
     }
-    panelChannel?.invokeMethod("shown", arguments: nil)
+    if didShow { panelChannel?.invokeMethod("shown", arguments: nil) }
   }
 
-  private func hidePanel() {
+  private func stopMonitoringOutsideClicks() {
     if let outsideClickMonitor = outsideClickMonitor {
       NSEvent.removeMonitor(outsideClickMonitor)
       self.outsideClickMonitor = nil
     }
+  }
+
+  private func hidePanel() {
+    stopMonitoringOutsideClicks()
     guard quickPanel.isVisible else { return }
     quickPanel.orderOut(nil)
     panelChannel?.invokeMethod("hidden", arguments: nil)
@@ -274,17 +323,14 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
 
   private func showManagement() {
     guard let controller = controller else { return }
-    hidePanel()
-    if quickPanel.contentViewController === controller {
-      quickPanel.contentViewController = nil
-    }
-    if manager.contentViewController !== controller {
-      manager.contentViewController = controller
-    }
-    if manager.isMiniaturized { manager.deminiaturize(nil) }
+    let didShow = showFlutterContent(in: manager, controller: controller)
+    stopMonitoringOutsideClicks()
     activate()
     manager.makeKeyAndOrderFront(nil)
-    panelChannel?.invokeMethod("shown", arguments: nil)
+    if didShow {
+      manager.makeFirstResponder(controller.view)
+      panelChannel?.invokeMethod("shown", arguments: nil)
+    }
   }
 
   @objc private func openManagement() {
@@ -308,7 +354,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   }
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    if manager.isMiniaturized {
+    if manager.isMiniaturized, controller?.parent === manager.contentViewController {
       showManagement()
     } else if !manager.isVisible {
       panelChannel?.invokeMethod("openQuick", arguments: nil)
