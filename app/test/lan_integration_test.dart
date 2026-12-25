@@ -13,6 +13,7 @@ import 'package:xuanhui_app/discovery.dart';
 import 'package:xuanhui_app/lamp_connection.dart';
 import 'package:xuanhui_app/lamp_controller.dart';
 import 'package:xuanhui_app/main.dart';
+import 'package:xuanhui_app/management.dart';
 
 class _MockLampServer {
   _MockLampServer._(this.server);
@@ -1097,7 +1098,7 @@ void main() {
     expect(await store.read('xuanhui-hub-b9f8.local'), isNull);
   });
 
-  testWidgets('登录弹窗默认记住密码，并可在连接偏好页忘记已保存密码', (tester) async {
+  testWidgets('登录弹窗默认记住密码，并可在设备概览中忘记已保存密码', (tester) async {
     final prevOverrides = HttpOverrides.current;
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = prevOverrides);
@@ -1120,8 +1121,8 @@ void main() {
     );
     await tester.runAsync(() => controller.refresh(details: true));
 
-    // Test at the minimum management window size (760x480) to guard against dialog overflow.
-    await tester.binding.setSurfaceSize(const Size(760, 480));
+    // Test at the minimum macOS management window size to guard against overflow.
+    await tester.binding.setSurfaceSize(const Size(680, 440));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       XuanHuiApp(controller: controller, useDesktopHost: false),
@@ -1140,11 +1141,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('登录设备'));
     await tester.pump();
-    for (
-      var i = 0;
-      i < 15 && find.text('记住此设备密码').evaluate().isEmpty;
-      i++
-    ) {
+    for (var i = 0; i < 15 && find.text('记住此设备密码').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 30)),
       );
@@ -1156,11 +1153,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'wrong-password');
     await tester.tap(find.text('登录并管理 →'));
     await tester.pump();
-    for (
-      var i = 0;
-      i < 15 && find.text('登录失败').evaluate().isEmpty;
-      i++
-    ) {
+    for (var i = 0; i < 15 && find.text('登录失败').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 30)),
       );
@@ -1185,8 +1178,12 @@ void main() {
     expect(controller.current?.hasSavedPassword, isTrue);
     expect(store.snapshot, isNotEmpty);
 
-    // Go to Preferences and click 忘记已保存密码.
-    await tester.tap(find.text('本机连接偏好'));
+    // Device credentials belong to Overview, not to local preferences.
+    await tester.tap(find.byKey(const ValueKey(DevicePage.preferences)));
+    await tester.pumpAndSettle();
+    expect(find.text('忘记已保存密码'), findsNothing);
+    expect(find.text('退出登录'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey(DevicePage.overview)));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('忘记已保存密码'));
     await tester.pumpAndSettle();

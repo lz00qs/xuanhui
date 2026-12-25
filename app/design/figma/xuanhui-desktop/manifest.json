@@ -1,0 +1,9 @@
+{
+  "name": "玄晖控制台 · 桌面设计导入",
+  "id": "8845028732226048261",
+  "api": "1.0.0",
+  "main": "code.js",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}

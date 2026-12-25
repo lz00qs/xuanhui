@@ -49,8 +49,7 @@ class XuanHuiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: '玄晖控制台',
     debugShowCheckedModeBanner: false,
-    theme: const DeskTokens(false).theme(),
-    darkTheme: const DeskTokens(true).theme(),
+    theme: const DeskTokens().theme(),
     home: _Desktop(controller: controller, useDesktopHost: useDesktopHost),
   );
 }

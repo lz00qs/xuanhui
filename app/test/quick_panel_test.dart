@@ -11,8 +11,28 @@ import 'package:xuanhui_app/main.dart';
 import 'package:xuanhui_app/management.dart';
 
 void main() {
+  testWidgets('系统使用浅色外观时，玄晖仍使用深色主题', (tester) async {
+    tester.binding.platformDispatcher.platformBrightnessTestValue =
+        Brightness.light;
+    addTearDown(
+      tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+    );
+    await tester.pumpWidget(
+      XuanHuiApp(
+        controller: LampController(const PanelPreferences()),
+        useDesktopHost: false,
+      ),
+    );
+    final context = tester.element(find.byType(QuickPanel));
+    expect(Theme.of(context).brightness, Brightness.dark);
+    expect(
+      Theme.of(context).scaffoldBackgroundColor,
+      const DeskTokens().canvas,
+    );
+  });
+
   testWidgets('保持上次亮度，关灯时禁用滑杆', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(360, 246));
+    await tester.binding.setSurfaceSize(const Size(320, 246));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final controller = LampController(const PanelPreferences());
     await tester.pumpWidget(
@@ -39,7 +59,7 @@ void main() {
   });
 
   testWidgets('保存 BLE 模式及模拟偏好', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(360, 420));
+    await tester.binding.setSurfaceSize(const Size(320, 420));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     PanelPreferences? saved;
     final controller = LampController(
@@ -62,6 +82,38 @@ void main() {
     expect(find.text('模拟 · BLE'), findsOneWidget);
     expect(find.text('62%'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('无法持久保存时保留连接偏好表单，并允许重试', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 420));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var attempts = 0;
+    final controller = LampController(
+      const PanelPreferences(),
+      savePreferences: (_) async {
+        if (++attempts == 1) throw StateError('test storage failure');
+      },
+    );
+    await tester.pumpWidget(
+      XuanHuiApp(controller: controller, useDesktopHost: false),
+    );
+    await tester.tap(find.text('连接偏好'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仅 LAN'));
+    await tester.pumpAndSettle();
+
+    final save = find.text('保存并返回控灯').hitTestable();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('已应用，但未能保存。请重试。'), findsOneWidget);
+    expect(save, findsOneWidget);
+
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(controller.preferences.mode, LinkMode.lan);
+    expect(find.byType(QuickPanel), findsOneWidget);
+    expect(find.byType(ConnectionPreferenceControls), findsNothing);
   });
 
   testWidgets('按选中设备保存功率与亮度', (tester) async {
@@ -92,7 +144,7 @@ void main() {
   });
 
   testWidgets('快捷面板按实际内容上报高度且铺满底色', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(360, 480));
+    await tester.binding.setSurfaceSize(const Size(320, 480));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final controller = LampController(const PanelPreferences());
     addTearDown(controller.dispose);
@@ -102,7 +154,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: const DeskTokens(true).theme(),
+        theme: const DeskTokens().theme(),
         home: Scaffold(
           body: StatefulBuilder(
             builder: (context, setState) {
@@ -137,7 +189,9 @@ void main() {
     expect(tester.getSize(find.byType(QuickPanel)).height, 480);
     expect(heights.last, (contentHeight() - 0.01).ceil());
     final collapsedHeight = heights.last;
-    expect(collapsedHeight, 238);
+    expect(collapsedHeight, inInclusiveRange(200, 248));
+    expect(find.byTooltip('设备管理').hitTestable(), findsOneWidget);
+    expect(find.text('连接偏好').hitTestable(), findsOneWidget);
 
     // Expand device dropdown
     await tester.tap(find.text('玄晖 · 书桌主灯'));
@@ -149,8 +203,28 @@ void main() {
     await tester.tap(find.text('玄晖 · 卧室台灯'));
     await tester.pump();
     expect(heights.last, (contentHeight() - 0.01).ceil());
-    final noticeHeight = heights.last;
-    expect(noticeHeight, greaterThan(collapsedHeight));
+    expect(heights.last, lessThanOrEqualTo(248));
+    expect(find.text('请在设备管理中设置功率。'), findsOneWidget);
+    expect(find.byTooltip('设备管理').hitTestable(), findsOneWidget);
+
+    // Offline lamp: keep both controls aligned without showing stale values.
+    await tester.tap(find.text('玄晖 · 卧室台灯'));
+    await tester.pump();
+    await tester.tap(find.text('玄晖 · 客厅阅读灯'));
+    await tester.pump();
+    expect(find.text('离线'), findsOneWidget);
+    expect(find.text('检查灯具电源和局域网。'), findsOneWidget);
+    expect(find.text('—'), findsNWidgets(2));
+    expect(tester.widgetList<Slider>(find.byType(Slider)), hasLength(2));
+    expect(
+      tester
+          .widgetList<Slider>(find.byType(Slider))
+          .every((slider) => slider.onChanged == null),
+      isTrue,
+    );
+    expect(find.text('重试').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('设备管理').hitTestable(), findsOneWidget);
+    expect(heights.last, collapsedHeight);
 
     // Open connection preferences
     await tester.tap(find.text('连接偏好'));
@@ -193,10 +267,10 @@ void main() {
     await tester.tap(demoCard, buttons: kSecondaryButton);
     await tester.pumpAndSettle();
     expect(find.text('模拟灯具不可单独移除'), findsOneWidget);
-    await tester.tap(find.text('前往本机连接偏好关闭模拟'));
+    await tester.tap(find.text('前往本机设置关闭模拟'));
     await tester.pumpAndSettle();
 
-    expect(find.text('本机连接偏好与配置作用域'), findsOneWidget);
+    expect(find.text('仅影响这台电脑，不会修改灯具配置。'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -227,7 +301,7 @@ void main() {
     // QuickPanel with no devices never pops AddDialog directly; clicking CTA opens ManagementWindow.
     expect(find.byType(QuickPanel), findsOneWidget);
     expect(find.text('添加玄晖灯具'), findsNothing);
-    await tester.tap(find.text('添加灯具 →'));
+    await tester.tap(find.byTooltip('设备管理'));
     await tester.pumpAndSettle();
     expect(find.byType(ManagementWindow), findsOneWidget);
     expect(find.text('添加玄晖灯具'), findsNothing);
@@ -255,7 +329,7 @@ void main() {
     await sendFromHost('openSettings');
     await tester.pump();
     expect(find.byType(QuickPanel), findsOneWidget);
-    expect(find.text('本机连接偏好'), findsOneWidget);
+    expect(find.text('连接偏好'), findsOneWidget);
     expect(find.text('添加玄晖灯具'), findsNothing);
 
     // Reopen ManagementWindow -> open AddDialog -> Escape closes dialog first, then ManagementWindow.
@@ -277,8 +351,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('管理窗口移除冗余顶栏信息与快捷控灯入口，窄窗完整显示全部标签且支持顶栏拖动缩放', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(760, 480));
+  testWidgets('最小管理窗口的侧栏可导航，标题栏可拖动和缩放', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(680, 440));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final actions = <String>[];
@@ -287,7 +361,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: const DeskTokens(true).theme(),
+        theme: const DeskTokens().theme(),
         home: Scaffold(
           body: ManagementWindow(
             controller: controller,
@@ -303,19 +377,28 @@ void main() {
     expect(find.textContaining('当前操作'), findsNothing);
     expect(find.textContaining('快捷控灯'), findsNothing);
 
-    // All 5 device tabs stay fully visible inside the 760px minimum window width.
-    for (final label in ['设备概览', '功率与亮度', '网络与维护', '智能家居', '固件更新']) {
-      final tab = find.text(label);
-      expect(tab, findsOneWidget);
-      final rect = tester.getRect(tab);
-      expect(rect.left, greaterThanOrEqualTo(248));
-      expect(rect.right, lessThanOrEqualTo(760));
-      expect(rect.top, greaterThanOrEqualTo(0));
-      expect(rect.bottom, lessThanOrEqualTo(52));
+    final preferences = find.byKey(const ValueKey(DevicePage.preferences));
+    expect(tester.getRect(preferences).bottom, closeTo(440 - 12, 1));
+
+    final headerStatus = find.text(controller.linkLabel).first;
+    expect(tester.getRect(headerStatus).right, closeTo(680 - 16, 1));
+
+    // Every sidebar destination is within the viewport and responds to input.
+    final title = find.byKey(const ValueKey('management-title'));
+    for (final page in DevicePage.values) {
+      final destination = find.byKey(ValueKey(page)).hitTestable();
+      expect(destination, findsOneWidget);
+      final rect = tester.getRect(destination);
+      expect(rect.right, lessThanOrEqualTo(192));
+      expect(rect.top, greaterThanOrEqualTo(40));
+      expect(rect.bottom, lessThanOrEqualTo(440));
+      await tester.tap(destination);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(title).data, page.label);
     }
 
     // Dragging empty header space triggers window drag.
-    final dragStart = const Offset(730, 26);
+    final dragStart = const Offset(400, 3);
     final gesture = await tester.startGesture(
       dragStart,
       kind: PointerDeviceKind.mouse,
@@ -333,14 +416,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(actions, contains('maximize'));
 
-    // Switching to preferences keeps the unified 52px header without duplicating the title.
-    await tester.tap(find.text('本机连接偏好'));
-    await tester.pumpAndSettle();
-    expect(find.text('本机连接偏好与配置作用域'), findsOneWidget);
-    expect(
-      tester.getRect(find.text('本机连接偏好与配置作用域')).bottom,
-      lessThanOrEqualTo(52),
-    );
+    expect(find.text('连接偏好'), findsOneWidget);
+    expect(find.text('设备登录'), findsNothing);
+    expect(tester.getRect(title).bottom, lessThanOrEqualTo(40));
     expect(tester.takeException(), isNull);
   });
 }

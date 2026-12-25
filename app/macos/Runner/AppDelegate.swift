@@ -4,13 +4,15 @@ import Security
 
 @main
 class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
-  private let quickWidth: CGFloat = 360
+  // Match the Flutter canvas while either window is attaching the Flutter view.
+  private static let canvasColor = NSColor(srgbRed: 22 / 255, green: 24 / 255, blue: 29 / 255, alpha: 1)
+  private let quickWidth: CGFloat = 320
   private var statusItem: NSStatusItem?
   private var panelChannel: FlutterMethodChannel?
   private var credentialsChannel: FlutterMethodChannel?
   private let credentialStore = DeviceCredentialStore()
   private var controller: FlutterViewController?
-  private var quickHeight: CGFloat = 238
+  private var quickHeight: CGFloat = 232
   private var outsideClickMonitor: Any?
   private var activeDiscoveries: [BonjourLanDiscovery] = []
 
@@ -22,6 +24,8 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
       defer: false
     )
     panel.title = "玄晖快捷控灯"
+    panel.appearance = NSAppearance(named: .darkAqua)
+    panel.backgroundColor = AppDelegate.canvasColor
     panel.titleVisibility = .hidden
     panel.titlebarAppearsTransparent = true
     panel.level = .floating
@@ -35,12 +39,14 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
 
   private lazy var manager: ManagementNSWindow = {
     let window = ManagementNSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
+      contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
       backing: .buffered,
       defer: false
     )
     window.title = "玄晖控制台"
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.backgroundColor = AppDelegate.canvasColor
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     let toolbar = NSToolbar(identifier: "ManagementToolbar")
@@ -48,11 +54,11 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     toolbar.allowsUserCustomization = false
     toolbar.autosavesConfiguration = false
     window.toolbar = toolbar
-    window.toolbarStyle = .unified
+    window.toolbarStyle = .unifiedCompact
     window.titlebarSeparatorStyle = .none
     window.isMovableByWindowBackground = false
     window.isReleasedWhenClosed = false
-    window.minSize = NSSize(width: 760, height: 480)
+    window.minSize = NSSize(width: 680, height: 440)
     window.delegate = self
     window.center()
     return window
@@ -90,7 +96,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
         self.hidePanel()
       case "setHeight":
         if let height = call.arguments as? Int {
-          self.quickHeight = CGFloat(min(max(height, 172), 530))
+          self.quickHeight = CGFloat(min(max(height, 140), 460))
           if self.quickPanel.isVisible {
             self.positionPanel()
           }

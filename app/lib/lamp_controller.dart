@@ -299,6 +299,7 @@ class LampController extends ChangeNotifier {
       !_reconcileNeeded &&
       !_powerPending &&
       (lamp?.on == true || lamp?.canStart == true);
+  bool get syncingLight => _powerPending || lamp?.needsFastPoll == true;
   String? get error => _error;
   String get linkLabel {
     if (connecting) return '正在连接 LAN';
@@ -400,8 +401,12 @@ class LampController extends ChangeNotifier {
     _schedulePoll();
   }
 
-  Future<void> updatePreferences(LinkMode mode, bool demo) async {
-    if (busy) return;
+  Future<bool> updatePreferences(
+    LinkMode mode,
+    bool demo, {
+    bool reportError = true,
+  }) async {
+    if (busy) return false;
     _switchTarget();
     preferences = PanelPreferences(
       mode: mode,
@@ -413,12 +418,13 @@ class LampController extends ChangeNotifier {
       _selected = _preferredSavedLamp();
     }
     _emit();
-    await _persist();
+    final saved = await _persist(reportError: reportError);
     unawaited(refresh());
     _schedulePoll();
+    return saved;
   }
 
-  Future<void> _persist() async {
+  Future<bool> _persist({bool reportError = true}) async {
     final address = _saved.isEmpty && !preferences.demo
         ? ''
         : (_selected?.address ?? preferences.address);
@@ -440,9 +446,13 @@ class LampController extends ChangeNotifier {
     preferences = value;
     try {
       await savePreferences?.call(value);
+      return true;
     } catch (_) {
-      _error = '无法保存本机设置';
-      _emit();
+      if (reportError) {
+        _error = '无法保存本机设置';
+        _emit();
+      }
+      return false;
     }
   }
 
@@ -823,7 +833,9 @@ class LampController extends ChangeNotifier {
     _pollTimer = null;
     _requestInFlight = true;
     try {
-      if (!device.signedIn && !device._triedStoredToken && !device.autoLoginPaused) {
+      if (!device.signedIn &&
+          !device._triedStoredToken &&
+          !device.autoLoginPaused) {
         device._triedStoredToken = true;
         final secret = await _readSecret(device);
         if (_generation != generation) return;
@@ -860,7 +872,9 @@ class LampController extends ChangeNotifier {
             _error = attempt.authError;
             authErrorSet = true;
           }
-        } else if (!device.signedIn && device.configured && !device.autoLoginPaused) {
+        } else if (!device.signedIn &&
+            device.configured &&
+            !device.autoLoginPaused) {
           final attempt = await _trySilentRelogin(
             device,
             userInitiated: false,
@@ -1045,11 +1059,8 @@ class LampController extends ChangeNotifier {
       if (device.demo) {
         state = await Future<LampState?>.delayed(
           const Duration(milliseconds: 45),
-          () => device.light?.change(
-            on: power,
-            brightness: brightness,
-            cct: cct,
-          ),
+          () =>
+              device.light?.change(on: power, brightness: brightness, cct: cct),
         );
       } else {
         String? authError;
@@ -1061,10 +1072,7 @@ class LampController extends ChangeNotifier {
           );
         } on LampException catch (error) {
           if (!error.sessionExpired) rethrow;
-          final attempt = await _trySilentRelogin(
-            device,
-            userInitiated: true,
-          );
+          final attempt = await _trySilentRelogin(device, userInitiated: true);
           if (generation != _generation) return;
           if (!attempt.ok) {
             authError = attempt.authError;
@@ -1148,10 +1156,7 @@ class LampController extends ChangeNotifier {
             current!.demo) {
           rethrow;
         }
-        final attempt = await _trySilentRelogin(
-          current!,
-          userInitiated: true,
-        );
+        final attempt = await _trySilentRelogin(current!, userInitiated: true);
         if (_disposed) return false;
         if (!attempt.ok) {
           authError = attempt.authError;
@@ -1461,10 +1466,7 @@ class LampController extends ChangeNotifier {
       if (!device.demo && before['authenticated'] == false) {
         final attempt = await _trySilentRelogin(device, userInitiated: true);
         if (!attempt.ok) {
-          throw LampException(
-            attempt.authError ?? '会话已失效，请重新登录',
-            status: 401,
-          );
+          throw LampException(attempt.authError ?? '会话已失效，请重新登录', status: 401);
         }
         before = await device.session!.status();
       }

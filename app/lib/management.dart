@@ -20,7 +20,7 @@ enum DevicePage {
   network('网络与维护'),
   homeKit('智能家居'),
   firmware('固件更新'),
-  preferences('本机连接偏好');
+  preferences('本机设置');
 
   const DevicePage(this.label);
   final String label;
@@ -90,8 +90,8 @@ class _ManagementView extends StatefulWidget {
 }
 
 class _ManagementViewState extends State<_ManagementView> {
-  static const double _headerHeight = 52;
-  static const double _sidebarWidth = 248;
+  static const double _headerHeight = 40;
+  static const double _sidebarWidth = 192;
 
   late DevicePage _page = widget.initialPage;
 
@@ -170,13 +170,13 @@ class _ManagementViewState extends State<_ManagementView> {
       builder: (context) => AlertDialog(
         title: const Text('移除灯具'),
         content: SizedBox(
-          width: 420,
+          width: 380,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Caption(identity),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               const Notice(
                 '仅从本机列表移除',
                 '此操作会结束本机对该灯具的登录会话、清除本机保存的密码并将其移出列表，不会重置灯具自身的 Wi-Fi、功率或 HomeKit 配置。',
@@ -264,7 +264,7 @@ class _ManagementViewState extends State<_ManagementView> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final controller = widget.controller;
     final device = controller.current;
     return Material(
@@ -280,14 +280,18 @@ class _ManagementViewState extends State<_ManagementView> {
                 _header(t, controller),
                 Expanded(
                   child: SingleChildScrollView(
-                    key: ValueKey((device?.address, _page)),
-                    padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
+                    key: ValueKey((
+                      _page == DevicePage.preferences ? null : device?.address,
+                      _page,
+                    )),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (controller.error case final error?) ...[
-                          Notice('操作提示', error, tone: Tone.error),
-                          const SizedBox(height: 12),
+                        if (_page != DevicePage.preferences &&
+                            controller.error != null) ...[
+                          Notice('操作提示', controller.error!, tone: Tone.error),
+                          const SizedBox(height: 8),
                         ],
                         _pageBody(controller, device),
                       ],
@@ -303,22 +307,70 @@ class _ManagementViewState extends State<_ManagementView> {
   }
 
   Widget _sidebar(DeskTokens t, LampController controller) {
-    final mac = Platform.isMacOS;
-    final headerRow = Row(
+    final hasDevices = controller.devices.isNotEmpty;
+    final heading = Row(
       children: [
         Expanded(
           child: Text(
             '我的灯具 (${controller.devices.length})',
-            style: t.type(12, color: t.secondary),
+            style: t.type(11, color: t.secondary, weight: FontWeight.w600),
           ),
         ),
         DeskButton(
           '添加灯具',
-          height: 28,
-          accent: true,
-          icon: const Glyph('plus', themed: true),
+          height: 24,
+          icon: const Icon(Icons.add_rounded, size: 14),
           onPressed: controller.busy ? null : _add,
         ),
+      ],
+    );
+    Widget devices({required bool scrollable}) => ListView.separated(
+      primary: false,
+      shrinkWrap: !scrollable,
+      physics: scrollable ? null : const NeverScrollableScrollPhysics(),
+      itemCount: controller.devices.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 4),
+      itemBuilder: (context, index) {
+        final device = controller.devices[index];
+        return _LampListItem(
+          key: ValueKey(device.address),
+          device: device,
+          selected:
+              controller.current == device && _page != DevicePage.preferences,
+          busy: controller.busy,
+          onSelect: () {
+            controller.select(device);
+            _go(device.configured ? DevicePage.overview : DevicePage.network);
+          },
+          onRemove: () => unawaited(_confirmRemove(device)),
+          onOpenPreferences: () => _go(DevicePage.preferences),
+        );
+      },
+    );
+    final routes = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasDevices) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+            child: Text('此灯具', style: t.type(11, color: t.muted)),
+          ),
+          for (final (page, icon) in const [
+            (DevicePage.overview, Icons.dashboard_outlined),
+            (DevicePage.power, Icons.bolt_outlined),
+            (DevicePage.network, Icons.wifi_outlined),
+            (DevicePage.homeKit, Icons.home_outlined),
+            (DevicePage.firmware, Icons.system_update_alt_rounded),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: _destination(t, page, icon),
+            ),
+          const SizedBox(height: 6),
+          Divider(height: 1, color: t.border),
+          const SizedBox(height: 7),
+        ],
+        _destination(t, DevicePage.preferences, Icons.tune_rounded),
       ],
     );
     return Container(
@@ -330,93 +382,47 @@ class _ManagementViewState extends State<_ManagementView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (mac) ...[
-            _WindowDragArea(
-              onDrag: () => widget.windowAction('drag'),
-              onDoubleTap: () => widget.windowAction('maximize'),
-              child: const SizedBox(height: _headerHeight),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: headerRow,
-            ),
-          ] else
-            SizedBox(
-              height: _headerHeight,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: _WindowDragArea(
-                      onDrag: () => widget.windowAction('drag'),
-                      onDoubleTap: () => widget.windowAction('maximize'),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Center(child: headerRow),
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: controller.devices.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final device = controller.devices[index];
-                final selected =
-                    controller.current == device &&
-                    _page != DevicePage.preferences;
-                return _LampListItem(
-                  key: ValueKey(device.address),
-                  device: device,
-                  selected: selected,
-                  busy: controller.busy,
-                  linkLabel: controller.linkLabel,
-                  onSelect: () {
-                    controller.select(device);
-                    _go(
-                      device.configured
-                          ? DevicePage.overview
-                          : DevicePage.network,
-                    );
-                  },
-                  onRemove: () => unawaited(_confirmRemove(device)),
-                  onOpenPreferences: () => _go(DevicePage.preferences),
-                );
-              },
-            ),
+          _WindowDragArea(
+            onDrag: () => widget.windowAction('drag'),
+            onDoubleTap: () => widget.windowAction('maximize'),
+            child: const SizedBox(height: _headerHeight),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: InkWell(
-              onTap: () => _go(DevicePage.preferences),
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.all(11),
-                decoration: t.box(
-                  color: _page == DevicePage.preferences
-                      ? t.accentSoft
-                      : t.subtle,
-                  stroke: _page == DevicePage.preferences ? t.accent : t.border,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Glyph('monitor', themed: true),
-                        const SizedBox(width: 5),
-                        const Expanded(child: Text('本机连接偏好')),
-                        Text('仅本机', style: t.type(12, color: t.accentText)),
-                      ],
-                    ),
-                    Caption(
-                      '偏好：${controller.preferences.mode.label} · 模拟${controller.preferences.demo ? '开' : '关'}',
-                    ),
-                  ],
-                ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(11, 10, 11, 12),
+              child: LayoutBuilder(
+                builder: (context, size) {
+                  final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+                  if (size.maxHeight < 310 || scale > 1.35) {
+                    return SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          heading,
+                          const SizedBox(height: 6),
+                          // On unusually short windows, keep the navigation
+                          // reachable without two scrolling regions.
+                          if (hasDevices) devices(scrollable: false),
+                          const SizedBox(height: 14),
+                          routes,
+                        ],
+                      ),
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      heading,
+                      const SizedBox(height: 6),
+                      if (hasDevices)
+                        Expanded(child: devices(scrollable: true))
+                      else
+                        const Spacer(),
+                      const SizedBox(height: 8),
+                      routes,
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -425,11 +431,48 @@ class _ManagementViewState extends State<_ManagementView> {
     );
   }
 
+  Widget _destination(DeskTokens t, DevicePage page, IconData icon) {
+    final selected = _page == page;
+    final color = selected ? t.accent : t.secondary;
+    final radius = BorderRadius.circular(6);
+    return Semantics(
+      key: ValueKey(page),
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? t.accentSoft : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => _go(page),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 30),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  Icon(icon, size: 14, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      page.label,
+                      style: t.type(
+                        12,
+                        color: color,
+                        weight: selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _header(DeskTokens t, LampController controller) {
-    final showLogout =
-        _page != DevicePage.preferences &&
-        controller.current?.signedIn == true &&
-        !controller.preferences.demo;
     return Container(
       height: _headerHeight,
       decoration: BoxDecoration(
@@ -444,71 +487,63 @@ class _ManagementViewState extends State<_ManagementView> {
               onDoubleTap: () => widget.windowAction('maximize'),
             ),
           ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, Platform.isWindows ? 8 : 16, 0),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final compactLogout = constraints.maxWidth < 560;
-                return Row(
-                  children: [
-                    if (_page == DevicePage.preferences)
-                      Expanded(
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                0,
+                Platform.isWindows ? 4 : 16,
+                0,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: IgnorePointer(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          _page.label,
+                          key: const ValueKey('management-title'),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: t.type(13, weight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_page != DevicePage.preferences &&
+                      controller.current != null)
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerRight,
                         child: IgnorePointer(
-                          child: Text(
-                            '本机连接偏好与配置作用域',
-                            overflow: TextOverflow.ellipsis,
-                            style: t.type(15, weight: FontWeight.w600),
-                          ),
-                        ),
-                      )
-                    else
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final page in DevicePage.values.where(
-                                  (p) => p != DevicePage.preferences,
-                                )) ...[
-                                  _HeaderTab(
-                                    label: page.label,
-                                    selected: page == _page,
-                                    onPressed: () => _go(page),
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                              ],
-                            ),
+                          child: DeskStatus(
+                            controller.linkLabel,
+                            tone: linkTone(controller),
                           ),
                         ),
                       ),
-                    if (showLogout) ...[
-                      const SizedBox(width: 8),
-                      _LogoutAction(
-                        compact: compactLogout,
-                        busy: controller.busy,
-                        onPressed: () => unawaited(controller.logout()),
-                      ),
-                    ],
-                    if (Platform.isWindows) ...[
-                      const SizedBox(width: 4),
-                      for (final (icon, tip) in [
-                        ('minimize', '最小化'),
-                        ('maximize', '最大化／还原'),
-                        ('close', '关闭管理窗口'),
-                      ])
-                        IconButton(
-                          tooltip: tip,
-                          onPressed: () => widget.windowAction(icon),
-                          icon: Glyph(icon, themed: true),
+                    ),
+                  if (Platform.isWindows) ...[
+                    const SizedBox(width: 6),
+                    for (final (icon, tip) in const [
+                      ('minimize', '最小化'),
+                      ('maximize', '最大化／还原'),
+                      ('close', '关闭管理窗口'),
+                    ])
+                      IconButton(
+                        tooltip: tip,
+                        onPressed: () => widget.windowAction(icon),
+                        icon: Glyph(icon, themed: true),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 28,
+                          height: 28,
                         ),
-                    ],
+                      ),
                   ],
-                );
-              },
+                ],
+              ),
             ),
           ),
         ],
@@ -518,63 +553,24 @@ class _ManagementViewState extends State<_ManagementView> {
 
   Widget _pageBody(LampController controller, DesktopLamp? device) {
     if (_page == DevicePage.preferences) {
-      return SectionPair(
-        DeskCard(
-          child: ConnectionPreferenceControls(
-            controller,
-            onSave: () => _go(DevicePage.overview),
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Notice('设备端共享配置', '功率、Wi-Fi、HomeKit 和固件保存在灯具，并同步影响各控制端。'),
-            const SizedBox(height: 12),
-            DeskCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('当前设备登录会话与本机凭据'),
-                  Caption(
-                    device == null || controller.preferences.demo
-                        ? '退出当前设备的登录只结束本机在该灯具的管理会话。'
-                        : device.hasSavedPassword
-                        ? '已保存密码到${credentialStorageLabel()}，会话过期或灯具重启后自动重登。'
-                        : '未保存本机密码，退出或会话过期后需手动输入管理密码。',
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      DeskButton(
-                        '退出当前设备登录',
-                        icon: const Glyph('logout', themed: true),
-                        onPressed:
-                            device?.signedIn == true &&
-                                !controller.preferences.demo &&
-                                !controller.busy
-                            ? () => unawaited(controller.logout())
-                            : null,
-                      ),
-                      DeskButton(
-                        '忘记已保存密码',
-                        danger: true,
-                        onPressed:
-                            device?.hasSavedPassword == true &&
-                                !controller.preferences.demo &&
-                                !controller.busy
-                            ? () => unawaited(
-                                controller.forgetSavedPassword(device),
-                              )
-                            : null,
-                      ),
-                    ],
-                  ),
-                ],
+      const t = DeskTokens();
+      return Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text('连接偏好', style: t.type(20, weight: FontWeight.w600)),
               ),
-            ),
-          ],
+              const SizedBox(height: 5),
+              Text('仅影响这台电脑，不会修改灯具配置。', style: t.type(12, color: t.secondary)),
+              const SizedBox(height: 14),
+              ConnectionPreferenceControls(controller),
+            ],
+          ),
         ),
       );
     }
@@ -585,7 +581,7 @@ class _ManagementViewState extends State<_ManagementView> {
           children: [
             const Text('我的灯具'),
             const Caption('添加同一局域网中的玄晖，或先连接未配网灯具的热点。'),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             DeskButton('添加灯具', primary: true, onPressed: _add),
           ],
         ),
@@ -614,7 +610,7 @@ class _ManagementViewState extends State<_ManagementView> {
               '连接灯具所在的局域网后可继续当前配置。',
               tone: Tone.warning,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
               child: DeskButton(
@@ -709,151 +705,12 @@ class _WindowDragAreaState extends State<_WindowDragArea> {
   }
 }
 
-class _HeaderTab extends StatefulWidget {
-  const _HeaderTab({
-    required this.label,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  State<_HeaderTab> createState() => _HeaderTabState();
-}
-
-class _HeaderTabState extends State<_HeaderTab> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
-    final selected = widget.selected;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Semantics(
-        selected: selected,
-        button: true,
-        child: InkWell(
-          onTap: widget.onPressed,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            alignment: Alignment.center,
-            decoration: selected
-                ? t.box(color: t.accentSoft, stroke: t.accent, radius: 8)
-                : _hovered
-                ? BoxDecoration(
-                    color: t.subtle,
-                    borderRadius: BorderRadius.circular(8),
-                  )
-                : null,
-            child: Text(
-              widget.label,
-              style: t.type(
-                13,
-                color: selected
-                    ? t.accentText
-                    : _hovered
-                    ? t.text
-                    : t.secondary,
-                weight: selected ? FontWeight.w500 : FontWeight.w400,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LogoutAction extends StatefulWidget {
-  const _LogoutAction({
-    required this.compact,
-    required this.busy,
-    required this.onPressed,
-  });
-
-  final bool compact;
-  final bool busy;
-  final VoidCallback onPressed;
-
-  @override
-  State<_LogoutAction> createState() => _LogoutActionState();
-}
-
-class _LogoutActionState extends State<_LogoutAction> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
-    return MouseRegion(
-      cursor: widget.busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Tooltip(
-        message: '退出当前设备登录',
-        child: Semantics(
-          button: true,
-          enabled: !widget.busy,
-          label: '退出当前设备登录',
-          child: InkWell(
-            onTap: widget.busy ? null : widget.onPressed,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              height: 32,
-              width: widget.compact ? 32 : null,
-              padding: widget.compact
-                  ? null
-                  : const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: _hovered && !widget.busy
-                  ? BoxDecoration(
-                      color: t.subtle,
-                      borderRadius: BorderRadius.circular(8),
-                    )
-                  : null,
-              child: Opacity(
-                opacity: widget.busy ? 0.45 : 1,
-                child: widget.compact
-                    ? const Glyph('logout', themed: true)
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Glyph('logout', themed: true),
-                          const SizedBox(width: 6),
-                          Text(
-                            '退出登录',
-                            style: t.type(
-                              13,
-                              color: _hovered ? t.text : t.secondary,
-                              weight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _LampListItem extends StatefulWidget {
   const _LampListItem({
     super.key,
     required this.device,
     required this.selected,
     required this.busy,
-    required this.linkLabel,
     required this.onSelect,
     required this.onRemove,
     required this.onOpenPreferences,
@@ -862,7 +719,6 @@ class _LampListItem extends StatefulWidget {
   final DesktopLamp device;
   final bool selected;
   final bool busy;
-  final String linkLabel;
   final VoidCallback onSelect;
   final VoidCallback onRemove;
   final VoidCallback onOpenPreferences;
@@ -888,7 +744,7 @@ class _LampListItemState extends State<_LampListItem> {
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (overlay == null) return;
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final errorTone = t.tone(Tone.error);
     final localPosition = overlay.globalToLocal(globalPosition);
     final position = RelativeRect.fromRect(
@@ -903,18 +759,18 @@ class _LampListItemState extends State<_LampListItem> {
           ? [
               PopupMenuItem<String>(
                 enabled: false,
-                height: 32,
-                child: Text('模拟灯具不可单独移除', style: t.type(12, color: t.muted)),
+                height: 28,
+                child: Text('模拟灯具不可单独移除', style: t.type(11, color: t.muted)),
               ),
               PopupMenuItem<String>(
                 value: 'preferences',
-                height: 36,
+                height: 30,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Glyph('monitor', themed: true),
                     const SizedBox(width: 8),
-                    Text('前往本机连接偏好关闭模拟', style: t.type(13)),
+                    Text('前往本机设置关闭模拟', style: t.type(12)),
                   ],
                 ),
               ),
@@ -922,7 +778,7 @@ class _LampListItemState extends State<_LampListItem> {
           : [
               PopupMenuItem<String>(
                 value: 'remove',
-                height: 36,
+                height: 30,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -930,7 +786,7 @@ class _LampListItemState extends State<_LampListItem> {
                     const SizedBox(width: 8),
                     Text(
                       '从本机移除',
-                      style: t.type(13, color: errorTone.foreground),
+                      style: t.type(12, color: errorTone.foreground),
                     ),
                   ],
                 ),
@@ -947,25 +803,20 @@ class _LampListItemState extends State<_LampListItem> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final device = widget.device;
     final selected = widget.selected;
-    final offline = !device.online;
-    final warning =
-        device.powerUnset || !device.signedIn || device.address == '模拟设备';
-    final active = device.light?.on == true;
-    final state = offline
-        ? '离线'
-        : device.powerUnset
-        ? '待配置'
-        : device.address == '模拟设备'
-        ? '模拟'
-        : device.signedIn
-        ? '${active ? '开' : '关'} ${device.light?.brightness ?? 0}%'
-        : '待登录';
+    final (label, tone) = switch (device) {
+      _ when !device.online => ('离线', Tone.error),
+      _ when !device.configured => ('待配网', Tone.info),
+      _ when device.powerUnset => ('待配置功率', Tone.warning),
+      _ when device.demo => ('模拟', Tone.warning),
+      _ when device.signedIn => ('LAN 已连接', Tone.success),
+      _ => ('待登录', Tone.warning),
+    };
     final errorTone = t.tone(Tone.error);
     final showRemove = _hovered && !device.demo && !widget.busy;
-
+    final radius = BorderRadius.circular(8);
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() {
@@ -977,45 +828,53 @@ class _LampListItemState extends State<_LampListItem> {
         onSecondaryTapUp: widget.busy
             ? null
             : (details) => unawaited(_showContextMenu(details.globalPosition)),
-        child: Semantics(
-          selected: selected,
-          button: true,
-          child: InkWell(
-            onTap: widget.busy ? null : widget.onSelect,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              height: 66,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: t.box(
-                color: selected ? t.accentSoft : t.subtle,
-                stroke: selected
-                    ? t.accent
-                    : _hovered
-                    ? t.strong
-                    : t.border,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+        child: Material(
+          color: selected ? t.accentSoft : t.subtle,
+          borderRadius: radius,
+          child: Semantics(
+            selected: selected,
+            button: true,
+            enabled: !widget.busy,
+            child: InkWell(
+              onTap: widget.busy ? null : widget.onSelect,
+              borderRadius: radius,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 4,
+                  ),
+                  child: Row(
                     children: [
-                      Glyph(
-                        offline
-                            ? 'device_red'
-                            : warning
-                            ? 'device_yellow'
-                            : 'device_green',
-                        themed: true,
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: t.control,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Icon(
+                          Icons.lightbulb_outline_rounded,
+                          size: 15,
+                          color: t.secondary,
+                        ),
                       ),
                       const SizedBox(width: 7),
                       Expanded(
-                        child: Text(
-                          device.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.type(13, weight: FontWeight.w500),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              device.name,
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                              style: t.type(12, weight: FontWeight.w600),
+                            ),
+                            DeskStatus(label, tone: tone),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 4),
                       if (showRemove)
                         MouseRegion(
                           onEnter: (_) => setState(() => _closeHovered = true),
@@ -1026,23 +885,22 @@ class _LampListItemState extends State<_LampListItem> {
                               button: true,
                               label: '移除 ${device.name}',
                               child: InkWell(
-                                onTap: widget.onRemove,
                                 borderRadius: BorderRadius.circular(6),
+                                onTap: widget.onRemove,
                                 child: Container(
-                                  width: 20,
-                                  height: 20,
+                                  width: 22,
+                                  height: 26,
                                   alignment: Alignment.center,
                                   decoration: _closeHovered
                                       ? t.box(
                                           color: errorTone.background,
-                                          stroke: errorTone.stroke,
                                           radius: 6,
                                         )
                                       : null,
-                                  child: Glyph(
-                                    'close',
-                                    themed: true,
-                                    tint: _closeHovered
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 14,
+                                    color: _closeHovered
                                         ? errorTone.foreground
                                         : t.secondary,
                                   ),
@@ -1050,32 +908,10 @@ class _LampListItemState extends State<_LampListItem> {
                               ),
                             ),
                           ),
-                        )
-                      else
-                        Text(
-                          state,
-                          style: t.type(
-                            12,
-                            color: offline
-                                ? errorTone.foreground
-                                : warning
-                                ? t.tone(Tone.warning).foreground
-                                : active
-                                ? t.accentText
-                                : t.secondary,
-                          ),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    device.address == '模拟设备'
-                        ? widget.linkLabel
-                        : device.address,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.type(12, color: t.muted, mono: true),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1168,16 +1004,16 @@ class _AddDialogState extends State<_AddDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     return AlertDialog(
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: t.accent),
       ),
       title: Row(
         children: [
           Expanded(
-            child: Text('添加玄晖灯具', style: t.type(18, weight: FontWeight.w700)),
+            child: Text('添加玄晖灯具', style: t.type(15, weight: FontWeight.w700)),
           ),
           DeskButton(
             _scanning ? '正在扫描…' : '重新扫描局域网',
@@ -1189,7 +1025,7 @@ class _AddDialogState extends State<_AddDialog> {
         ],
       ),
       content: SizedBox(
-        width: 510,
+        width: 440,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1202,9 +1038,9 @@ class _AddDialogState extends State<_AddDialog> {
                   onTap: _connecting
                       ? null
                       : () => setState(() => _address.text = device.address),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(6),
                   child: Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(10),
                     decoration: t.box(
                       color: _address.text == device.address
                           ? t.accentSoft
@@ -1212,7 +1048,7 @@ class _AddDialogState extends State<_AddDialog> {
                       stroke: _address.text == device.address
                           ? t.accent
                           : t.border,
-                      radius: 8,
+                      radius: 6,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1228,7 +1064,7 @@ class _AddDialogState extends State<_AddDialog> {
               ] else if (_found.isEmpty && !_scanning)
                 const Caption('暂未发现灯具，可以手动输入地址。'),
               const SizedBox(height: 8),
-              fieldLabel(context, '局域网主机名 / IP 地址'),
+              fieldLabel('局域网主机名 / IP 地址'),
               TextField(
                 controller: _address,
                 enabled: !_connecting,
@@ -1239,7 +1075,7 @@ class _AddDialogState extends State<_AddDialog> {
                   hintText: 'xuanhui-hub-a1b2.local 或 IP 地址',
                 ),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 4),
               const Caption('管理接口使用明文 HTTP，请在可信局域网中使用。'),
               if (_error case final error?) ...[
                 const SizedBox(height: 8),
@@ -1308,7 +1144,7 @@ class _LoginDialogState extends State<_LoginDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final device = widget.device;
     final version = device.status['version']?.toString();
     final hostname = device.status['hostname']?.toString();
@@ -1323,14 +1159,14 @@ class _LoginDialogState extends State<_LoginDialog> {
     return AlertDialog(
       title: const Text('设备登录'),
       content: SizedBox(
-        width: 450,
+        width: 400,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Caption(identity),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               SecretField(
                 label: '设备管理密码',
                 controller: _password,
@@ -1338,13 +1174,13 @@ class _LoginDialogState extends State<_LoginDialog> {
                 onSubmitted: _saving ? null : _login,
               ),
               if (!device.demo) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                    horizontal: 10,
+                    vertical: 6,
                   ),
-                  decoration: t.box(color: t.subtle, radius: 8),
+                  decoration: t.box(color: t.subtle, radius: 6),
                   child: Row(
                     children: [
                       Expanded(
@@ -1372,11 +1208,11 @@ class _LoginDialogState extends State<_LoginDialog> {
                   ),
                 ),
               ] else ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 const Notice('模拟设备', '演示灯具可以直接登录。'),
               ],
               if (_error case final error?) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Notice('登录失败', error, tone: Tone.error),
               ],
             ],

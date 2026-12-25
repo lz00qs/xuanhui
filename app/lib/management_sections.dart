@@ -31,17 +31,17 @@ class SectionPair extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
-      if (size.maxWidth < 550) {
+      if (size.maxWidth < 490) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [left, const SizedBox(height: 16), right],
+          children: [left, const SizedBox(height: 12), right],
         );
       }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(flex: leftFlex, child: left),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(flex: rightFlex, child: right),
         ],
       );
@@ -49,52 +49,51 @@ class SectionPair extends StatelessWidget {
   );
 }
 
-Widget sectionTitle(BuildContext context, String title, {Widget? trailing}) {
-  final t = DeskTokens.of(context);
+Widget sectionTitle(String title, {Widget? trailing}) {
+  const t = DeskTokens();
   return Row(
     children: [
       Expanded(
-        child: Text(title, style: t.type(18, weight: FontWeight.w700)),
+        child: Text(title, style: t.type(15, weight: FontWeight.w700)),
       ),
       ?trailing,
     ],
   );
 }
 
-Widget fieldLabel(BuildContext context, String label) => Padding(
-  padding: const EdgeInsets.only(bottom: 5),
+Widget fieldLabel(String label) => Padding(
+  padding: const EdgeInsets.only(bottom: 4),
   child: Text(
     label,
-    style: DeskTokens.of(
-      context,
-    ).type(13, color: DeskTokens.of(context).secondary),
+    style: const DeskTokens().type(12, color: const DeskTokens().secondary),
   ),
 );
 
-Widget readout(BuildContext context, List<(String, String)> rows) {
-  final t = DeskTokens.of(context);
+Widget readout(List<(String, String)> rows) {
+  const t = DeskTokens();
   return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-    decoration: t.box(color: t.subtle, radius: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+    decoration: t.box(color: t.subtle, radius: 6),
     child: Column(
       children: [
         for (var index = 0; index < rows.length; index++) ...[
           if (index > 0) Divider(height: 1, color: t.line),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     rows[index].$1,
-                    style: t.type(13, color: t.secondary),
+                    style: t.type(12, color: t.secondary),
                   ),
                 ),
-                Flexible(
+                const SizedBox(width: 8),
+                Expanded(
                   child: Text(
                     rows[index].$2,
                     textAlign: TextAlign.right,
-                    style: t.type(13, mono: true),
+                    style: t.type(12, mono: true),
                   ),
                 ),
               ],
@@ -126,7 +125,7 @@ class OverviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final device = controller.current!;
     final state = device.light;
     final power = state?.power ?? const <String, dynamic>{};
@@ -137,13 +136,6 @@ class OverviewPage extends StatelessWidget {
     final suffix = device.status['slot'] == null
         ? ''
         : ' (${device.status['slot']})';
-    final details = [
-      ('设备名称', device.name),
-      ('连接状态', controller.linkLabel),
-      ('Wi-Fi 网络', device.status['ssid']?.toString() ?? '—'),
-      ('局域网地址', device.ip),
-      ('运行固件', '${device.status['version'] ?? '—'}$suffix'),
-    ];
     final (supplyBadge, supplyTone) = switch (kind) {
       _ when power.isEmpty => ('待回读', Tone.info),
       SupplyKind.normal => ('供电正常', Tone.success),
@@ -181,40 +173,14 @@ class OverviewPage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DeskCard(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Wrap(
-            spacing: 18,
-            runSpacing: 8,
-            children: [
-              for (final (label, value) in details)
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minWidth: 112,
-                    maxWidth: 218,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Caption(label),
-                      Text(
-                        value,
-                        style: t.type(
-                          13,
-                          color: label == '连接状态'
-                              ? t.tone(linkTone(controller)).foreground
-                              : null,
-                          weight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+        Semantics(
+          header: true,
+          child: Text(device.name, style: t.type(20, weight: FontWeight.w600)),
         ),
+        const SizedBox(height: 5),
+        Text('通过局域网控制灯具，查看连接和供电状态。', style: t.type(12, color: t.secondary)),
         if (showOverviewNotice) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Notice(
             device.powerUnset
                 ? '尚未配置灯具功率'
@@ -226,141 +192,174 @@ class OverviewPage extends StatelessWidget {
                 : limited
                 ? '当前输出受供电预算限制，目标亮度和色温仍会保留。'
                 : device.online && !device.signedIn
-                ? '设备当前在线，输入管理密码登录后可控制灯光与修改配置。'
-                : '通过局域网连接灯具后可读取并修改设备配置。',
+                ? '输入管理密码登录后可控制灯光与修改配置。'
+                : '连接灯具所在的局域网后可读取并修改设备配置。',
             tone: !device.online && !controller.bleOnly
                 ? Tone.error
                 : Tone.warning,
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
         SectionPair(
-          DeskCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DeskCard(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '灯光控制',
-                        style: t.type(16, weight: FontWeight.w500),
-                      ),
-                    ),
-                    const DeskBadge('与拨轮 / 网页 / HomeKit 同步'),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                fieldLabel(
-                  context,
-                  '开关与亮度（范围 ${state?.min ?? 1}%–${state?.max ?? 100}%）',
-                ),
-                BrightnessCapsule(controller),
-                const SizedBox(height: 18),
-                TemperatureControl(controller),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    for (final (label, glyph, cct) in [
-                      ('暖光', 'warm', 2700),
-                      ('自然光', 'natural', 4000),
-                      ('冷光', 'cool', 5000),
-                    ]) ...[
-                      if (label != '暖光') const SizedBox(width: 8),
-                      Expanded(
-                        child: InkWell(
-                          onTap: controller.canAdjust
-                              ? () => controller.commitCct(cct)
-                              : null,
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            alignment: Alignment.center,
-                            height: 54,
-                            decoration: t.box(color: t.subtle, radius: 8),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Glyph(glyph),
-                                    const SizedBox(width: 5),
-                                    Text(label),
-                                  ],
-                                ),
-                                Caption('$cct K'),
-                              ],
+                    sectionTitle('灯光控制', trailing: LampPowerButton(controller)),
+                    const SizedBox(height: 10),
+                    LightControlGroup(controller, compact: true),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final (label, glyph, cct) in const [
+                          ('暖光', 'warm', 2700),
+                          ('自然光', 'natural', 4000),
+                          ('冷光', 'cool', 5000),
+                        ]) ...[
+                          if (label != '暖光') const SizedBox(width: 6),
+                          Expanded(
+                            child: Tooltip(
+                              message: '$cct K',
+                              child: DeskButton(
+                                label,
+                                icon: Glyph(glyph),
+                                onPressed: controller.canAdjust
+                                    ? () => controller.commitCct(cct)
+                                    : null,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Caption(
+                      controller.connected
+                          ? '${controller.lightMessage} · 亮度范围 ${state?.min ?? 1}%–${state?.max ?? 100}%'
+                          : '连接设备后可调节灯光。',
+                    ),
+                    if (device.demo && !controller.adminAvailable) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: DeskButton('切换至 LAN', onPressed: connect),
                       ),
                     ],
                   ],
                 ),
-                const SizedBox(height: 14),
-                Caption(
-                  controller.connected
-                      ? '${controller.lightMessage} · 拖动色温滑杆可在 2700–5000 K 间连续调节。'
-                      : '拖动色温滑杆可在 2700–5000 K 间连续调节。',
-                ),
-                if (!controller.connected) ...[
-                  const SizedBox(height: 12),
-                  DeskButton(
-                    controller.bleOnly
-                        ? '切换至 LAN'
-                        : device.online && !device.signedIn
-                        ? '登录设备'
-                        : '重新连接',
-                    primary: true,
-                    onPressed: connect,
-                  ),
-                ],
+              ),
+              if (!device.demo) ...[
+                const SizedBox(height: 12),
+                _DeviceLoginCard(controller, device, connect: connect),
               ],
-            ),
+            ],
           ),
           DeskCard(
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '供电详情',
-                        style: t.type(16, weight: FontWeight.w500),
-                      ),
-                    ),
-                    DeskBadge(supplyBadge, tone: supplyTone),
-                  ],
+                sectionTitle('连接与供电'),
+                const SizedBox(height: 8),
+                readout([
+                  ('连接状态', controller.linkLabel),
+                  ('Wi-Fi 网络', device.status['ssid']?.toString() ?? '—'),
+                  ('局域网地址', device.ip),
+                  ('运行固件', '${device.status['version'] ?? '—'}$suffix'),
+                ]),
+                const SizedBox(height: 10),
+                sectionTitle(
+                  '供电详情',
+                  trailing: DeskBadge(supplyBadge, tone: supplyTone),
                 ),
-                const SizedBox(height: 12),
-                readout(context, [
+                const SizedBox(height: 8),
+                readout([
                   ('供电协议', state?.protocolLabel ?? '—'),
                   ('请求电压', unitValue(power, 'requested_mv', 1000, 'V')),
                   ('可用电流', unitValue(power, 'available_ma', 1000, 'A')),
-                  (
-                    '预计可用功率（估算）',
-                    unitValue(power, 'input_budget_mw', 1000, 'W'),
-                  ),
+                  ('预计可用功率', unitValue(power, 'input_budget_mw', 1000, 'W')),
                   ('限亮原因', limitText),
                 ]),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  color: t.subtle,
-                  child: const Caption('估算口径（非硬件实测）\n按请求电压与可用电流估算预算。'),
-                ),
+                const SizedBox(height: 8),
+                const Caption('可用功率按请求电压和可用电流估算，非硬件实测。'),
                 if (powerConfig != null) ...[
-                  const SizedBox(height: 12),
-                  DeskButton('调整「功率与亮度」 →', onPressed: openPower),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: DeskButton('调整功率与亮度', onPressed: openPower),
+                  ),
                 ],
               ],
             ),
           ),
-          leftFlex: 3,
-          rightFlex: 2,
+          leftFlex: 5,
+          rightFlex: 3,
         ),
       ],
+    );
+  }
+}
+
+class _DeviceLoginCard extends StatelessWidget {
+  const _DeviceLoginCard(this.controller, this.device, {required this.connect});
+  final LampController controller;
+  final DesktopLamp device;
+  final VoidCallback connect;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = controller.busy;
+    final signedIn = controller.connected;
+    return DeskCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          sectionTitle('设备登录'),
+          const SizedBox(height: 6),
+          Caption(
+            device.hasSavedPassword
+                ? '此灯具的密码保存在${credentialStorageLabel()}。忘记密码不会更改灯具上的管理密码。'
+                : '此灯具的管理密码未保存在本机。',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.end,
+            children: [
+              if (!controller.connected)
+                DeskButton(
+                  controller.bleOnly
+                      ? '切换至 LAN'
+                      : device.online
+                      ? '登录设备'
+                      : '重新连接',
+                  primary: true,
+                  onPressed: busy ? null : connect,
+                ),
+              if (signedIn)
+                DeskButton(
+                  '退出登录',
+                  icon: const Glyph('logout', themed: true),
+                  onPressed: busy ? null : () => unawaited(controller.logout()),
+                ),
+              if (device.hasSavedPassword)
+                DeskButton(
+                  '忘记已保存密码',
+                  danger: true,
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(controller.forgetSavedPassword(device)),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -403,7 +402,7 @@ class _PowerPageState extends State<PowerPage> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      fieldLabel(context, label),
+      fieldLabel(label),
       TextField(
         controller: text,
         enabled: !widget.controller.busy,
@@ -423,7 +422,7 @@ class _PowerPageState extends State<PowerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final full = double.tryParse(_full.text);
     final idle = double.tryParse(_idle.text);
     final min = int.tryParse(_min.text);
@@ -446,12 +445,8 @@ class _PowerPageState extends State<PowerPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        sectionTitle(
-          context,
-          '灯具功率与亮度',
-          trailing: const DeskBadge('设备端共享配置 · 写入 NVS'),
-        ),
-        const SizedBox(height: 16),
+        sectionTitle('灯具功率与亮度', trailing: const DeskBadge('设备端共享配置 · 写入 NVS')),
+        const SizedBox(height: 12),
         SectionPair(
           DeskCard(
             child: Column(
@@ -459,27 +454,27 @@ class _PowerPageState extends State<PowerPage> {
               children: [
                 Text(
                   'USB-C 入口整机功率（W）',
-                  style: t.type(16, weight: FontWeight.w500),
+                  style: t.type(15, weight: FontWeight.w500),
                 ),
                 const SizedBox(height: 8),
                 const Caption('更换灯具或采样电阻后，按实测功率更新。步进 0.1 W。'),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 input(
                   '满亮输入功率（W）',
                   _full,
                   hint: '24.0',
                   error: _edited && !validFull ? '请输入 0.1–1000 W，保留一位小数' : null,
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 const Caption('取 100% 亮度下纯暖、混光、纯冷的最大入口功率。'),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 input(
                   '待机输入功率（W）',
                   _idle,
                   hint: '0.8',
                   error: _edited && !validIdle ? '待机功率必须小于满亮功率' : null,
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 const Caption('填写关灯时的稳态输入功率。'),
               ],
             ),
@@ -493,7 +488,7 @@ class _PowerPageState extends State<PowerPage> {
                     Expanded(
                       child: Text(
                         '亮度范围',
-                        style: t.type(16, weight: FontWeight.w500),
+                        style: t.type(15, weight: FontWeight.w500),
                       ),
                     ),
                     DeskButton(
@@ -517,21 +512,21 @@ class _PowerPageState extends State<PowerPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(child: input('最低亮度', _min, suffix: '%')),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 8),
                     Expanded(child: input('最高亮度', _max, suffix: '%')),
                   ],
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 if (!validRange)
                   Text(
                     '须满足 1 ≤ 最低亮度 < 最高亮度 ≤ 100。',
-                    style: t.type(12, color: t.tone(Tone.error).foreground),
+                    style: t.type(11, color: t.tone(Tone.error).foreground),
                   )
                 else
                   const Caption('网页和拨轮共用，供电不足时会自动限亮。'),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 const Notice('保存变更时会先关灯', '功率或范围变更后，可用首页开关或拨轮重新开灯。'),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 DeskButton(
                   '保存并关灯',
                   primary: true,
@@ -556,7 +551,7 @@ class _PowerPageState extends State<PowerPage> {
           ),
         ),
         if (_result case final result?) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Notice(
             result,
             '',
@@ -597,7 +592,7 @@ class _SecretFieldState extends State<SecretField> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      fieldLabel(context, widget.label),
+      fieldLabel(widget.label),
       TextField(
         controller: widget.controller,
         enabled: widget.enabled,
@@ -689,7 +684,7 @@ class _NetworkPageState extends State<NetworkPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final device = widget.controller.current!;
     final first = !device.configured;
     final busy = widget.controller.busy;
@@ -697,7 +692,6 @@ class _NetworkPageState extends State<NetworkPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         sectionTitle(
-          context,
           first
               ? '首次配网（加入热点 → 2.4 GHz Wi-Fi → 管理密码）'
               : _maintenance
@@ -718,7 +712,7 @@ class _NetworkPageState extends State<NetworkPage> {
                         },
                 ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         if (_maintenance && !first)
           _recovery(device)
         else
@@ -732,7 +726,7 @@ class _NetworkPageState extends State<NetworkPage> {
                       Expanded(
                         child: Text(
                           '1. 选择 2.4 GHz Wi-Fi',
-                          style: t.type(16, weight: FontWeight.w500),
+                          style: t.type(15, weight: FontWeight.w500),
                         ),
                       ),
                       DeskButton(
@@ -749,7 +743,7 @@ class _NetworkPageState extends State<NetworkPage> {
                         ? '先让电脑加入灯具的 XuanHui-XXXX 热点。'
                         : '当前网络  ${device.status['ssid'] ?? '未知'}',
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   for (final network in _networks) ...[
                     InkWell(
                       onTap: busy
@@ -757,9 +751,9 @@ class _NetworkPageState extends State<NetworkPage> {
                           : () => setState(() {
                               _ssid.text = network['ssid'].toString();
                             }),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(6),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(10),
                         decoration: t.box(
                           color: _ssid.text == network['ssid']
                               ? t.accentSoft
@@ -767,7 +761,7 @@ class _NetworkPageState extends State<NetworkPage> {
                           stroke: _ssid.text == network['ssid']
                               ? t.accent
                               : t.border,
-                          radius: 8,
+                          radius: 6,
                         ),
                         child: Row(
                           children: [
@@ -776,7 +770,7 @@ class _NetworkPageState extends State<NetworkPage> {
                                   ? 'wifi_strong'
                                   : 'wifi',
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -791,7 +785,7 @@ class _NetworkPageState extends State<NetworkPage> {
                             Glyph(
                               network['locked'] == true ? 'lock' : 'unlock',
                             ),
-                            const SizedBox(width: 7),
+                            const SizedBox(width: 6),
                             Glyph(
                               _ssid.text == network['ssid'] ? 'check' : 'next',
                             ),
@@ -801,7 +795,7 @@ class _NetworkPageState extends State<NetworkPage> {
                     ),
                     const SizedBox(height: 8),
                   ],
-                  fieldLabel(context, '网络名称（SSID，支持手动输入隐藏网络）'),
+                  fieldLabel('网络名称（SSID，支持手动输入隐藏网络）'),
                   TextField(
                     controller: _ssid,
                     enabled: !busy,
@@ -821,28 +815,28 @@ class _NetworkPageState extends State<NetworkPage> {
                 children: [
                   Text(
                     first ? '2. 填写凭证并设置管理密码' : '2. 填写网络凭证',
-                    style: t.type(16, weight: FontWeight.w500),
+                    style: t.type(15, weight: FontWeight.w500),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   SecretField(
                     label: 'Wi-Fi 密码',
                     controller: _password,
                     enabled: !busy,
                   ),
                   if (first) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     SecretField(
                       label: '设备管理密码（无需用户名）',
                       controller: _admin,
                       enabled: !busy,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
+                        horizontal: 10,
+                        vertical: 4,
                       ),
-                      decoration: t.box(color: t.subtle, radius: 8),
+                      decoration: t.box(color: t.subtle, radius: 6),
                       child: Row(
                         children: [
                           Expanded(
@@ -868,19 +862,19 @@ class _NetworkPageState extends State<NetworkPage> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Notice(
                     first ? '配网成功后热点自动关闭' : '换网时连接会短暂中断',
                     '请让电脑连接目标 Wi-Fi，再通过设备地址重新进入管理。',
                   ),
                   if (_validation case final error?) ...[
-                    const SizedBox(height: 7),
+                    const SizedBox(height: 6),
                     Text(
                       error,
-                      style: t.type(13, color: t.tone(Tone.error).foreground),
+                      style: t.type(12, color: t.tone(Tone.error).foreground),
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   DeskButton(
                     busy ? '正在连接…' : '保存并连接 →',
                     primary: true,
@@ -891,7 +885,7 @@ class _NetworkPageState extends State<NetworkPage> {
             ),
           ),
         if (_result case final result?) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Notice('网络连接结果', result),
           const SizedBox(height: 8),
           Align(
@@ -913,23 +907,23 @@ class _NetworkPageState extends State<NetworkPage> {
           children: [
             Text(
               '离线维护热点（WPA2）',
-              style: DeskTokens.of(context).type(16, weight: FontWeight.w500),
+              style: const DeskTokens().type(15, weight: FontWeight.w500),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             const Caption('设备持续连不上路由器时会自动开启维护热点。'),
-            const SizedBox(height: 10),
-            readout(context, [
+            const SizedBox(height: 8),
+            readout([
               ('热点名称', data?['ssid']?.toString() ?? '—'),
               ('管理地址', 'http://${data?['ip'] ?? '192.168.4.1'}'),
             ]),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             SecretField(
               label: '热点密码',
               controller: _recoveryPassword,
               readOnly: true,
               enabled: data != null,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             const Notice('离线维护连接指引', '连接维护热点，打开管理地址，使用原管理密码登录换网或更新固件。'),
           ],
         ),
@@ -940,16 +934,16 @@ class _NetworkPageState extends State<NetworkPage> {
           children: [
             Text(
               '恢复出厂（实体 SW1）',
-              style: DeskTokens.of(context).type(16, weight: FontWeight.w500),
+              style: const DeskTokens().type(15, weight: FontWeight.w500),
             ),
-            const SizedBox(height: 10),
-            readout(context, [
+            const SizedBox(height: 8),
+            readout([
               ('设备正常且空闲', '长按 SW1（BOOT）'),
               ('5 秒反馈', '主灯轻闪一次'),
               ('8 秒至不足 13 秒', '轻闪两次后松开'),
               ('提前松开或按满 13 秒', '自动取消'),
             ]),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             const Notice(
               '请在正常运行时操作',
               '恢复出厂会清除 Wi-Fi、密码、功率与 HomeKit 配对。切勿按住 SW1 上电。',
@@ -1004,7 +998,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final h = widget.controller.current?.homeKit;
     final enabled = h?['enabled'] == true;
     final paired = h?['paired'] == true;
@@ -1020,14 +1014,14 @@ class _HomeKitPageState extends State<HomeKitPage> {
           'HomeKit 本地接入（用于 Home Assistant）',
           '玄晖可通过 HomeKit Device 接入 Home Assistant。',
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         SectionPair(
           DeskCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('服务状态与配件名称', style: t.type(16, weight: FontWeight.w500)),
-                const SizedBox(height: 10),
+                Text('服务状态与配件名称', style: t.type(15, weight: FontWeight.w500)),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     const Expanded(child: Text('启用 HomeKit 服务')),
@@ -1042,7 +1036,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
                     ),
                   ],
                 ),
-                readout(context, [
+                readout([
                   (
                     '当前状态',
                     h == null
@@ -1059,7 +1053,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
                   ),
                   ('当前配件名称', name),
                 ]),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 DeskButton(
                   '切换为 ${name == '玄晖' ? 'XuanHui' : '玄晖'}',
                   onPressed: h == null || busy
@@ -1081,7 +1075,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
                           ),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 const Caption(
                   '在 Home Assistant 的「设置 → 设备与服务」中选择 HomeKit Device。',
                 ),
@@ -1109,13 +1103,13 @@ class _HomeKitPageState extends State<HomeKitPage> {
                     Expanded(
                       child: Text(
                         '配对码与二维码',
-                        style: t.type(16, weight: FontWeight.w500),
+                        style: t.type(15, weight: FontWeight.w500),
                       ),
                     ),
                     const DeskBadge('仅在线且未配对可见'),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 if (visible && code.isNotEmpty) ...[
                   Row(
                     children: [
@@ -1123,7 +1117,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
                         child: Text(
                           code,
                           style: t.type(
-                            20,
+                            16,
                             mono: true,
                             weight: FontWeight.w700,
                           ),
@@ -1142,10 +1136,10 @@ class _HomeKitPageState extends State<HomeKitPage> {
                   ),
                   if (payload.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Center(
                         child: CustomPaint(
-                          size: const Size.square(150),
+                          size: const Size.square(128),
                           painter: _PairingCodePainter(payload),
                         ),
                       ),
@@ -1244,7 +1238,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = DeskTokens.of(context);
+    const t = DeskTokens();
     final device = widget.controller.current!;
     final status = device.status;
     final capacity = status['capacity'] as int? ?? 0;
@@ -1256,15 +1250,15 @@ class _FirmwarePageState extends State<FirmwarePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Notice('当前升级目标 · ${device.name}（${device.ip}）', '更新时灯光会渐灭，设备重启后保持关灯。'),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         SectionPair(
           DeskCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('分区信息与固件选择', style: t.type(16, weight: FontWeight.w500)),
-                const SizedBox(height: 12),
-                readout(context, [
+                Text('分区信息与固件选择', style: t.type(15, weight: FontWeight.w500)),
+                const SizedBox(height: 8),
+                readout([
                   ('当前运行版本', '${status['version'] ?? '—'}'),
                   (
                     '当前分区 / 目标分区',
@@ -1272,16 +1266,16 @@ class _FirmwarePageState extends State<FirmwarePage> {
                   ),
                   ('单槽分区容量上限', '${capacity ~/ 1024} KiB'),
                 ]),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 InkWell(
                   onTap: !busy && capacity > 0 ? () => _choose(capacity) : null,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(6),
                   child: Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(10),
                     decoration: t.box(
                       color: file == null ? t.subtle : t.accentSoft,
                       stroke: file == null ? t.border : t.accent,
-                      radius: 8,
+                      radius: 6,
                     ),
                     child: Row(
                       children: [
@@ -1318,8 +1312,8 @@ class _FirmwarePageState extends State<FirmwarePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('客户端本地镜像校验', style: t.type(16, weight: FontWeight.w500)),
-                const SizedBox(height: 10),
+                Text('客户端本地镜像校验', style: t.type(15, weight: FontWeight.w500)),
+                const SizedBox(height: 8),
                 if (file != null) ...[
                   for (final text in [
                     'ESP32-C3 应用镜像头 · 通过',
@@ -1328,7 +1322,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
                     '镜像大小在分区容量内 · 通过',
                   ])
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Row(
                         children: [
                           const Glyph('dot_green', themed: true),
@@ -1339,13 +1333,13 @@ class _FirmwarePageState extends State<FirmwarePage> {
                     ),
                 ] else
                   const Caption('选择 .bin 后校验芯片、项目、版本和大小。'),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 const Notice(
                   '更新期间请保持设备供电',
                   '写入备用分区并重启后，会核对当前运行镜像。',
                   tone: Tone.warning,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
@@ -1374,7 +1368,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
           leftFlex: 6,
           rightFlex: 5,
         ),
-        if (showRun) ...[const SizedBox(height: 16), _progress(run)],
+        if (showRun) ...[const SizedBox(height: 12), _progress(run)],
       ],
     );
   }
@@ -1397,7 +1391,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
         if (stage == UpdateStage.uploading ||
             stage == UpdateStage.installing ||
             stage == UpdateStage.reconnecting) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           LinearProgressIndicator(
             value: stage == UpdateStage.uploading ? run.progress : null,
           ),
