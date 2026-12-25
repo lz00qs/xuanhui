@@ -862,6 +862,7 @@ void main() {
     expect(controller.devices, isEmpty);
     expect(controller.current, isNull);
     expect(find.text('我的灯具 (0)'), findsOneWidget);
+    expect(find.byType(TabBar), findsNothing);
     expect(find.text('添加同一局域网中的玄晖，或先连接未配网灯具的热点。'), findsOneWidget);
     expect(saved?.devices, isEmpty);
     expect(saved?.address, isEmpty);
@@ -1183,7 +1184,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('忘记已保存密码'), findsNothing);
     expect(find.text('退出登录'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey(DevicePage.overview)));
+    expect(find.byType(TabBar), findsNothing);
+    await tester.tap(find.byKey(ValueKey(controller.current!.address)));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('忘记已保存密码'));
     await tester.pumpAndSettle();

@@ -40,13 +40,22 @@ class ManagementWindow extends StatefulWidget {
   final ValueChanged<String> windowAction;
 
   @override
-  State<ManagementWindow> createState() => _ManagementWindowHostState();
+  ManagementWindowState createState() => ManagementWindowState();
 }
 
-class _ManagementWindowHostState extends State<ManagementWindow> {
+class ManagementWindowState extends State<ManagementWindow> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  final _viewKey = GlobalKey<_ManagementViewState>();
+
+  void openPreferences() {
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    _viewKey.currentState?._go(DevicePage.preferences);
+  }
+
   @override
   Widget build(BuildContext context) => HeroControllerScope.none(
     child: Navigator(
+      key: _navigatorKey,
       onGenerateRoute: (_) => PageRouteBuilder<void>(
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
@@ -60,6 +69,7 @@ class _ManagementWindowHostState extends State<ManagementWindow> {
             child: ListenableBuilder(
               listenable: widget.controller,
               builder: (_, _) => _ManagementView(
+                key: _viewKey,
                 controller: widget.controller,
                 initialPage: widget.initialPage,
                 onQuick: widget.onQuick,
@@ -75,6 +85,7 @@ class _ManagementWindowHostState extends State<ManagementWindow> {
 
 class _ManagementView extends StatefulWidget {
   const _ManagementView({
+    super.key,
     required this.controller,
     required this.initialPage,
     required this.onQuick,
@@ -89,14 +100,50 @@ class _ManagementView extends StatefulWidget {
   State<_ManagementView> createState() => _ManagementViewState();
 }
 
-class _ManagementViewState extends State<_ManagementView> {
+class _ManagementViewState extends State<_ManagementView>
+    with SingleTickerProviderStateMixin {
   static const double _headerHeight = 40;
   static const double _sidebarWidth = 192;
+  static const _lampPages = [
+    DevicePage.overview,
+    DevicePage.power,
+    DevicePage.network,
+    DevicePage.homeKit,
+    DevicePage.firmware,
+  ];
 
-  late DevicePage _page = widget.initialPage;
+  late DevicePage _page;
+  late final TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    _page = widget.initialPage;
+    _tabs = TabController(
+      length: _lampPages.length,
+      initialIndex: _page == DevicePage.preferences
+          ? 0
+          : _lampPages.indexOf(_page),
+      vsync: this,
+    );
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  void _setPage(DevicePage page) {
+    if (page == _page) return;
+    setState(() => _page = page);
+    if (page != DevicePage.preferences) {
+      _tabs.animateTo(_lampPages.indexOf(page));
+    }
+  }
 
   void _go(DevicePage page) {
-    setState(() => _page = page);
+    _setPage(page);
     if (page != DevicePage.preferences) {
       unawaited(widget.controller.refresh(details: true));
     }
@@ -205,11 +252,11 @@ class _ManagementViewState extends State<_ManagementView> {
       return;
     }
     final next = widget.controller.current;
-    setState(() {
-      _page = next == null || next.configured
+    _setPage(
+      next == null || next.configured
           ? DevicePage.overview
-          : DevicePage.network;
-    });
+          : DevicePage.network,
+    );
   }
 
   Future<void> _connectCurrent({bool afterWifiChange = false}) async {
@@ -278,6 +325,8 @@ class _ManagementViewState extends State<_ManagementView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _header(t, controller),
+                if (device != null && _page != DevicePage.preferences)
+                  _lampTabs(t),
                 Expanded(
                   child: SingleChildScrollView(
                     key: ValueKey((
@@ -305,6 +354,28 @@ class _ManagementViewState extends State<_ManagementView> {
       ),
     );
   }
+
+  Widget _lampTabs(DeskTokens t) => TabBar(
+    controller: _tabs,
+    isScrollable: true,
+    tabAlignment: TabAlignment.start,
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    labelPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    labelStyle: t.type(12, weight: FontWeight.w600),
+    unselectedLabelStyle: t.type(12),
+    labelColor: t.accent,
+    unselectedLabelColor: t.secondary,
+    indicatorColor: t.accent,
+    indicatorSize: TabBarIndicatorSize.label,
+    indicatorWeight: 2,
+    indicatorAnimation: TabIndicatorAnimation.linear,
+    dividerColor: t.border,
+    onTap: (index) => _go(_lampPages[index]),
+    tabs: [
+      for (final page in _lampPages)
+        Text(page.label, key: ValueKey(page), softWrap: false),
+    ],
+  );
 
   Widget _sidebar(DeskTokens t, LampController controller) {
     final hasDevices = controller.devices.isNotEmpty;
@@ -347,32 +418,7 @@ class _ManagementViewState extends State<_ManagementView> {
         );
       },
     );
-    final routes = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (hasDevices) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
-            child: Text('此灯具', style: t.type(11, color: t.muted)),
-          ),
-          for (final (page, icon) in const [
-            (DevicePage.overview, Icons.dashboard_outlined),
-            (DevicePage.power, Icons.bolt_outlined),
-            (DevicePage.network, Icons.wifi_outlined),
-            (DevicePage.homeKit, Icons.home_outlined),
-            (DevicePage.firmware, Icons.system_update_alt_rounded),
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: _destination(t, page, icon),
-            ),
-          const SizedBox(height: 6),
-          Divider(height: 1, color: t.border),
-          const SizedBox(height: 7),
-        ],
-        _destination(t, DevicePage.preferences, Icons.tune_rounded),
-      ],
-    );
+    final preferences = _preferencesButton(t);
     return Container(
       width: _sidebarWidth,
       decoration: BoxDecoration(
@@ -393,7 +439,7 @@ class _ManagementViewState extends State<_ManagementView> {
               child: LayoutBuilder(
                 builder: (context, size) {
                   final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-                  if (size.maxHeight < 310 || scale > 1.35) {
+                  if (size.maxHeight < 150 * scale) {
                     return SingleChildScrollView(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -404,7 +450,7 @@ class _ManagementViewState extends State<_ManagementView> {
                           // reachable without two scrolling regions.
                           if (hasDevices) devices(scrollable: false),
                           const SizedBox(height: 14),
-                          routes,
+                          preferences,
                         ],
                       ),
                     );
@@ -419,7 +465,9 @@ class _ManagementViewState extends State<_ManagementView> {
                       else
                         const Spacer(),
                       const SizedBox(height: 8),
-                      routes,
+                      Divider(height: 1, color: t.border),
+                      const SizedBox(height: 7),
+                      preferences,
                     ],
                   );
                 },
@@ -431,7 +479,8 @@ class _ManagementViewState extends State<_ManagementView> {
     );
   }
 
-  Widget _destination(DeskTokens t, DevicePage page, IconData icon) {
+  Widget _preferencesButton(DeskTokens t) {
+    const page = DevicePage.preferences;
     final selected = _page == page;
     final color = selected ? t.accent : t.secondary;
     final radius = BorderRadius.circular(6);
@@ -451,7 +500,7 @@ class _ManagementViewState extends State<_ManagementView> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 children: [
-                  Icon(icon, size: 14, color: color),
+                  Icon(Icons.tune_rounded, size: 14, color: color),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -473,6 +522,9 @@ class _ManagementViewState extends State<_ManagementView> {
   }
 
   Widget _header(DeskTokens t, LampController controller) {
+    final title = _page == DevicePage.preferences
+        ? DevicePage.preferences.label
+        : controller.current?.name ?? '设备管理';
     return Container(
       height: _headerHeight,
       decoration: BoxDecoration(
@@ -502,7 +554,7 @@ class _ManagementViewState extends State<_ManagementView> {
                       child: Semantics(
                         header: true,
                         child: Text(
-                          _page.label,
+                          title,
                           key: const ValueKey('management-title'),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,

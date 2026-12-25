@@ -63,6 +63,7 @@ class _Desktop extends StatefulWidget {
 }
 
 class _DesktopState extends State<_Desktop> {
+  final _managementKey = GlobalKey<ManagementWindowState>();
   bool _management = false;
   bool _preferences = false;
   DevicePage _initialPage = DevicePage.overview;
@@ -94,6 +95,8 @@ class _DesktopState extends State<_Desktop> {
           _management = false;
           _preferences = true;
         });
+      case 'openManagementSettings':
+        _openManagementSettings();
       case 'openManagement':
         _openManagement();
       case 'openQuick':
@@ -133,6 +136,20 @@ class _DesktopState extends State<_Desktop> {
     unawaited(widget.controller.refresh(details: true));
   }
 
+  void _openManagementSettings() {
+    _dismissRootRoutes();
+    final management = _managementKey.currentState;
+    if (_management && management != null) {
+      management.openPreferences();
+    } else {
+      setState(() {
+        _initialPage = DevicePage.preferences;
+        _management = true;
+      });
+    }
+    _host('showManagement');
+  }
+
   void _openQuick() {
     _dismissRootRoutes();
     setState(() {
@@ -154,6 +171,7 @@ class _DesktopState extends State<_Desktop> {
   Widget build(BuildContext context) => Scaffold(
     body: _management
         ? ManagementWindow(
+            key: _managementKey,
             controller: widget.controller,
             initialPage: _initialPage,
             onQuick: _openQuick,

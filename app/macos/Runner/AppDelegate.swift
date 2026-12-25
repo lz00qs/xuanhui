@@ -292,6 +292,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     if !ownsController { positionPanel() }
     let didShow = showFlutterContent(in: quickPanel, controller: controller)
     if ownsController { positionPanel() }
+    if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
     quickPanel.makeKeyAndOrderFront(nil)
     if didShow { quickPanel.makeFirstResponder(controller.view) }
     if outsideClickMonitor == nil {
@@ -323,6 +324,8 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
 
   private func showManagement() {
     guard let controller = controller else { return }
+    // Only the management window needs the standard macOS application menu.
+    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
     let didShow = showFlutterContent(in: manager, controller: controller)
     stopMonitoringOutsideClicks()
     activate()
@@ -342,12 +345,17 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     showPanel()
   }
 
+  @IBAction private func openAppSettings(_ sender: NSMenuItem) {
+    panelChannel?.invokeMethod("openManagementSettings", arguments: nil)
+  }
+
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     if sender === quickPanel {
       hidePanel()
       return false
     }
     manager.orderOut(nil)
+    NSApp.setActivationPolicy(.accessory)
     panelChannel?.invokeMethod("hidden", arguments: nil)
     panelChannel?.invokeMethod("openQuick", arguments: nil)
     return false

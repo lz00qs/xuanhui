@@ -305,6 +305,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ManagementWindow), findsOneWidget);
     expect(find.text('添加玄晖灯具'), findsNothing);
+    expect(find.byType(TabBar), findsNothing);
     expect(
       hostCalls.where((method) => method == 'showManagement'),
       hasLength(1),
@@ -366,7 +367,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('最小管理窗口的侧栏可导航，标题栏可拖动和缩放', (tester) async {
+  testWidgets('macOS 的设置菜单在管理窗口内打开本机设置', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(960, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final hostCalls = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(desktopChannel, (call) async {
+      hostCalls.add(call.method);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(desktopChannel, null));
+
+    Future<void> openFromMenu() async {
+      final bytes = const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('openManagementSettings'),
+      );
+      await messenger.handlePlatformMessage(desktopChannel.name, bytes, (_) {});
+      await tester.pumpAndSettle();
+    }
+
+    final controller = LampController(const PanelPreferences());
+    final address = controller.current!.address;
+    await tester.pumpWidget(XuanHuiApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    await openFromMenu();
+    expect(find.byType(ManagementWindow), findsOneWidget);
+    expect(find.byType(ConnectionPreferenceControls), findsOneWidget);
+    expect(find.byType(TabBar), findsNothing);
+
+    await tester.tap(find.byKey(ValueKey(address)));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabBar), findsOneWidget);
+    await tester.tap(find.text('添加灯具'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加玄晖灯具'), findsOneWidget);
+
+    await openFromMenu();
+    expect(find.text('添加玄晖灯具'), findsNothing);
+    expect(find.byType(ConnectionPreferenceControls), findsOneWidget);
+    expect(find.byType(TabBar), findsNothing);
+    expect(controller.current?.address, address);
+    expect(hostCalls, isNot(contains('showQuick')));
+    expect(
+      hostCalls.where((method) => method == 'showManagement'),
+      hasLength(2),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('最小管理窗口的灯具标签固定在右上方，标题栏可拖动和缩放', (tester) async {
     await tester.binding.setSurfaceSize(const Size(680, 440));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -394,23 +445,53 @@ void main() {
 
     final preferences = find.byKey(const ValueKey(DevicePage.preferences));
     expect(tester.getRect(preferences).bottom, closeTo(440 - 12, 1));
+    expect(tester.getRect(preferences).right, lessThanOrEqualTo(192));
 
     final headerStatus = find.text(controller.linkLabel).first;
     expect(tester.getRect(headerStatus).right, closeTo(680 - 16, 1));
 
-    // Every sidebar destination is within the viewport and responds to input.
     final title = find.byKey(const ValueKey('management-title'));
-    for (final page in DevicePage.values) {
+    expect(tester.widget<Text>(title).data, controller.current!.name);
+    final tabs = find.byType(TabBar);
+    final tabRect = tester.getRect(tabs);
+    expect(tabRect.left, closeTo(192, 1));
+    expect(tabRect.top, closeTo(40, 1));
+
+    final address = controller.current!.address;
+    Finder content(DevicePage page) =>
+        find.byKey(ValueKey<(String?, DevicePage)>((address, page)));
+    final scrollable = find
+        .descendant(
+          of: content(DevicePage.overview),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(tabs), tabRect);
+
+    for (final page in DevicePage.values.where(
+      (p) => p != DevicePage.preferences,
+    )) {
       final destination = find.byKey(ValueKey(page)).hitTestable();
       expect(destination, findsOneWidget);
       final rect = tester.getRect(destination);
-      expect(rect.right, lessThanOrEqualTo(192));
-      expect(rect.top, greaterThanOrEqualTo(40));
-      expect(rect.bottom, lessThanOrEqualTo(440));
+      expect(rect.left, greaterThanOrEqualTo(192 + 20));
+      expect(rect.right, lessThanOrEqualTo(680));
+      expect(rect.top, greaterThan(40));
+      expect(rect.bottom, lessThanOrEqualTo(tabRect.bottom));
       await tester.tap(destination);
       await tester.pumpAndSettle();
-      expect(tester.widget<Text>(title).data, page.label);
+      expect(content(page), findsOneWidget);
+      expect(tester.widget<TabBar>(tabs).controller!.index, page.index);
     }
+
+    await tester.tap(preferences);
+    await tester.pumpAndSettle();
+    expect(tabs, findsNothing);
+    expect(tester.widget<Text>(title).data, DevicePage.preferences.label);
 
     // Dragging empty header space triggers window drag.
     final dragStart = const Offset(400, 3);
@@ -434,6 +515,47 @@ void main() {
     expect(find.text('连接偏好'), findsOneWidget);
     expect(find.text('设备登录'), findsNothing);
     expect(tester.getRect(title).bottom, lessThanOrEqualTo(40));
+    expect(tester.takeException(), isNull);
+
+    final other = controller.devices[1];
+    await tester.tap(find.byKey(ValueKey(other.address)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(title).data, other.name);
+    expect(
+      tester.widget<TabBar>(tabs).controller!.index,
+      DevicePage.overview.index,
+    );
+  });
+
+  testWidgets('字号放大后可以用键盘浏览和选中超出视窗的灯具标签', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(680, 440));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final controller = LampController(const PanelPreferences());
+    await tester.pumpWidget(
+      XuanHuiApp(controller: controller, useDesktopHost: false),
+    );
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.pumpAndSettle();
+
+    final homeKit = find.byKey(const ValueKey(DevicePage.homeKit));
+    final firmware = find.byKey(const ValueKey(DevicePage.firmware));
+    expect(firmware.hitTestable(), findsNothing);
+    Focus.of(tester.element(homeKit)).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(firmware)).hasPrimaryFocus, isTrue);
+    expect(firmware.hitTestable(), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TabBar>(find.byType(TabBar)).controller!.index,
+      DevicePage.firmware.index,
+    );
     expect(tester.takeException(), isNull);
   });
 }
