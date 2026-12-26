@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'ble_views.dart' show blePairingWindowHint;
 import 'design.dart';
 import 'lamp_connection.dart';
 import 'lamp_controller.dart';
@@ -10,9 +11,23 @@ import 'lamp_controller.dart';
 Tone linkTone(LampController controller) {
   if (controller.linkLabel.startsWith('模拟')) return Tone.warning;
   if (controller.connected) return Tone.success;
-  if (controller.bleOnly || controller.connecting) return Tone.info;
+  if (controller.connecting) return Tone.info;
   if (controller.current == null) return Tone.neutral;
   return controller.current?.online == true ? Tone.warning : Tone.error;
+}
+
+DeskStatus lampListStatus(DesktopLamp device, {bool compact = false}) {
+  final (label, tone) = switch (device) {
+    _ when device.isBle && !device.online => ('BLE 已断开', Tone.neutral),
+    _ when device.isBle => (compact ? 'BLE' : 'BLE 已连接', Tone.success),
+    _ when !device.online => ('离线', Tone.error),
+    _ when !device.configured && !compact => ('待配网', Tone.info),
+    _ when device.powerUnset => ('待配置功率', Tone.warning),
+    _ when device.demo => ('模拟', Tone.warning),
+    _ when device.signedIn => (compact ? 'LAN' : 'LAN 已连接', Tone.success),
+    _ => ('待登录', Tone.warning),
+  };
+  return DeskStatus(label, tone: tone);
 }
 
 String supplyLabel(LampState? lamp) {
@@ -415,15 +430,14 @@ class _ConnectionPreferenceControlsState
           ),
           const SizedBox(height: 8),
           Text(
-            '自动模式优先使用局域网；管理灯具和更新固件需要 LAN。',
+            '自动模式可添加局域网和蓝牙灯具。登录设备管理员后可配置功率和网络。',
             style: t.type(12, color: t.secondary),
           ),
           if (_mode == LinkMode.ble && !_demo) ...[
             const SizedBox(height: 8),
             const Notice(
-              'BLE 固件能力',
-              '实机 BLE 控灯需要灯端 GATT 服务。',
-              tone: Tone.warning,
+              '首次蓝牙配对',
+              '$blePairingWindowHint 选择「添加灯具」，点选目标灯具后按提示操作 SW2。',
             ),
           ],
           const SizedBox(height: 12),
@@ -533,7 +547,11 @@ class _QuickPanelState extends State<QuickPanel> {
   Future<void> _retry() async {
     setState(() => _retrying = true);
     try {
-      await controller.refresh(details: true);
+      if (controller.usingBle) {
+        await controller.reconnectBle();
+      } else {
+        await controller.refresh(details: true);
+      }
     } finally {
       if (mounted) setState(() => _retrying = false);
     }
@@ -771,24 +789,7 @@ class _QuickPanelState extends State<QuickPanel> {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            DeskStatus(
-                              !device.online
-                                  ? '离线'
-                                  : device.powerUnset
-                                  ? '待配置功率'
-                                  : device.demo
-                                  ? '模拟'
-                                  : device.signedIn
-                                  ? 'LAN'
-                                  : '待登录',
-                              tone: !device.online
-                                  ? Tone.error
-                                  : device.powerUnset ||
-                                        !device.signedIn ||
-                                        device.demo
-                                  ? Tone.warning
-                                  : Tone.success,
-                            ),
+                            lampListStatus(device, compact: true),
                           ],
                         ),
                       ),
@@ -804,10 +805,10 @@ class _QuickPanelState extends State<QuickPanel> {
 
   Widget _feedback(DeskTokens t, DesktopLamp? current) {
     final lamp = controller.lamp;
-    final offline = !controller.bleOnly && current?.online == false;
+    final offline = current?.online == false;
     final canUseSavedPassword =
-        !controller.bleOnly &&
         current != null &&
+        !current.isBle &&
         current.online &&
         current.configured &&
         !current.signedIn &&
@@ -815,22 +816,27 @@ class _QuickPanelState extends State<QuickPanel> {
     final error = controller.error;
     final (message, tone, icon) = switch ((error, controller.operation)) {
       _ when _retrying => ('正在重试连接…', Tone.info, Icons.sync_rounded),
-      _ when offline && !controller.busy => (
+      _ when offline && controller.usingBle && controller.reconnecting => (
+        controller.lightMessage,
+        Tone.info,
+        Icons.bluetooth_searching_rounded,
+      ),
+      _ when offline && !controller.busy && !controller.usingBle => (
         '检查灯具电源和局域网。',
         Tone.warning,
         Icons.info_outline_rounded,
       ),
       (final error?, _) => (error, Tone.error, Icons.error_outline_rounded),
       (null, final operation?) => (operation, Tone.info, Icons.sync_rounded),
-      _ when controller.bleOnly => (
-        controller.lightMessage,
-        Tone.info,
-        Icons.info_outline_rounded,
-      ),
       _ when current == null => (
         '在设备管理中添加灯具。',
         Tone.neutral,
         Icons.info_outline_rounded,
+      ),
+      _ when current.isBle => (
+        controller.lightMessage,
+        controller.connected ? Tone.success : Tone.info,
+        Icons.bluetooth_rounded,
       ),
       _ when !current.signedIn => (
         '请在设备管理中登录灯具。',
@@ -882,7 +888,9 @@ class _QuickPanelState extends State<QuickPanel> {
               '重试',
               accent: true,
               height: 24,
-              onPressed: _retrying || controller.busy ? null : _retry,
+              onPressed: _retrying || controller.busy || controller.reconnecting
+                  ? null
+                  : _retry,
             )
           else if (canUseSavedPassword)
             DeskButton(

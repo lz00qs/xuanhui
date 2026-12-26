@@ -5,15 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 
 import 'lamp_connection.dart';
+import 'native_panel.dart';
 
-const _discoveryChannel = MethodChannel('com.xuanhui.app/panel');
+Future<List<SavedLamp>>? _androidScan;
 final _xuanHuiHostPattern = RegExp(r'^xuanhui-hub(?:-[0-9a-f]{4})?\.local$');
 
-SavedLamp? discoveredLampFromService(
-  String target,
-  int port, {
-  String? name,
-}) {
+SavedLamp? discoveredLampFromService(String target, int port, {String? name}) {
   final host = target.trim().replaceFirst(RegExp(r'\.$'), '').toLowerCase();
   if (!_xuanHuiHostPattern.hasMatch(host)) return null;
   final address = port <= 0 || port == 80 ? host : '$host:$port';
@@ -27,7 +24,7 @@ SavedLamp? discoveredLampFromService(
 Future<List<SavedLamp>> discoverLanLamps() async {
   if (Platform.isMacOS) {
     try {
-      final raw = await _discoveryChannel.invokeMethod<List<Object?>>(
+      final raw = await desktopChannel.invokeMethod<List<Object?>>(
         'discoverLan',
       );
       if (raw != null) {
@@ -49,7 +46,54 @@ Future<List<SavedLamp>> discoverLanLamps() async {
       // Fall back when called outside an initialized Flutter binding.
     }
   }
-  return _discoverWithMdnsClient();
+  if (!Platform.isAndroid) return _discoverWithMdnsClient();
+  // Reopening the dialog while scanning must not release another scan's Wi-Fi lock.
+  return _androidScan ??= _discoverAndroid().whenComplete(
+    () => _androidScan = null,
+  );
+}
+
+Future<List<SavedLamp>> _discoverAndroid() async {
+  try {
+    // NSD checks the model TXT record. LanLamp.status still verifies the HTTP
+    // identity before accepting a device or requesting its password.
+    final items = await desktopChannel
+        .invokeListMethod<Object?>('discoverLan')
+        .timeout(const Duration(seconds: 4), onTimeout: () => null);
+    final found = <String, SavedLamp>{};
+    for (final item in items ?? const []) {
+      if (item case {
+        'host': String host,
+        'port': int port,
+        'name': String name,
+      }) {
+        if (InternetAddress.tryParse(host)?.type != InternetAddressType.IPv4 ||
+            port < 1 ||
+            port > 65535) {
+          continue;
+        }
+        final address = port == 80 ? host : '$host:$port';
+        found[address] = SavedLamp(name, address, ip: host);
+      }
+    }
+    if (found.isNotEmpty) return found.values.toList();
+  } on MissingPluginException {
+    // Older hosts only provide the multicast lock.
+  } on PlatformException {
+    // An unavailable NSD service can still permit direct multicast.
+  }
+  try {
+    await desktopChannel.invokeMethod<void>('setMulticastEnabled', true);
+  } on MissingPluginException {
+    return _discoverWithMdnsClient();
+  } on PlatformException {
+    return _discoverWithMdnsClient();
+  }
+  try {
+    return await _discoverWithMdnsClient();
+  } finally {
+    await desktopChannel.invokeMethod<void>('setMulticastEnabled', false);
+  }
 }
 
 Future<List<SavedLamp>> _discoverWithMdnsClient() async {

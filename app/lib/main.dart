@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 // Keep compatibility with Flutter releases bundling Material.
 // ignore: deprecated_member_use
@@ -12,8 +13,11 @@ import 'desktop_controls.dart';
 import 'lamp_connection.dart';
 import 'lamp_controller.dart';
 import 'management.dart';
+import 'mobile.dart';
+import 'native_panel.dart';
 
-const desktopChannel = MethodChannel('com.xuanhui.app/panel');
+export 'native_panel.dart' show desktopChannel;
+
 const _preferencesKey = 'quick_panel.preferences';
 
 Future<void> main() async {
@@ -28,7 +32,9 @@ Future<void> main() async {
   runApp(
     XuanHuiApp(
       controller: LampController(
-        PanelPreferences.decode(value),
+        value == null && Platform.isAndroid
+            ? const PanelPreferences(demo: false)
+            : PanelPreferences.decode(value),
         savePreferences: (p) => storage.setString(_preferencesKey, p.encode()),
         credentialStore: const DesktopCredentialStore(),
       ),
@@ -50,7 +56,9 @@ class XuanHuiApp extends StatelessWidget {
     title: '玄晖控制台',
     debugShowCheckedModeBanner: false,
     theme: const DeskTokens().theme(),
-    home: _Desktop(controller: controller, useDesktopHost: useDesktopHost),
+    home: Platform.isAndroid
+        ? MobileConsole(controller)
+        : _Desktop(controller: controller, useDesktopHost: useDesktopHost),
   );
 }
 
@@ -84,6 +92,8 @@ class _DesktopState extends State<_Desktop> {
   Future<void> _fromHost(MethodCall call) async {
     if (!mounted) return;
     switch (call.method) {
+      case 'networkChanged':
+        widget.controller.onNetworkChanged();
       case 'shown':
         widget.controller.setVisible(true);
       case 'hidden':

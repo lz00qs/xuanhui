@@ -4,6 +4,11 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'ble_update.dart' show BlePackage;
+import 'lamp_exception.dart';
+
+export 'lamp_exception.dart';
+
 typedef Json = Map<String, dynamic>;
 
 enum LinkMode {
@@ -18,17 +23,25 @@ enum LinkMode {
 enum SupplyKind { normal, limited, unset, weak, waiting, fault, unavailable }
 
 class SavedLamp {
-  const SavedLamp(this.name, this.address, {this.hostname, this.ip});
+  const SavedLamp(
+    this.name,
+    this.address, {
+    this.hostname,
+    this.ip,
+    this.paused = false,
+  });
   final String name;
   final String address;
   final String? hostname;
   final String? ip;
+  final bool paused;
 
   Json toJson() => {
     'name': name,
     'address': address,
     if (hostname != null && hostname!.isNotEmpty) 'hostname': hostname,
     if (ip != null && ip!.isNotEmpty) 'ip': ip,
+    if (paused) 'paused': true,
   };
 }
 
@@ -58,6 +71,7 @@ class PanelPreferences {
                   SavedLamp(
                     record['name'] as String,
                     record['address'] as String,
+                    paused: record['paused'] == true,
                     hostname:
                         record['hostname'] is String &&
                             (record['hostname'] as String).isNotEmpty
@@ -354,18 +368,6 @@ class LampState {
   final Json power;
 }
 
-class LampException implements Exception {
-  const LampException(
-    this.message, {
-    this.status,
-    this.invalidCredentials = false,
-  });
-  final String message;
-  final int? status;
-  final bool invalidCredentials;
-  bool get sessionExpired => status == 401 && !invalidCredentials;
-}
-
 String lampError(Object error) => switch (error) {
   LampException(:final message) => message,
   TimeoutException() => '灯具响应超时，请检查局域网连接',
@@ -374,14 +376,58 @@ String lampError(Object error) => switch (error) {
 };
 
 class FirmwareImage {
-  const FirmwareImage._(this.name, this.bytes, this.version, this.image);
+  const FirmwareImage._(
+    this.name,
+    this.bytes,
+    this.version,
+    this.image, [
+    this.package,
+  ]);
   final String name;
   final Uint8List bytes;
   final String version;
   final String image;
-  int get size => bytes.length;
+  final BlePackage? package;
+  int get size => package?.size ?? bytes.length;
 
-  static Future<FirmwareImage> read(File file, int capacity) async {
+  // Repeat at installation time. Developer permission or the selected
+  // firmware generation can change while a file picker is open.
+  void checkCompatibility(Json status) {
+    final selected = package;
+    if ((status['signed_ota'] == true) != (selected != null)) {
+      throw const LampException('设备固件包格式已变化，请重新选择文件');
+    }
+    if (selected == null) return;
+    if (status['dev_board'] != selected.dev) {
+      throw const LampException('开发板和正式版固件不能混用');
+    }
+    if (!selected.signed && status['developer'] != true) {
+      throw const LampException('请先在设备上确认开发者模式，或选择签名的 .xhota 固件包');
+    }
+  }
+
+  static Future<FirmwareImage> read(
+    File file,
+    int capacity, {
+    Json? status,
+  }) async {
+    if (status != null && status['signed_ota'] == true) {
+      final selected = await BlePackage.read(
+        file,
+        allowBin: status['developer'] == true,
+      );
+      if (selected.size > capacity) throw const LampException('固件镜像超过目标分区容量');
+      final firmware = FirmwareImage._(
+        selected.name,
+        selected.uploadBytes,
+        selected.version,
+        selected.image,
+        selected,
+      );
+      firmware.checkCompatibility(status);
+      return firmware;
+    }
+    // Legacy LAN devices accept application images and test-build labels.
     final name = file.uri.pathSegments.last;
     final size = await file.length();
     if (!name.toLowerCase().endsWith('.bin') || size < 320 || size > capacity) {
@@ -419,11 +465,10 @@ class FirmwareImage {
   }
 }
 
-typedef HostLookup =
-    Future<List<InternetAddress>> Function(
-      String host, {
-      InternetAddressType type,
-    });
+typedef HostLookup = Future<List<InternetAddress>> Function(
+  String host, {
+  InternetAddressType type,
+});
 
 class LanLamp {
   LanLamp(
@@ -450,12 +495,15 @@ class LanLamp {
   String? _session;
   String? _resolvedIp;
   String? _fallbackIp;
+  String? _savedHost;
+  String? _verifiedIp;
   String? get sessionToken => _session;
   String? get resolvedIp => _resolvedIp ?? _fallbackIp;
   bool get authenticated => _session != null;
   String get address => _base.authority;
-  bool get _isLocalHost => _base.host.toLowerCase().endsWith('.local');
-  bool get _isIpLiteral => InternetAddress.tryParse(_base.host) != null;
+  String? get _localHost =>
+      _base.host.endsWith('.local') ? _base.host : _savedHost;
+  bool get _isLocalHost => _localHost != null;
   void restoreSession(String token) =>
       _session = token.isNotEmpty ? token : null;
   void clearSession() => _session = null;
@@ -465,11 +513,31 @@ class LanLamp {
     return parsed != null && parsed.type == InternetAddressType.IPv4;
   }
 
+  // Android NSD returns an IP. Keep the catalogue key stable and use the
+  // lamp's own hostname for subsequent IPv4 resolution after a DHCP change.
+  void rememberHost(String? hostname) {
+    final name = hostname?.trim().toLowerCase();
+    if (name == null ||
+        _isLocalHost ||
+        !_isValidIpv4(_base.host) ||
+        InternetAddress(_base.host).isLoopback ||
+        !RegExp(r'^xuanhui-hub(?:-[0-9a-f]{4})?\.local$').hasMatch(name)) {
+      return;
+    }
+    _savedHost = name;
+    _fallbackIp = _resolvedIp = _base.host;
+  }
+
+  void networkChanged() {
+    _resolvedIp = null;
+    _verifiedIp = null;
+  }
+
   void rememberIp(String? ip) {
     if (ip == null || !_isValidIpv4(ip)) return;
     final clean = ip.trim();
     _fallbackIp = clean;
-    if (_isLocalHost && _resolvedIp == null) {
+    if (_isLocalHost && (_resolvedIp == null || _verifiedIp == null)) {
       _resolvedIp = clean;
     }
   }
@@ -493,38 +561,38 @@ class LanLamp {
     );
   }
 
-  Future<Json> status() async {
-    final usedCachedIp = _isLocalHost && _resolvedIp != null;
-    var identity = await _object('status');
-    if (identity['project'] != 'xuanhui-hub' ||
+  static const _wrongDevice = LampException('此地址未识别为玄晖灯具');
+  static const _wrongHost = LampException('此地址未识别为目标玄晖灯具');
+
+  Json _validateIdentity(Object? identity, String? ip) {
+    if (identity is! Json ||
+        identity['project'] != 'xuanhui-hub' ||
         identity['model'] != 'XH-HUB-01') {
-      throw const LampException('此地址未识别为玄晖灯具');
+      throw _wrongDevice;
     }
     if (_isLocalHost) {
       final reported = identity['hostname']?.toString().trim().toLowerCase();
-      if (reported != null &&
-          reported.isNotEmpty &&
-          reported != _base.host.toLowerCase()) {
-        if (!usedCachedIp) {
-          throw const LampException('此地址未识别为目标玄晖灯具');
-        }
-        // Cached IP now belongs to a different lamp (e.g. DHCP swap); re-resolve fresh.
-        _resolvedIp = null;
-        _fallbackIp = null;
-        identity = await _object('status');
-        if (identity['project'] != 'xuanhui-hub' ||
-            identity['model'] != 'XH-HUB-01') {
-          throw const LampException('此地址未识别为玄晖灯具');
-        }
-        final refreshed = identity['hostname']?.toString().trim().toLowerCase();
-        if (refreshed != null &&
-            refreshed.isNotEmpty &&
-            refreshed != _base.host.toLowerCase()) {
-          throw const LampException('此地址未识别为目标玄晖灯具');
-        }
-      }
+      if (reported != _localHost) throw _wrongHost;
+      _verifiedIp = ip;
     }
     return identity;
+  }
+
+  Future<Json> status() async {
+    final usedCachedIp = _isLocalHost && _resolvedIp != null;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return _validateIdentity(await _object('status'), _resolvedIp);
+      } catch (error) {
+        if (!_isLocalHost) rethrow;
+        // A stale route can answer with an HTTP error or a captive portal.
+        // Resolve again on the next poll even if the socket itself worked.
+        networkChanged();
+        if (error != _wrongHost && error != _wrongDevice) rethrow;
+        _fallbackIp = null;
+        if (!usedCachedIp || attempt != 0) rethrow;
+      }
+    }
   }
 
   Future<LampState> connect(String password) async {
@@ -558,6 +626,9 @@ class LanLamp {
     return networks.whereType<Json>().toList();
   }
 
+  Future<Json> pairing([Json? change]) => _object('ble', change);
+  Future<Json> manage(Json change) => _object('manage', change);
+  Future<Json> pd() => _object('pd');
   Future<Json> maintenance() => _object('maintenance');
   Future<Json> homeKit([Json? change]) => _object('homekit', change);
   Future<Json> configurePower(Json config) => _object('lamp-power', config);
@@ -576,7 +647,7 @@ class LanLamp {
   ) async {
     final request = await _open('ota', write: true);
     request.headers.contentType = ContentType.binary;
-    request.contentLength = firmware.size;
+    request.contentLength = firmware.bytes.length;
     await request
         .addStream(_chunks(firmware.bytes, progress))
         .timeout(const Duration(minutes: 3));
@@ -606,7 +677,7 @@ class LanLamp {
   Future<String?> _lookupIpv4(Duration timeout) async {
     try {
       final addresses = await _lookup(
-        _base.host,
+        _localHost!,
         type: InternetAddressType.IPv4,
       ).timeout(timeout);
       for (final addr in addresses) {
@@ -621,7 +692,7 @@ class LanLamp {
   }
 
   Future<Uri> _targetUri(String endpoint, Duration timeout) async {
-    if (_isIpLiteral || !_isLocalHost) {
+    if (!_isLocalHost) {
       return _base.replace(path: '/api/$endpoint');
     }
     var ip = _resolvedIp;
@@ -666,7 +737,7 @@ class LanLamp {
     } on Object catch (error) {
       if (usedCachedIp &&
           (error is SocketException || error is TimeoutException)) {
-        _resolvedIp = null;
+        networkChanged();
         final fresh = await _lookupIpv4(effectiveTimeout);
         if (fresh != null && fresh != attemptedIp) {
           _resolvedIp = fresh;
@@ -694,7 +765,7 @@ class LanLamp {
     } on Object catch (error) {
       if (_isLocalHost &&
           (error is SocketException || error is TimeoutException)) {
-        _resolvedIp = null;
+        networkChanged();
         if (usedCachedIp && body == null) {
           final fresh = await _lookupIpv4(effectiveTimeout);
           if (fresh != null && fresh != attemptedIp) {
@@ -720,19 +791,46 @@ class LanLamp {
   }) async {
     final effectiveTimeout = timeout ?? _timeout;
     final target = await _targetUri(endpoint, effectiveTimeout);
-    final request = await _client
-        .openUrl(write ? 'POST' : 'GET', target)
-        .timeout(effectiveTimeout);
-    request.followRedirects = false;
-    if (_isLocalHost) {
-      request.headers.set(HttpHeaders.hostHeader, _base.authority);
+    // Never forward a session token, password or command to an unverified
+    // address after roaming or refreshing a cached mDNS route.
+    if (_isLocalHost &&
+        _verifiedIp != target.host &&
+        (_session != null || write)) {
+      final probe = await _openAt(
+        target.replace(path: '/api/status'),
+        false,
+        effectiveTimeout,
+      );
+      _validateIdentity(
+        await _finish(probe, 'status', effectiveTimeout, probe: true),
+        target.host,
+      );
     }
-    request.headers.set('X-XH-Language', 'zh');
+    final request = await _openAt(target, write, effectiveTimeout);
     if (endpoint != 'login') {
       if (_session case final token?) {
         request.headers.set('X-XH-Session', token);
       }
     }
+    return request;
+  }
+
+  Future<HttpClientRequest> _openAt(
+    Uri target,
+    bool write,
+    Duration timeout,
+  ) async {
+    final request = await _client
+        .openUrl(write ? 'POST' : 'GET', target)
+        .timeout(timeout);
+    request.followRedirects = false;
+    if (_isLocalHost) {
+      request.headers.set(
+        HttpHeaders.hostHeader,
+        _base.replace(host: _localHost).authority,
+      );
+    }
+    request.headers.set('X-XH-Language', 'zh');
     if (write) request.headers.set('X-XH-Request', '1');
     return request;
   }
@@ -758,8 +856,9 @@ class LanLamp {
   Future<Object?> _finish(
     HttpClientRequest request,
     String endpoint,
-    Duration timeout,
-  ) async {
+    Duration timeout, {
+    bool probe = false,
+  }) async {
     final response = await request.close().timeout(
       timeout,
       onTimeout: () {
@@ -769,6 +868,9 @@ class LanLamp {
     );
     final content = await utf8.decoder.bind(response).join().timeout(timeout);
     final code = response.statusCode;
+    // The anonymous identity check never sent our token. Its response
+    // cannot expire the real lamp's login or trigger a password retry.
+    if (probe && code == 401) throw _wrongDevice;
     if (code == 401) {
       if (endpoint != 'login') _session = null;
       throw LampException(

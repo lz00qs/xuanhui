@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The console's bulb_on.svg glyph inside the adaptive icon safe area. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="30" android:viewportHeight="30">
+    <group android:translateX="6" android:translateY="6">
+        <path android:strokeWidth="1.5" android:strokeColor="#F9D5A2"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M6.75,13.5H11.25M7.5,16.5H10.5M9,1.5C7.883,1.501 6.796,1.858 5.896,2.519C4.996,3.181 4.331,4.112 3.996,5.177C3.661,6.243 3.675,7.387 4.036,8.444C4.396,9.501 5.084,10.416 6,11.055V12Q6,12.75 6.75,12.75H11.25Q12,12.75 12,12V11.055C12.916,10.416 13.604,9.501 13.964,8.444C14.325,7.387 14.339,6.243 14.004,5.177C13.67,4.112 13.004,3.181 12.104,2.519C11.204,1.858 10.117,1.501 9,1.5Z" />
+    </group>
+</vector>

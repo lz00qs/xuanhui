@@ -563,27 +563,48 @@ void main() {
     expect(controller.lamp?.cct, 2800);
     expect(controller.connected, isTrue);
 
+    // Waiting a fixed multiple of the polling interval can sample the next
+    // reconnect while it is in flight. Observe the completed transition.
+    Future<void> waitForOnline(bool online) async {
+      final result = Completer<void>();
+      void listener() {
+        if (!result.isCompleted &&
+            !controller.reconnecting &&
+            controller.current?.online == online) {
+          result.complete();
+        }
+      }
+
+      controller.addListener(listener);
+      try {
+        listener();
+        await result.future.timeout(const Duration(seconds: 2));
+      } finally {
+        controller.removeListener(listener);
+      }
+    }
+
     // 3. Unreachable -> 离线 -> reconnect with same session -> LAN 已连接.
     mock.failAll = true;
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await waitForOnline(false);
     expect(controller.current?.online, isFalse);
     expect(controller.linkLabel, '离线');
 
     mock.failAll = false;
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await waitForOnline(true);
     expect(controller.current?.online, isTrue);
     expect(controller.linkLabel, 'LAN 已连接');
 
     // 4. Unreachable + device reboot (invalidated session) -> reconnect -> 待登录.
     mock.failAll = true;
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await waitForOnline(false);
     expect(controller.linkLabel, '离线');
 
     mock
       ..boot = 'new-boot-after-reboot'
       ..activeToken = null
       ..failAll = false;
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await waitForOnline(true);
     expect(controller.current?.online, isTrue);
     expect(controller.current?.signedIn, isFalse);
     expect(controller.linkLabel, '待登录');
@@ -875,79 +896,82 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('安全保存凭据：冷启动复用有效令牌、重启/过期静默重登、控灯 401 自动恢复，且 SharedPreferences 不含凭据', () async {
-    final mock = await _MockLampServer.start();
-    addTearDown(mock.close);
+  test(
+    '安全保存凭据：冷启动复用有效令牌、重启/过期静默重登、控灯 401 自动恢复，且 SharedPreferences 不含凭据',
+    () async {
+      final mock = await _MockLampServer.start();
+      addTearDown(mock.close);
 
-    final store = MemoryCredentialStore();
-    PanelPreferences? persisted;
-    var fakeNow = DateTime(2026, 12, 24, 10, 0, 0);
+      final store = MemoryCredentialStore();
+      PanelPreferences? persisted;
+      var fakeNow = DateTime(2026, 12, 24, 10, 0, 0);
 
-    final first = LampController(
-      const PanelPreferences(mode: LinkMode.lan, demo: false, devices: []),
-      savePreferences: (p) async => persisted = p,
-      credentialStore: store,
-      createSession: (addr) =>
-          LanLamp(addr, timeout: const Duration(milliseconds: 500)),
-      now: () => fakeNow,
-      pollInterval: const Duration(seconds: 30),
-    );
-    addTearDown(first.dispose);
+      final first = LampController(
+        const PanelPreferences(mode: LinkMode.lan, demo: false, devices: []),
+        savePreferences: (p) async => persisted = p,
+        credentialStore: store,
+        createSession: (addr) =>
+            LanLamp(addr, timeout: const Duration(milliseconds: 500)),
+        now: () => fakeNow,
+        pollInterval: const Duration(seconds: 30),
+      );
+      addTearDown(first.dispose);
 
-    final device = (await first.identify(mock.address))!;
-    expect(
-      await first.activate(device, password: mock.password, remember: true),
-      isTrue,
-    );
-    expect(mock.loginPosts, 1);
-    expect(device.hasSavedPassword, isTrue);
+      final device = (await first.identify(mock.address))!;
+      expect(
+        await first.activate(device, password: mock.password, remember: true),
+        isTrue,
+      );
+      expect(mock.loginPosts, 1);
+      expect(device.hasSavedPassword, isTrue);
 
-    // Preferences JSON must NEVER contain password or session token.
-    final encodedPrefs = persisted!.encode();
-    expect(encodedPrefs.contains(mock.password), isFalse);
-    expect(encodedPrefs.contains(mock.activeToken!), isFalse);
-    expect(encodedPrefs.contains(mock.hostname), isTrue);
+      // Preferences JSON must NEVER contain password or session token.
+      final encodedPrefs = persisted!.encode();
+      expect(encodedPrefs.contains(mock.password), isFalse);
+      expect(encodedPrefs.contains(mock.activeToken!), isFalse);
+      expect(encodedPrefs.contains(mock.hostname), isTrue);
 
-    // Cold-start a new controller with same preferences & credential store:
-    // reuses valid cached token WITHOUT calling POST /api/login.
-    final second = LampController(
-      PanelPreferences.decode(encodedPrefs),
-      savePreferences: (p) async => persisted = p,
-      credentialStore: store,
-      createSession: (addr) =>
-          LanLamp(addr, timeout: const Duration(milliseconds: 500)),
-      now: () => fakeNow,
-      pollInterval: const Duration(seconds: 30),
-    );
-    addTearDown(second.dispose);
+      // Cold-start a new controller with same preferences & credential store:
+      // reuses valid cached token WITHOUT calling POST /api/login.
+      final second = LampController(
+        PanelPreferences.decode(encodedPrefs),
+        savePreferences: (p) async => persisted = p,
+        credentialStore: store,
+        createSession: (addr) =>
+            LanLamp(addr, timeout: const Duration(milliseconds: 500)),
+        now: () => fakeNow,
+        pollInterval: const Duration(seconds: 30),
+      );
+      addTearDown(second.dispose);
 
-    await second.refresh(details: true);
-    expect(second.connected, isTrue);
-    expect(second.linkLabel, 'LAN 已连接');
-    expect(mock.loginPosts, 1);
-    expect(second.current?.hasSavedPassword, isTrue);
+      await second.refresh(details: true);
+      expect(second.connected, isTrue);
+      expect(second.linkLabel, 'LAN 已连接');
+      expect(mock.loginPosts, 1);
+      expect(second.current?.hasSavedPassword, isTrue);
 
-    // Device reboots (boot changes and RAM sessions cleared) -> silent relogin recovers automatically.
-    mock
-      ..boot = 'rebooted-boot-002'
-      ..activeToken = null;
-    await second.refresh(details: true);
-    expect(second.connected, isTrue);
-    expect(second.error, isNull);
-    expect(mock.loginPosts, 2);
+      // Device reboots (boot changes and RAM sessions cleared) -> silent relogin recovers automatically.
+      mock
+        ..boot = 'rebooted-boot-002'
+        ..activeToken = null;
+      await second.refresh(details: true);
+      expect(second.connected, isTrue);
+      expect(second.error, isNull);
+      expect(mock.loginPosts, 2);
 
-    // Session expires right before a user power toggle -> silent relogin + write retry succeeds.
-    fakeNow = fakeNow.add(const Duration(hours: 2));
-    mock.activeToken = null;
-    second.togglePower();
-    for (var i = 0; i < 20 && mock.on == false; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    expect(mock.on, isTrue);
-    expect(second.connected, isTrue);
-    expect(second.error, isNull);
-    expect(mock.loginPosts, 3);
-  });
+      // Session expires right before a user power toggle -> silent relogin + write retry succeeds.
+      fakeNow = fakeNow.add(const Duration(hours: 2));
+      mock.activeToken = null;
+      second.togglePower();
+      for (var i = 0; i < 20 && mock.on == false; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(mock.on, isTrue);
+      expect(second.connected, isTrue);
+      expect(second.error, isNull);
+      expect(mock.loginPosts, 3);
+    },
+  );
 
   test('单会话互踢防乒乓、密码失效清理防死循环、退出暂停自动登录、移除/忘记密码清理凭据', () async {
     final mock = await _MockLampServer.start();

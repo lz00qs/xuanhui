@@ -1,19 +1,23 @@
 name: xuanhui_app
-description: 玄晖桌面控灯客户端。
+description: 玄晖 LAN 与蓝牙控灯客户端。
 publish_to: 'none'
 version: 0.1.0+1
 
 environment:
-  sdk: ^3.9.0
+  sdk: ^3.13.0
+  flutter: '>=3.44.0'
 
 dependencies:
   flutter:
     sdk: flutter
-  file_picker: ^10.3.10
+  crypto: ^3.0.7
+  cryptography: ^2.7.0
+  file_picker: ^13.6.3
   flutter_svg: ^2.3.0
   multicast_dns: ^0.3.3+1
   qr: ^3.0.2
   shared_preferences: ^2.5.5
+  universal_ble: ^3.5.1
   url_launcher: ^6.3.2
 
 dev_dependencies:

@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import Network
 import Security
 
 @main
@@ -16,6 +17,8 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
   private var panelResizeScheduled = false
   private var outsideClickMonitor: Any?
   private var activeDiscoveries: [BonjourLanDiscovery] = []
+  private var networkMonitors: [NWPathMonitor] = []
+  private var networkChange: DispatchWorkItem?
 
   private lazy var quickPanel: NSPanel = {
     let panel = NSPanel(
@@ -199,7 +202,45 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
         result(FlutterMethodNotImplemented)
       }
     }
+    watchNetworks()
     DispatchQueue.main.async { [weak self] in self?.showPanel() }
+  }
+
+  private func watchNetworks() {
+    // Local Wi-Fi may return while Ethernet remains the default route.
+    networkMonitors = [NWPathMonitor(), NWPathMonitor(requiredInterfaceType: .wifi)]
+    for monitor in networkMonitors {
+      monitor.pathUpdateHandler = { [weak self] path in
+        guard path.status == .satisfied else { return }
+        DispatchQueue.main.async { [weak self] in self?.scheduleNetworkChange() }
+      }
+      monitor.start(queue: .main)
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(stopWatchingNetworks(_:)),
+      name: NSApplication.willTerminateNotification, object: nil
+    )
+  }
+
+  private func scheduleNetworkChange() {
+    guard !networkMonitors.isEmpty else { return }
+    networkChange?.cancel()
+    let change = DispatchWorkItem { [weak self] in
+      self?.panelChannel?.invokeMethod("networkChanged", arguments: nil)
+    }
+    networkChange = change
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(500), execute: change)
+  }
+
+  @objc private func stopWatchingNetworks(_ notification: Notification) {
+    NotificationCenter.default.removeObserver(self, name: NSApplication.willTerminateNotification, object: nil)
+    for monitor in networkMonitors {
+      monitor.pathUpdateHandler = nil
+      monitor.cancel()
+    }
+    networkMonitors.removeAll()
+    networkChange?.cancel()
+    networkChange = nil
   }
 
   private func setPanelHeight(_ height: Int) {

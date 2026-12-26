@@ -10,11 +10,14 @@ import 'package:flutter/services.dart';
 import 'package:qr/qr.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'ble_views.dart';
 import 'credential_store.dart';
 import 'design.dart';
 import 'desktop_controls.dart';
 import 'lamp_connection.dart';
 import 'lamp_controller.dart';
+
+part 'device_access.dart';
 
 class SectionPair extends StatelessWidget {
   const SectionPair(
@@ -51,11 +54,13 @@ class SectionPair extends StatelessWidget {
 
 Widget sectionTitle(String title, {Widget? trailing}) {
   const t = DeskTokens();
-  return Row(
+  return Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 8,
+    runSpacing: 6,
     children: [
-      Expanded(
-        child: Text(title, style: t.type(15, weight: FontWeight.w700)),
-      ),
+      Text(title, style: t.type(15, weight: FontWeight.w700)),
       ?trailing,
     ],
   );
@@ -299,6 +304,16 @@ class OverviewPage extends StatelessWidget {
           leftFlex: 5,
           rightFlex: 3,
         ),
+        if (controller.supportsManagement) ...[
+          const SizedBox(height: 12),
+          DeviceAccessCard(controller, key: ValueKey(device.address)),
+        ],
+        if (!device.demo &&
+            controller.adminAvailable &&
+            device.status['ble'] == true) ...[
+          const SizedBox(height: 12),
+          PairingCard(controller),
+        ],
       ],
     );
   }
@@ -633,7 +648,8 @@ class _NetworkPageState extends State<NetworkPage> {
   final _password = TextEditingController();
   final _admin = TextEditingController();
   final _recoveryPassword = TextEditingController();
-  List<Json> _networks = [];
+  List<Json>? _networks;
+  bool _scanning = false;
   String? _result;
   String? _validation;
   bool _maintenance = false;
@@ -648,8 +664,17 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   Future<void> _scan() async {
+    if (_scanning || !widget.controller.canScanWifi) return;
+    setState(() {
+      _scanning = true;
+      _networks = null;
+    });
     final result = await widget.controller.scanWifi();
-    if (mounted && result != null) setState(() => _networks = result);
+    if (!mounted) return;
+    setState(() {
+      _scanning = false;
+      _networks = result;
+    });
   }
 
   Future<void> _save(bool first) async {
@@ -687,18 +712,31 @@ class _NetworkPageState extends State<NetworkPage> {
     const t = DeskTokens();
     final device = widget.controller.current!;
     final first = !device.configured;
+    final createAdmin =
+        first && !device.isBle && device.status['admin_set'] != true;
     final busy = widget.controller.busy;
+    final canMaintain =
+        widget.controller.adminAvailable && device.requiresLogin;
+    final maintenance = _maintenance && canMaintain;
+    if (device.setupBlocked) {
+      return const Notice(
+        '当前无法首次配网',
+        '已有蓝牙绑定时，请先用已绑定的 App 创建管理员。新设备请用 SW1 开启配对窗口。',
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         sectionTitle(
-          first
-              ? '首次配网（加入热点 → 2.4 GHz Wi-Fi → 管理密码）'
-              : _maintenance
+          maintenance
               ? '离线维护与恢复出厂'
+              : first
+              ? '首次配网'
               : '更换 Wi-Fi',
-          trailing: first
-              ? const DeskBadge('热点模式 · 192.168.4.1', tone: Tone.warning)
+          trailing: !canMaintain
+              ? device.isBle
+                    ? const DeskBadge('蓝牙配网')
+                    : const DeskBadge('热点模式 · 192.168.4.1', tone: Tone.warning)
               : DeskButton(
                   _maintenance ? 'Wi-Fi 配置' : '离线维护热点',
                   accent: true,
@@ -713,8 +751,13 @@ class _NetworkPageState extends State<NetworkPage> {
                 ),
         ),
         const SizedBox(height: 12),
-        if (_maintenance && !first)
+        if (maintenance)
           _recovery(device)
+        else if (!device.wifiAvailable)
+          const Notice(
+            '局域网已停用',
+            '可查看离线维护热点密码。要配置 Wi-Fi，请启用局域网，或用 SW1 开启临时热点后刷新管理状态。',
+          )
         else
           SectionPair(
             DeskCard(
@@ -730,21 +773,28 @@ class _NetworkPageState extends State<NetworkPage> {
                         ),
                       ),
                       DeskButton(
-                        '重扫',
+                        _scanning ? '扫描中…' : '扫描网络',
                         quiet: true,
                         accent: true,
                         icon: const Glyph('refresh'),
-                        onPressed: busy ? null : _scan,
+                        onPressed: widget.controller.canScanWifi ? _scan : null,
                       ),
                     ],
                   ),
                   Caption(
-                    first
-                        ? '先让电脑加入灯具的 XuanHui-XXXX 热点。'
+                    device.status['pair_ap'] == true &&
+                            device.status['lan_enabled'] == false
+                        ? '临时热点已开启。请在窗口内完成配网，成功后将保持启用局域网。'
+                        : device.isBle
+                        ? '点击「扫描网络」让灯具查找附近的 Wi-Fi，也可直接输入网络名称。'
+                        : first
+                        ? '请先连接灯具的 XuanHui-XXXX 热点。'
                         : '当前网络  ${device.status['ssid'] ?? '未知'}',
                   ),
                   const SizedBox(height: 8),
-                  for (final network in _networks) ...[
+                  if (_networks?.isEmpty == true)
+                    const Caption('未发现网络，可手动输入或重新扫描。'),
+                  for (final network in _networks ?? const <Json>[]) ...[
                     InkWell(
                       onTap: busy
                           ? null
@@ -814,7 +864,7 @@ class _NetworkPageState extends State<NetworkPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    first ? '2. 填写凭证并设置管理密码' : '2. 填写网络凭证',
+                    createAdmin ? '2. 填写凭证并设置管理密码' : '2. 填写网络凭证',
                     style: t.type(15, weight: FontWeight.w500),
                   ),
                   const SizedBox(height: 8),
@@ -823,7 +873,7 @@ class _NetworkPageState extends State<NetworkPage> {
                     controller: _password,
                     enabled: !busy,
                   ),
-                  if (first) ...[
+                  if (createAdmin) ...[
                     const SizedBox(height: 8),
                     SecretField(
                       label: '设备管理密码（无需用户名）',
@@ -863,10 +913,13 @@ class _NetworkPageState extends State<NetworkPage> {
                     ),
                   ],
                   const SizedBox(height: 8),
-                  Notice(
-                    first ? '配网成功后热点自动关闭' : '换网时连接会短暂中断',
-                    '请让电脑连接目标 Wi-Fi，再通过设备地址重新进入管理。',
-                  ),
+                  if (device.isBle)
+                    const Notice('保留设备管理密码', '换网期间请保持蓝牙连接，完成后可从局域网登录。')
+                  else
+                    Notice(
+                      first ? '配网成功后热点自动关闭' : '换网时连接会短暂中断',
+                      '连接目标 Wi-Fi 后，请通过灯具地址重新进入管理。',
+                    ),
                   if (_validation case final error?) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -876,9 +929,9 @@ class _NetworkPageState extends State<NetworkPage> {
                   ],
                   const SizedBox(height: 8),
                   DeskButton(
-                    busy ? '正在连接…' : '保存并连接 →',
+                    busy && !_scanning ? '正在连接…' : '保存并连接 →',
                     primary: true,
-                    onPressed: busy ? null : () => _save(first),
+                    onPressed: busy ? null : () => _save(createAdmin),
                   ),
                 ],
               ),
@@ -888,10 +941,11 @@ class _NetworkPageState extends State<NetworkPage> {
           const SizedBox(height: 10),
           Notice('网络连接结果', result),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: DeskButton('重新连接设备', onPressed: widget.onReconnect),
-          ),
+          if (!device.isBle)
+            Align(
+              alignment: Alignment.centerRight,
+              child: DeskButton('重新连接设备', onPressed: widget.onReconnect),
+            ),
         ],
       ],
     );
@@ -899,6 +953,7 @@ class _NetworkPageState extends State<NetworkPage> {
 
   Widget _recovery(DesktopLamp device) {
     final data = device.maintenance;
+    final physical = device.demo || device.status['pair_mode'] is bool;
     _recoveryPassword.text = data?['password']?.toString() ?? '';
     return SectionPair(
       DeskCard(
@@ -910,7 +965,11 @@ class _NetworkPageState extends State<NetworkPage> {
               style: const DeskTokens().type(15, weight: FontWeight.w500),
             ),
             const SizedBox(height: 8),
-            const Caption('设备持续连不上路由器时会自动开启维护热点。'),
+            Caption(
+              physical
+                  ? '$blePairingWindowHint 仅在窗口内开放热点，短按 SW1 可退出。'
+                  : '旧版固件的维护热点开启条件请参阅对应版本的说明。',
+            ),
             const SizedBox(height: 8),
             readout([
               ('热点名称', data?['ssid']?.toString() ?? '—'),
@@ -924,7 +983,7 @@ class _NetworkPageState extends State<NetworkPage> {
               enabled: data != null,
             ),
             const SizedBox(height: 8),
-            const Notice('离线维护连接指引', '连接维护热点，打开管理地址，使用原管理密码登录换网或更新固件。'),
+            const Notice('离线维护连接指引', '使用热点密码连接 Wi-Fi，打开管理地址，再用原管理密码登录换网。'),
           ],
         ),
       ),
@@ -937,16 +996,18 @@ class _NetworkPageState extends State<NetworkPage> {
               style: const DeskTokens().type(15, weight: FontWeight.w500),
             ),
             const SizedBox(height: 8),
-            readout([
-              ('设备正常且空闲', '长按 SW1（BOOT）'),
-              ('5 秒反馈', '主灯轻闪一次'),
-              ('8 秒至不足 13 秒', '轻闪两次后松开'),
-              ('提前松开或按满 13 秒', '自动取消'),
-            ]),
+            if (physical)
+              readout([
+                ('操作前', '先关灯并松开 SW1，退出配对'),
+                ('设备空闲时', '重新按住 SW1 至少 10 秒'),
+                ('主灯连续闪五次', '松开 SW1，等待重启'),
+              ])
+            else
+              const Caption('请按当前固件版本的说明执行恢复出厂。'),
             const SizedBox(height: 8),
             const Notice(
               '请在正常运行时操作',
-              '恢复出厂会清除 Wi-Fi、密码、功率与 HomeKit 配对。切勿按住 SW1 上电。',
+              '恢复出厂会清除 Wi-Fi、密码、功率设置以及蓝牙和 HomeKit 配对。切勿按住 SW1 上电。',
               tone: Tone.warning,
             ),
           ],
@@ -1014,6 +1075,9 @@ class _HomeKitPageState extends State<HomeKitPage> {
           'HomeKit 本地接入（用于 Home Assistant）',
           '玄晖可通过 HomeKit Device 接入 Home Assistant。',
         ),
+        if (widget.controller.current?.configured == false ||
+            widget.controller.current?.status['lan_enabled'] == false)
+          const Caption('HomeKit 需要先启用局域网并将灯具接入 Wi-Fi。'),
         const SizedBox(height: 12),
         SectionPair(
           DeskCard(
@@ -1098,17 +1162,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '配对码与二维码',
-                        style: t.type(15, weight: FontWeight.w500),
-                      ),
-                    ),
-                    const DeskBadge('仅在线且未配对可见'),
-                  ],
-                ),
+                sectionTitle('配对码与二维码', trailing: const DeskBadge('仅在线且未配对可见')),
                 const SizedBox(height: 8),
                 if (visible && code.isNotEmpty) ...[
                   Row(
@@ -1211,14 +1265,23 @@ class _FirmwarePageState extends State<FirmwarePage> {
     if (_selecting) return;
     setState(() => _selecting = true);
     try {
-      final selection = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['bin'],
+      final device = widget.controller.current!;
+      final modern = device.status['signed_ota'] == true;
+      final selection = await FilePicker.pickFile(
+        type: modern ? FileType.any : FileType.custom,
+        allowedExtensions: modern ? null : ['bin'],
+        dialogTitle: modern ? '选择玄晖 OTA 固件' : '选择 .bin 固件文件',
       );
-      final path = selection?.files.single.path;
-      if (path == null || !mounted) return;
-      final image = await FirmwareImage.read(File(path), capacity);
-      if (mounted) {
+      final path = selection?.path;
+      if (path == null || !mounted || widget.controller.current != device) {
+        return;
+      }
+      final image = await FirmwareImage.read(
+        File(path),
+        capacity,
+        status: device.status,
+      );
+      if (mounted && widget.controller.current == device) {
         setState(() {
           _file = image;
           _fileError = null;
@@ -1242,7 +1305,20 @@ class _FirmwarePageState extends State<FirmwarePage> {
     final device = widget.controller.current!;
     final status = device.status;
     final capacity = status['capacity'] as int? ?? 0;
+    final modern = status['signed_ota'] == true;
+    final developer = modern && status['developer'] == true;
+    final formats = developer
+        ? '.xhota 或 .bin'
+        : modern
+        ? '.xhota'
+        : '.bin';
     final file = _file;
+    String? fileError = _fileError;
+    try {
+      file?.checkCompatibility(status);
+    } on LampException catch (error) {
+      fileError = error.message;
+    }
     final run = widget.controller.firmwareRun;
     final showRun = run != null && run.device == device;
     final busy = widget.controller.busy;
@@ -1286,12 +1362,14 @@ class _FirmwarePageState extends State<FirmwarePage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                file?.name ?? '选择 .bin 固件文件',
+                                file?.name ?? '选择 $formats 固件文件',
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Caption(
                                 file == null
-                                    ? '玄晖 ESP32-C3 OTA 应用镜像'
+                                    ? modern
+                                          ? '请勿混用正式版和空载开发板固件'
+                                          : '玄晖 ESP32-C3 OTA 应用镜像'
                                     : '${(file.size / 1024).toStringAsFixed(1)} KiB · 已通过头校验',
                               ),
                             ],
@@ -1301,7 +1379,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
                     ),
                   ),
                 ),
-                if (_fileError case final error?) ...[
+                if (fileError case final error?) ...[
                   const SizedBox(height: 8),
                   Notice('固件校验失败', error, tone: Tone.error),
                 ],
@@ -1314,12 +1392,14 @@ class _FirmwarePageState extends State<FirmwarePage> {
               children: [
                 Text('客户端本地镜像校验', style: t.type(15, weight: FontWeight.w500)),
                 const SizedBox(height: 8),
-                if (file != null) ...[
+                if (file != null && fileError == null) ...[
                   for (final text in [
                     'ESP32-C3 应用镜像头 · 通过',
                     '应用描述符 xuanhui-hub · 通过',
                     '目标版本 ${file.version} · 通过',
                     '镜像大小在分区容量内 · 通过',
+                    if (file.package?.signed == true)
+                      file.package!.verificationLabel,
                   ])
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -1331,8 +1411,20 @@ class _FirmwarePageState extends State<FirmwarePage> {
                         ],
                       ),
                     ),
+                  if (file.package?.signed == false)
+                    const Notice(
+                      '未签名的开发者镜像',
+                      '固件来源无法通过签名验证，请确认文件可信。',
+                      tone: Tone.warning,
+                    ),
                 ] else
-                  const Caption('选择 .bin 后校验芯片、项目、版本和大小。'),
+                  Caption(
+                    modern
+                        ? developer
+                              ? '开发者模式已开启。请选择 .xhota 签名包或来源可信的未签名 .bin 镜像。'
+                              : '选择 .xhota 后校验镜像、板型和容量。设备会验证签名。'
+                        : '选择 .bin 后校验芯片、项目、版本和大小。',
+                  ),
                 const SizedBox(height: 8),
                 const Notice(
                   '更新期间请保持设备供电',
@@ -1344,7 +1436,9 @@ class _FirmwarePageState extends State<FirmwarePage> {
                   children: [
                     Expanded(
                       child: DeskButton(
-                        file == null ? '选择 .bin' : '更换 .bin',
+                        file == null
+                            ? (modern ? '选择固件' : '选择 .bin')
+                            : (modern ? '更换固件' : '更换 .bin'),
                         onPressed: busy || _selecting || capacity <= 0
                             ? null
                             : () => _choose(capacity),
@@ -1355,7 +1449,11 @@ class _FirmwarePageState extends State<FirmwarePage> {
                       child: DeskButton(
                         '安装并重启',
                         primary: true,
-                        onPressed: busy || _selecting || file == null
+                        onPressed:
+                            busy ||
+                                _selecting ||
+                                file == null ||
+                                fileError != null
                             ? null
                             : () => unawaited(widget.controller.install(file)),
                       ),
