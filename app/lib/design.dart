@@ -150,7 +150,11 @@ class DeskTokens {
         isDense: true,
         hintStyle: type(12, color: muted),
         labelStyle: type(12, color: secondary),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        // Compact density subtracts 4 px per side from the vertical padding.
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 12,
+        ),
         enabledBorder: input(border),
         focusedBorder: input(accent, 2),
         disabledBorder: input(line),

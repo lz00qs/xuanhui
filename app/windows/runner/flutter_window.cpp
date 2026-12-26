@@ -12,6 +12,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
+#include "utils.h"
 
 namespace {
 constexpr UINT kTrayEvent = WM_APP + 1;
@@ -96,6 +97,15 @@ bool FlutterWindow::OnCreate() {
       ShowManagement();
     } else if (call.method_name() == "showQuick") {
       ShowPanel();
+    } else if (call.method_name() == "clientName") {
+      wchar_t name[MAX_COMPUTERNAME_LENGTH + 1]{};
+      DWORD length = MAX_COMPUTERNAME_LENGTH + 1;
+      if (GetComputerNameW(name, &length)) {
+        result->Success(flutter::EncodableValue(Utf8FromUtf16(name)));
+      } else {
+        result->Success();
+      }
+      return;
     } else if (call.method_name() == "windowAction") {
       if (const auto* action = std::get_if<std::string>(call.arguments())) {
         if (*action == "close") CloseManagement();

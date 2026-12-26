@@ -268,6 +268,10 @@ class _Radio extends UniversalBlePlatform {
 
 void main() {
   final failure = throwsA(isA<LampException>());
+  final bondLost = throwsA(isA<BleBondLostException>());
+  final unconfirmed = throwsA(
+    allOf(isA<LampException>(), isNot(isA<BleBondLostException>())),
+  );
   test(
     'BLE controls encode omissions and reject empty or out-of-range patches',
     () {
@@ -625,12 +629,60 @@ void main() {
     expect(radio.calls, isNot(contains('pair')));
   });
 
+  test('已保存的连接连续三次未被灯具识别才提示配对失效', () async {
+    states([0, 0, 0]);
+    await expectLater(link.reconnectKnown(_id), bondLost);
+    expect(radio.calls, [
+      'connect',
+      'discover',
+      'read 2',
+      'read 9',
+      'read 9',
+      'read 9',
+      'disconnect',
+    ]);
+    expect(link.connected, isFalse);
+  });
+
+  test('已保存的连接等待隐私地址解析和恢复加密，全程不申请配对', () async {
+    states([0, 1, 6, 4]);
+    await link.reconnectKnown(_id);
+    expect(link.connected, isTrue);
+    expect(radio.packets, isEmpty);
+    expect(radio.calls.where((s) => s == 'read 9'), hasLength(4));
+    expect(radio.calls, isNot(contains('pair')));
+  });
+
+  test('断链、超时、忙、非法状态与恢复加密失败均不能证明已解除配对', () async {
+    for (final sequence in [
+      [5],
+      [7],
+      [6, 0],
+    ]) {
+      states(sequence);
+      await expectLater(link.reconnectKnown(_id), unconfirmed);
+    }
+    for (final error in [
+      TimeoutException('read'),
+      UniversalBleException(
+        code: UniversalBleErrorCode.deviceDisconnected,
+        message: 'Disconnected',
+      ),
+    ]) {
+      states([1]);
+      radio.pairingReadError = error;
+      await expectLater(link.reconnectKnown(_id), unconfirmed);
+    }
+    expect(radio.packets, isEmpty);
+    expect(radio.calls, isNot(contains('notification')));
+  });
+
   test('配对窗口已打开也不允许自动重连和 OTA 重连发起新申请', () async {
-    states([1, 4, 1]);
-    await expectLater(link.reconnectKnown(_id), failure);
+    states([1, 1, 1, 4, 1]);
+    await expectLater(link.reconnectKnown(_id), bondLost);
     expect(radio.calls, isNot(contains('notification')));
     await link.connect(_id);
-    await expectLater(link.otaReconnect(), failure);
+    await expectLater(link.otaReconnect(), unconfirmed);
     expect(radio.packets, isEmpty);
     expect(link.connected, isFalse);
     expect(radio.online, isFalse);
@@ -765,15 +817,42 @@ void main() {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       BleCapabilities.hasSystemPairingApi = true;
       radio.permitted = false;
-      await expectLater(link.reconnectKnown(_id), failure);
+      await expectLater(link.reconnectKnown(_id), unconfirmed);
       expect(radio.bondChecks, 0);
       radio.permitted = true;
       radio.bonded = false;
-      await expectLater(link.reconnectKnown(_id), failure);
+      await expectLater(link.reconnectKnown(_id), bondLost);
+      expect(radio.bondChecks, 2);
       expect(radio.calls, isEmpty);
       expect(radio.online, isFalse);
     },
   );
+
+  test('系统暂未加载绑定时复核一次，已恢复的绑定继续连接', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    BleCapabilities.hasSystemPairingApi = true;
+    radio.bonded = false;
+    states([4]);
+    final opening = link.reconnectKnown(_id);
+    await radio.checkedBond.future;
+    radio.bonded = true;
+    await opening;
+    expect(radio.bondChecks, 2);
+    expect(link.connected, isTrue);
+    expect(radio.calls, isNot(contains('pair')));
+  });
+
+  test('系统复核前蓝牙已关闭时保留未知状态', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    BleCapabilities.hasSystemPairingApi = true;
+    radio.bonded = false;
+    final opening = expectLater(link.reconnectKnown(_id), unconfirmed);
+    await radio.checkedBond.future;
+    radio.available = AvailabilityState.poweredOff;
+    await opening;
+    expect(radio.bondChecks, 1);
+    expect(radio.calls, isEmpty);
+  });
 
   test(
     'readback on the control characteristic leaves Apple notifications enabled',

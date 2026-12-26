@@ -23,6 +23,9 @@ String _elf(Uint8List bytes, int offset) {
 }
 
 class BlePackage {
+  // Legacy BLE update services expose the active slot but no capacity.
+  static const int slotCapacity = _slotBytes;
+
   BlePackage._(
     this.name,
     this.version,
@@ -224,6 +227,14 @@ class _BoardRejected extends LampException {
   const _BoardRejected(super.message);
 }
 
+class BleBootUnconfirmed extends LampException {
+  const BleBootUnconfirmed() : super('暂未确认新固件启动，请先核对设备运行镜像，勿重复上传');
+}
+
+class BleBootRollback extends LampException {
+  const BleBootRollback() : super('设备仍在运行更新前的固件，可能已回滚');
+}
+
 abstract interface class BleUpdateLink {
   Future<Uint8List> otaStatus();
   Future<void> otaCommand(Uint8List value);
@@ -260,10 +271,17 @@ Future<BleStatus> runBleUpdate(
   BlePackage package, {
   required void Function(double fraction, String stage) progress,
   required bool Function() cancelled,
+  Future<void> Function(BleStatus status)? beforeStart,
   BleTransferMetrics? metrics,
 }) async {
   try {
-    return await _Update(link, package, progress, cancelled, metrics).run();
+    return await _Update(
+      link,
+      package,
+      progress,
+      cancelled,
+      metrics,
+    ).run(beforeStart);
   } on LampException {
     rethrow;
   } on TimeoutException {
@@ -344,7 +362,9 @@ class _Update {
     }
   }
 
-  Future<BleStatus> run() async {
+  Future<BleStatus> run(
+    Future<void> Function(BleStatus status)? beforeStart,
+  ) async {
     _checkTransfer();
     progress(0, '正在检查连接与固件');
     final mtu = await link.otaMtu().timeout(_timeout);
@@ -361,6 +381,10 @@ class _Update {
       throw const LampException('设备已在更新固件');
     }
 
+    // Complete read-only admission checks before asking the controller to
+    // switch off the lamp. Cancellation is still possible before START.
+    _checkTransfer();
+    await beforeStart?.call(before);
     // The board enforces exclusive ownership at START, including for clients
     // with no local verification key. Only RECEIVING permits image bytes.
     progress(0.01, package.signed ? '正在由设备验证固件签名' : '正在检查开发者模式');
@@ -415,7 +439,7 @@ class _Update {
   }
 
   Future<BleStatus> _verifyBoot() async {
-    const unconfirmed = LampException('暂未确认新固件启动，请先核对设备运行镜像，勿重复上传');
+    const unconfirmed = BleBootUnconfirmed();
     final deadline = clock.elapsed + const Duration(seconds: 90);
     Future<T> request<T>(
       Future<T> Function() call, [
@@ -445,7 +469,7 @@ class _Update {
       final s = BleStatus.decode(raw);
       s._checkError();
       if (_sameDevice(s)) {
-        if (s.state == _idle) throw const LampException('设备仍在运行更新前的固件，可能已回滚');
+        if (s.state == _idle) throw const BleBootRollback();
       } else {
         if (s.dev != package.dev ||
             s.image != package.image ||

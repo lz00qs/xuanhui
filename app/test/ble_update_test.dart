@@ -179,6 +179,8 @@ class _ControllerLink extends _Link implements BleLink {
 
 class _ManagedLink extends _ControllerLink implements BleManagementLink {
   _ManagedLink() : super(recover: true);
+  String afterId = 'ac123456abcd';
+  int logins = 0;
 
   @override
   bool get supportsManagement => true;
@@ -187,14 +189,41 @@ class _ManagedLink extends _ControllerLink implements BleManagementLink {
   Future<Json> manage(String endpoint, {Json? body, String? token}) async =>
       switch (endpoint) {
         'status' => {
+          'device_id': reconnects == 0 ? 'ac123456abcd' : afterId,
           'admin_set': true,
-          'authenticated': token == 'session',
+          'authenticated': token == 'session-$logins',
           'developer': false,
         },
-        'login' => {'token': 'session'},
+        'login' => {'token': 'session-${++logins}'},
         'light' => {'on': false, 'brightness': 23, 'version': 15},
         _ => throw StateError(endpoint),
       };
+}
+
+class _OnLink extends _ManagedLink {
+  final writes = <bool?>[];
+  bool on = true, refuseOff = false;
+  int connections = 1;
+  final Json overrides = {};
+
+  @override
+  Future<Json> manage(String endpoint, {Json? body, String? token}) async {
+    if (endpoint == 'ble') return {'connections': connections};
+    if (endpoint == 'light') return {'on': on, 'brightness': 23};
+    final result = await super.manage(endpoint, body: body, token: token);
+    if (endpoint != 'status') return result;
+    return {...result, 'ble': true, 'capacity': _size, ...overrides};
+  }
+
+  @override
+  Future<LampState> read() async => LampState(on: on, brightness: 23);
+
+  @override
+  Future<LampState> write({bool? on, int? brightness, int? cct}) async {
+    writes.add(on);
+    if (!refuseOff) this.on = on!;
+    return read();
+  }
 }
 
 class _PolicyLan extends LanLamp {
@@ -216,6 +245,21 @@ class _PolicyLan extends LanLamp {
     uploads++;
     throw const LampException('不应上传');
   }
+}
+
+class _RouteLan extends _PolicyLan {
+  bool available = false;
+  int probes = 0;
+  final Json overrides = {};
+  @override
+  Future<Json> status() async {
+    probes++;
+    if (!available) throw const SocketException('模拟断线');
+    return {...await super.status(), 'device_id': 'ac123456abcd', ...overrides};
+  }
+
+  @override
+  Future<LampState> read() async => const LampState(on: false, brightness: 23);
 }
 
 Matcher _error(String text) => throwsA(
@@ -459,7 +503,7 @@ void main() {
     expect(c.current?.status['developer'], isFalse);
   });
 
-  test('蓝牙管理会话不可调用 LAN 安装，蓝牙升级开始时撤销本地管理会话', () async {
+  test('蓝牙连接拒绝 LAN 安装，蓝牙升级失败后重新验证并恢复设备登录', () async {
     final link = _ManagedLink()..refuseStart = true;
     final c = LampController(
       const PanelPreferences(demo: false, mode: LinkMode.ble),
@@ -476,10 +520,171 @@ void main() {
     );
     expect(await c.install(lanImage), isFalse);
     expect(c.adminAvailable, isTrue);
+    expect(link.logins, 1);
     expect(await c.installBle(package), isFalse);
-    expect(c.adminAvailable, isFalse);
+    expect(link.logins, 2);
+    expect(c.adminAvailable, isTrue);
     expect(c.connected, isTrue);
     expect(link.commands, [1]);
+  });
+
+  test('安装前重新核对 MAC、镜像、分区、配对、连接数和 MTU，失败时不关灯也不上传', () async {
+    for (final setup in <void Function(_OnLink)>[
+      (link) => link.overrides['device_id'] = 'ac123457abcd',
+      (link) => link.overrides['capacity'] = _size - 1,
+      (link) => link.overrides['pair_mode'] = true,
+      (link) => link.overrides['pair_ap'] = true,
+      (link) => link.connections = 2,
+      (link) => link.before = _status(elf: 0x42),
+      (link) => link.before = _status(dev: true),
+      (link) => link.mtu = 80,
+    ]) {
+      final link = _OnLink();
+      final c = LampController(
+        const PanelPreferences(demo: false),
+        bleLink: link,
+      );
+      addTearDown(c.dispose);
+      expect(await c.addBle(_ControllerLink.peer), isTrue);
+      expect(await c.loginBleManager('password'), isTrue);
+      setup(link);
+      expect(await c.installBle(package, turnOff: true), isFalse);
+      expect(link.writes, isEmpty);
+      expect(link.commands, isEmpty);
+      expect(c.firmwareRun!.stage, UpdateStage.failed);
+      expect(c.firmwareRun!.detail, isNotEmpty);
+    }
+  });
+
+  test('自动关灯须显式同意，关灯未确认时不启动蓝牙升级', () async {
+    final link = _OnLink()..refuseOff = true;
+    final c = LampController(
+      const PanelPreferences(demo: false),
+      bleLink: link,
+    );
+    addTearDown(c.dispose);
+    expect(await c.addBle(_ControllerLink.peer), isTrue);
+    expect(await c.installBle(package), isFalse);
+    expect(link.writes, isEmpty);
+    expect(await c.installBle(package, turnOff: true), isFalse);
+    expect(c.firmwareRun!.detail, contains('未确认关灯'));
+    expect(link.writes, [false]);
+    expect(link.commands, isEmpty);
+    expect(c.lamp!.on, isTrue);
+  });
+
+  testWidgets('自动关灯后只按确认的 BLE 升级，LAN 恢复须等待启动验证并保留结果', (tester) async {
+    const mac = 'ac123456abcd';
+    final lan = _RouteLan()..restoreSession('active');
+    final link = _OnLink();
+    final c = LampController(
+      const PanelPreferences(
+        demo: false,
+        devices: [
+          SavedLamp('书桌灯', 'lamp.local', deviceId: mac),
+          SavedLamp('书桌灯', 'ble:test-lamp', deviceId: mac),
+        ],
+      ),
+      bleLink: link,
+      createSession: (_) => lan,
+    );
+    addTearDown(c.dispose);
+    await c.refresh(details: true);
+    expect(c.usingBle, isTrue);
+    await c.prepareFirmwareRoute();
+    expect(c.linkLabel, 'BLE 已连接');
+    final count = lan.probes;
+    final stages = <UpdateStage>{};
+    c.addListener(() {
+      if (c.firmwareRun case final run?) stages.add(run.stage);
+    });
+    final update = c.installBle(package, turnOff: true);
+    lan.available = true;
+    c.onNetworkChanged();
+    c.select(c.devices.first);
+    expect(await c.updatePreferences(LinkMode.lan, false), isFalse);
+    await tester.pump();
+    expect(c.linkLabel, 'BLE 已连接');
+    expect(c.lamp!.on, isFalse);
+    expect(link.writes, [false]);
+    expect(link.commands, [1, 2]);
+    expect(lan.probes, count);
+    await tester.pump(const Duration(seconds: 3));
+    expect(await update, isTrue);
+    await tester.pump();
+    expect(c.linkLabel, 'LAN 已连接');
+    expect(c.firmwareRun!.stage, UpdateStage.success);
+    expect(c.firmwareRun!.device.deviceId, c.current!.deviceId);
+    expect(stages, {
+      UpdateStage.uploading,
+      UpdateStage.installing,
+      UpdateStage.reconnecting,
+      UpdateStage.success,
+    });
+    // If the original receipt had been lost, the same LAN link may
+    // independently verify this boot, but it must not upload again.
+    c.firmwareRun = c.firmwareRun!.next(UpdateStage.unconfirmed);
+    lan.overrides.addAll({
+      'valid': true,
+      'slot': 'ota_1',
+      'version': package.version,
+      'image': package.image,
+      'boot': 'new',
+    });
+    await c.recheckUpdate();
+    expect(c.firmwareRun!.stage, UpdateStage.success);
+    expect(lan.uploads, 0);
+    expect(link.commands, [1, 2]);
+  });
+
+  test('LAN 升级丢失应答后可用同灯蓝牙复核，不写入或重发升级命令', () async {
+    const mac = 'ac123456abcd';
+    final link = _OnLink()..reconnects = 1;
+    final c = LampController(
+      const PanelPreferences(
+        demo: false,
+        mode: LinkMode.ble,
+        devices: [
+          SavedLamp('书桌灯', 'lamp.local', deviceId: mac),
+          SavedLamp('书桌灯', 'ble:test-lamp', deviceId: mac),
+        ],
+      ),
+      bleLink: link,
+    );
+    addTearDown(c.dispose);
+    await c.refresh(details: true);
+    final run = FirmwareRun(
+      c.devices.first,
+      FirmwareImage.fromPackage(package),
+      {'target': 'ota_1', 'slot': 'ota_0', 'boot': 'old'},
+      UpdateStage.unconfirmed,
+    );
+    c.firmwareRun = run;
+    await c.recheckUpdate();
+    expect(c.firmwareRun!.stage, UpdateStage.success);
+    c.firmwareRun = run;
+    link.overrides['device_id'] = 'ac123457abcd';
+    await c.recheckUpdate();
+    expect(c.firmwareRun!.stage, UpdateStage.unconfirmed);
+    expect(c.connected, isFalse);
+    expect(link.writes, isEmpty);
+    expect(link.commands, isEmpty);
+  });
+
+  test('蓝牙升级在关灯前取消，不发送写入或提交', () async {
+    final link = _OnLink();
+    final c = LampController(
+      const PanelPreferences(demo: false),
+      bleLink: link,
+    );
+    addTearDown(c.dispose);
+    expect(await c.addBle(_ControllerLink.peer), isTrue);
+    final job = c.installBle(package, turnOff: true);
+    c.cancelBleUpdate();
+    expect(await job, isFalse);
+    expect(link.commands, isEmpty);
+    expect(link.writes, isEmpty);
+    expect(c.firmwareRun!.detail, contains('取消'));
   });
 
   test('采样只统计传输、校验和提交阶段，忽略任务未启动时的空栈记录', () {
@@ -616,6 +821,27 @@ void main() {
     });
   }
 
+  testWidgets('蓝牙 OTA 后镜像已确认但 MAC 不一致，保留验证结果并停止控灯', (tester) async {
+    final link = _ManagedLink()..afterId = 'ac123457abcd';
+    final controller = LampController(
+      const PanelPreferences(demo: false, mode: LinkMode.ble),
+      bleLink: link,
+    );
+    addTearDown(controller.dispose);
+    expect(await controller.addBle(_ControllerLink.peer), isTrue);
+    final job = controller.installBle(package);
+    for (var i = 0; controller.busy && i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(await job, isTrue);
+    expect(controller.updateFraction, 1);
+    expect(controller.connected, isFalse);
+    expect(link.connected, isFalse);
+    expect(controller.current!.deviceId, 'ac123456abcd');
+    expect(controller.error, contains('灯光状态未恢复'));
+    expect(link.commands, [1, 2]);
+  });
+
   for (final recover in [true, false]) {
     final description = recover
         ? '升级验证后首次灯光读取失败，第二次恢复新启动的状态'
@@ -630,8 +856,13 @@ void main() {
       expect(controller.lamp?.version, 15);
       // The state-mirror timer would fall due while OTA owns this connection.
       await tester.pump(const Duration(seconds: 24));
+      controller.bleStatus = null; // Legacy BLE with no cached OTA details.
       final job = controller.installBle(package);
       await tester.pump();
+      final before = controller.firmwareRun!.before;
+      expect(before['slot'], 'ota_0');
+      expect(before['target'], 'ota_1');
+      expect(before['image'], BleStatus.decode(link.before).image);
       await tester.pump(const Duration(seconds: 3));
       expect(link.initialReads, 2); // Connection and OTA admission only.
       expect(link.restoreReads, 1);
@@ -648,8 +879,9 @@ void main() {
       expect(controller.bleStatus?.image, package.image);
       expect(controller.bleStatus?.valid, isTrue);
       expect(controller.connected, recover);
-      expect(controller.canAdjust, recover);
+      expect(controller.canAdjust, isFalse);
       if (recover) {
+        expect(controller.lamp?.on, isFalse);
         expect(link.restoreReads, 2);
         expect(controller.lamp?.version, 1);
         expect(controller.brightness, 71);

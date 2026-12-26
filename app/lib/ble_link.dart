@@ -14,6 +14,12 @@ class BlePeer {
   final String id, name;
 }
 
+/// A saved route is no longer recognized as bonded. A failed connection or
+/// an interrupted encryption handshake alone cannot establish this.
+class BleBondLostException extends LampException {
+  const BleBondLostException() : super('本机蓝牙配对已失效，请重新配对');
+}
+
 const _offline = LampException('蓝牙连接已断开，请重新连接灯具');
 const _pairing = LampException('无法恢复已绑定的连接，请检查系统蓝牙配对记录，必要时重新扫描添加灯具');
 const _incomplete = LampException('未收到灯具确认，请求可能已被拒绝、超时或断开。请用 SW1 重新开启配对。');
@@ -230,6 +236,7 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
 
   final Duration scanDuration, securityDelay, connectionCheckInterval;
   static const _pairTimeout = Duration(seconds: 90);
+  static const _pairPollInterval = Duration(milliseconds: 500);
   final _states = StreamController<LampState>.broadcast();
   final _disconnected = StreamController<void>.broadcast();
   _Session? _session;
@@ -432,10 +439,19 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
       if (mode != _OpenMode.ota) await _prepare(saved: interactive ? null : s);
       _check(s);
       // Never recreate a removed system bond on a saved or OTA connection.
-      if (!interactive &&
-          BleCapabilities.hasSystemPairingApi &&
-          await UniversalBle.isPaired(id) != true) {
-        throw _pairing;
+      if (!interactive && BleCapabilities.hasSystemPairingApi) {
+        var paired = await UniversalBle.isPaired(id);
+        if (mode == _OpenMode.known && paired == false) {
+          // The system bond table can still be loading after an adapter wake.
+          await Future<void>.delayed(_pairPollInterval);
+          _check(s);
+          await _prepare(saved: s);
+          _check(s);
+          paired = await UniversalBle.isPaired(id);
+          _check(s);
+          if (paired == false) throw const BleBondLostException();
+        }
+        if (paired != true) throw _pairing;
       }
       _check(s);
       s.connection = UniversalBle.connectionStream(id).listen(
@@ -498,7 +514,7 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
         if (fresh != null) s.inspect(fresh);
       }
       if (s.physicalPairing) {
-        await _authorize(s, interactive, onPairing);
+        await _authorize(s, mode, onPairing);
       } else {
         await _legacyBond(s, reconnect: !interactive);
       }
@@ -560,10 +576,12 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
   // reconnect, or an existing bond restoring encryption must never apply.
   Future<void> _authorize(
     _Session s,
-    bool interactive,
+    _OpenMode mode,
     void Function(BlePairingStep)? onPairing,
   ) async {
+    final interactive = mode == _OpenMode.interactive;
     final elapsed = Stopwatch()..start();
+    var unrecognized = 0;
     var requested = false;
     var submitting = false;
     var restoring = false;
@@ -582,11 +600,17 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
             }
             return;
           case 0:
-            if (requested) throw _incomplete;
-            throw interactive ? _pairingClosed : _pairing;
           case 1:
-            if (!interactive || restoring) throw _pairing;
+            // The lamp may resolve a private address after the first public
+            // read. Give it time, and never infer loss after it recognized
+            // the bond (6), even if encryption subsequently fails.
+            if (mode == _OpenMode.known && !restoring) {
+              if (++unrecognized >= 3) throw const BleBondLostException();
+              break;
+            }
             if (requested) throw _incomplete;
+            if (!interactive || restoring) throw _pairing;
+            if (bytes.single == 0) throw _pairingClosed;
             submitting = true;
             await _put(s, BleProtocol.pairing, Uint8List.fromList([1]));
             submitting = false;
@@ -611,7 +635,7 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
           default:
             throw const LampException('灯具返回了无效的配对状态');
         }
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await Future<void>.delayed(_pairPollInterval);
       }
       throw approvedAt == null
           ? const LampException('配对窗口已超时，请用 SW1 重新开启')

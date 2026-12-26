@@ -219,7 +219,7 @@ void main() {
     expect(radio.targets, hasLength(3));
   });
 
-  testWidgets('小屏蓝牙添加、关灯预设、开关与第二客户端通知', (tester) async {
+  testWidgets('小屏蓝牙关灯禁用滑杆和色温按钮，开灯可调并跟随另一客户端关灯', (tester) async {
     final radio = _Radio();
     PanelPreferences? saved;
     final c = LampController(
@@ -236,17 +236,32 @@ void main() {
     expect(radio.targets, [_peer.id]);
     expect(c.adminAvailable, isFalse);
     expect(find.text('32%'), findsOneWidget);
+    void checkDisabled() {
+      final controls = tester.widgetList<Slider>(find.byType(Slider));
+      expect(controls, hasLength(2));
+      for (final control in controls) {
+        expect(control.onChanged, isNull);
+        expect(control.onChangeEnd, isNull);
+      }
+      for (final label in ['暖光', '自然光', '冷光']) {
+        final button = find.widgetWithText(TextButton, label);
+        expect(tester.widget<TextButton>(button).onPressed, isNull);
+      }
+    }
+
+    checkDisabled();
+    expect(radio.writes, isEmpty);
+    await _tap(tester, find.byTooltip('开灯'));
     final slider = tester.widget<Slider>(find.byType(Slider).first);
     slider.onChanged!(45);
     slider.onChanged!(63);
     slider.onChangeEnd!(63);
     await tester.pumpAndSettle();
     await _tap(tester, find.text('自然光'));
-    await _tap(tester, find.byTooltip('开灯'));
     expect(radio.writes, [
+      {'on': true},
       {'brightness': 63},
       {'cct': 4000},
-      {'on': true},
     ]);
     expect(find.byTooltip('关灯'), findsOneWidget);
     final stale = radio.state;
@@ -262,6 +277,7 @@ void main() {
     expect(find.text('83%'), findsOneWidget);
     expect(find.text('4200 K'), findsOneWidget);
     expect(find.byTooltip('开灯'), findsOneWidget);
+    checkDisabled();
     expect(radio.writes, hasLength(3));
   });
 
@@ -275,7 +291,7 @@ void main() {
     expect(c.connected, isTrue);
     expect(c.bleStatus?.dev, isTrue);
     expect(c.canToggle, isFalse);
-    expect(c.canAdjust, isTrue);
+    expect(c.canAdjust, isFalse);
     final sliders = tester.stateList(find.byType(Slider)).toList();
     expect(sliders, hasLength(2));
     radio.drop();
@@ -286,9 +302,9 @@ void main() {
     expect(radio.targets, [_peer.id, _peer.id]);
     expect(tester.stateList(find.byType(Slider)), orderedEquals(sliders));
     await _tap(tester, find.text('升级'));
-    expect(find.byType(BleFirmwareCard), findsOneWidget);
-    expect(find.textContaining('.xhota'), findsOneWidget);
-    expect(find.byType(FirmwarePage), findsNothing);
+    expect(find.byType(FirmwarePage), findsOneWidget);
+    expect(find.textContaining('.xhota'), findsWidgets);
+    expect(find.text('分区信息与固件选择'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('管理灯具'));
@@ -375,7 +391,9 @@ void main() {
   });
 
   testWidgets('蓝牙写入未确认时回读且不重发，下一次用户操作可继续', (tester) async {
-    final radio = _Radio()..rejectWrite = true;
+    final radio = _Radio()
+      ..state = const LampState(on: true, brightness: 32, cct: 3500, version: 1)
+      ..rejectWrite = true;
     final c = LampController(_saved, bleLink: radio);
     await _mount(tester, c);
     await _tap(tester, find.text('冷光'));
@@ -532,6 +550,6 @@ void main() {
     ]);
     await _tap(tester, find.text('升级'));
     expect(find.byType(FirmwarePage), findsOneWidget);
-    expect(find.byType(BleFirmwareCard), findsNothing);
+    expect(find.text('分区信息与固件选择'), findsOneWidget);
   });
 }

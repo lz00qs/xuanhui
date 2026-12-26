@@ -332,7 +332,10 @@ void main() {
     expect(radio.attempts, hasLength(++attempts));
     expect(radio.attempts.toSet(), {'A'});
     expect(radio.manual, isEmpty);
+    radio.values.add(const LampState(on: true, brightness: 37, version: 2));
+    await tester.pump();
     c.previewBrightness(72);
+    expect(c.brightness, 72);
     radio.drop();
     await tester.pump();
     expect(c.connected, isFalse);
@@ -438,9 +441,36 @@ void main() {
     }
   });
 
+  testWidgets('BLE 拖动期间收到另一客户端关灯通知，丢弃待发送的亮度和色温', (tester) async {
+    final radio = _Radio();
+    final c = LampController(_prefs, bleLink: radio)..setVisible(true);
+    addTearDown(c.dispose);
+    await tester.pump();
+    radio.values.add(const LampState(on: true, brightness: 37, version: 2));
+    await tester.pump();
+    c.previewBrightness(72);
+    c.previewCct(4200);
+    expect(c.brightness, 72);
+    expect(c.cct, 4200);
+
+    radio.values.add(
+      const LampState(on: false, brightness: 38, cct: 3600, version: 3),
+    );
+    await tester.pump();
+    expect(c.canAdjust, isFalse);
+    expect(c.brightness, 38);
+    expect(c.cct, 3600);
+    c.commitBrightness(72);
+    c.commitCct(4200);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(radio.writes, 0);
+  });
+
   testWidgets('BLE 写超时且回读失败会释放 GATT，重连后不重放旧指令', (tester) async {
     final radio = _Radio();
     final c = LampController(_prefs, bleLink: radio)..setVisible(true);
+    await tester.pump();
+    radio.values.add(const LampState(on: true, brightness: 37, version: 2));
     await tester.pump();
     radio.failRead = true;
     c.commitBrightness(73);

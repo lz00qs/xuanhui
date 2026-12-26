@@ -10,14 +10,17 @@ import 'package:flutter/services.dart';
 import 'package:qr/qr.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'ble_update.dart' show BlePackage;
 import 'ble_views.dart';
 import 'credential_store.dart';
 import 'design.dart';
 import 'desktop_controls.dart';
 import 'lamp_connection.dart';
 import 'lamp_controller.dart';
+import 'native_panel.dart' show desktopChannel;
 
 part 'device_access.dart';
+part 'firmware_page.dart';
 
 class SectionPair extends StatelessWidget {
   const SectionPair(
@@ -118,14 +121,8 @@ String unitValue(Json power, String key, num divisor, String unit) {
 }
 
 class OverviewPage extends StatelessWidget {
-  const OverviewPage(
-    this.controller, {
-    super.key,
-    required this.openPower,
-    required this.connect,
-  });
+  const OverviewPage(this.controller, {super.key, required this.connect});
   final LampController controller;
-  final VoidCallback openPower;
   final VoidCallback connect;
 
   @override
@@ -133,15 +130,26 @@ class OverviewPage extends StatelessWidget {
     const t = DeskTokens();
     final device = controller.current!;
     final state = device.light;
-    final power = state?.power ?? const <String, dynamic>{};
-    final powerConfig = device.powerConfig;
-    final kind = state?.supplyKind ?? SupplyKind.unavailable;
+    final supply = device.supply;
+    final power = supply?.power ?? const <String, dynamic>{};
+    final kind = supply?.supplyKind ?? SupplyKind.unavailable;
     final limited = kind == SupplyKind.limited;
     final reason = power['reason']?.toString();
-    final suffix = device.status['slot'] == null
-        ? ''
-        : ' (${device.status['slot']})';
+    final ble = device.isBle && controller.connected;
+    final ota = ble ? controller.bleStatus : null;
+    final version =
+        device.status['version'] ?? (ble ? controller.bleVersion : null);
+    final slot =
+        device.status['slot'] ?? (ota == null ? null : 'ota_${ota.slot}');
+    final ssid = device.status['ssid']?.toString();
+    final rangeKnown = !device.isBle || device.powerConfig != null;
     final (supplyBadge, supplyTone) = switch (kind) {
+      _ when ble && !controller.supportsManagement => ('暂不可用', Tone.neutral),
+      _
+          when !controller.adminAvailable &&
+              device.online &&
+              device.requiresLogin =>
+        ('登录后查看', Tone.neutral),
       _ when power.isEmpty => ('待回读', Tone.info),
       SupplyKind.normal => ('供电正常', Tone.success),
       SupplyKind.limited => ('供电限亮', Tone.warning),
@@ -174,7 +182,7 @@ class OverviewPage extends StatelessWidget {
     final showOverviewNotice =
         device.powerUnset ||
         limited ||
-        (!controller.connected && controller.error == null);
+        (!device.isBle && !controller.connected && controller.error == null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -183,7 +191,7 @@ class OverviewPage extends StatelessWidget {
           child: Text(device.name, style: t.type(20, weight: FontWeight.w600)),
         ),
         const SizedBox(height: 5),
-        Text('通过局域网控制灯具，查看连接和供电状态。', style: t.type(12, color: t.secondary)),
+        Text('控制灯光，查看连接和供电状态。', style: t.type(12, color: t.secondary)),
         if (showOverviewNotice) ...[
           const SizedBox(height: 12),
           Notice(
@@ -193,11 +201,11 @@ class OverviewPage extends StatelessWidget {
                 ? '自动供电限亮'
                 : controller.lightMessage,
             device.powerUnset
-                ? '设置满亮、待机功率和亮度范围后即可点灯。'
+                ? '请在「设备设置 → 功率与亮度」配置满亮功率、待机功率和亮度范围。'
                 : limited
                 ? '当前输出受供电预算限制，目标亮度和色温仍会保留。'
                 : device.online && !device.signedIn
-                ? '输入管理密码登录后可控制灯光与修改配置。'
+                ? '登录设备后可控制灯光与修改配置。'
                 : '连接灯具所在的局域网后可读取并修改设备配置。',
             tone: !device.online && !controller.bleOnly
                 ? Tone.error
@@ -216,7 +224,12 @@ class OverviewPage extends StatelessWidget {
                   children: [
                     sectionTitle('灯光控制', trailing: LampPowerButton(controller)),
                     const SizedBox(height: 10),
-                    LightControlGroup(controller, compact: true),
+                    // Preserve the overview, but end drags on the old link.
+                    LightControlGroup(
+                      controller,
+                      key: ValueKey(device.address),
+                      compact: true,
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -243,9 +256,11 @@ class OverviewPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Caption(
-                      controller.connected
-                          ? '${controller.lightMessage} · 亮度范围 ${state?.min ?? 1}%–${state?.max ?? 100}%'
-                          : '连接设备后可调节灯光。',
+                      !controller.connected
+                          ? '连接设备后可调节灯光。'
+                          : rangeKnown && state != null
+                          ? '${controller.lightMessage} · 亮度范围 ${state.min}%–${state.max}%'
+                          : controller.lightMessage,
                     ),
                     if (device.demo && !controller.adminAvailable) ...[
                       const SizedBox(height: 8),
@@ -259,7 +274,7 @@ class OverviewPage extends StatelessWidget {
               ),
               if (!device.demo) ...[
                 const SizedBox(height: 12),
-                _DeviceLoginCard(controller, device, connect: connect),
+                DeviceLoginCard(controller, device, connect: connect),
               ],
             ],
           ),
@@ -272,9 +287,19 @@ class OverviewPage extends StatelessWidget {
                 const SizedBox(height: 8),
                 readout([
                   ('连接状态', controller.linkLabel),
-                  ('Wi-Fi 网络', device.status['ssid']?.toString() ?? '—'),
+                  (
+                    'Wi-Fi 网络',
+                    ssid != null && ssid.isNotEmpty
+                        ? ssid
+                        : device.configured
+                        ? '—'
+                        : '未配网',
+                  ),
                   ('局域网地址', device.ip),
-                  ('运行固件', '${device.status['version'] ?? '—'}$suffix'),
+                  (
+                    '运行固件',
+                    [version ?? '—', if (slot != null) '($slot)'].join(' '),
+                  ),
                 ]),
                 const SizedBox(height: 10),
                 sectionTitle(
@@ -283,85 +308,155 @@ class OverviewPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 readout([
-                  ('供电协议', state?.protocolLabel ?? '—'),
+                  ('供电协议', supply?.protocolLabel ?? '—'),
                   ('请求电压', unitValue(power, 'requested_mv', 1000, 'V')),
                   ('可用电流', unitValue(power, 'available_ma', 1000, 'A')),
                   ('预计可用功率', unitValue(power, 'input_budget_mw', 1000, 'W')),
                   ('限亮原因', limitText),
                 ]),
-                const SizedBox(height: 8),
-                const Caption('可用功率按请求电压和可用电流估算，非硬件实测。'),
-                if (powerConfig != null) ...[
-                  const SizedBox(height: 8),
+                if (ble && controller.adminAvailable)
                   Align(
                     alignment: Alignment.centerRight,
-                    child: DeskButton('调整功率与亮度', onPressed: openPower),
+                    child: DeskButton(
+                      '刷新供电信息',
+                      quiet: true,
+                      accent: true,
+                      onPressed: controller.busy
+                          ? null
+                          : controller.refreshManagement,
+                    ),
                   ),
-                ],
               ],
             ),
           ),
           leftFlex: 5,
           rightFlex: 3,
         ),
-        if (controller.supportsManagement) ...[
-          const SizedBox(height: 12),
-          DeviceAccessCard(controller, key: ValueKey(device.address)),
-        ],
-        if (!device.demo &&
-            controller.adminAvailable &&
-            device.status['ble'] == true) ...[
-          const SizedBox(height: 12),
-          PairingCard(controller),
-        ],
       ],
     );
   }
 }
 
-class _DeviceLoginCard extends StatelessWidget {
-  const _DeviceLoginCard(this.controller, this.device, {required this.connect});
+class RememberPassword extends StatelessWidget {
+  const RememberPassword({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const t = DeskTokens();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: t.box(color: t.subtle, radius: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('记住此设备密码'),
+                Caption(
+                  value
+                      ? '保存到${credentialStorageLabel()}，局域网和蓝牙共用。'
+                      : '仅在本次使用期间共用，退出登录或关闭应用后清除。',
+                ),
+              ],
+            ),
+          ),
+          DeskToggle(value: value, label: '记住此设备密码', onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
+
+class DeviceLoginCard extends StatelessWidget {
+  const DeviceLoginCard(
+    this.controller,
+    this.device, {
+    super.key,
+    required this.connect,
+    this.title = '设备登录',
+  });
   final LampController controller;
   final DesktopLamp device;
   final VoidCallback connect;
+  final String title;
+
+  String get _caption {
+    if (controller.canResumeOfflineBle(device)) {
+      return '局域网暂不可用。可恢复这盏灯已暂停的蓝牙自动重连。';
+    }
+    if (device.isBle) {
+      if (device.bleBondLost) return '本机蓝牙配对已失效。请在系统蓝牙设置中忽略旧配对，再重新配对。';
+      if (!controller.connected) return controller.lightMessage;
+      if (!controller.supportsManagement) return '可通过蓝牙控灯，当前固件不支持蓝牙管理。';
+      if (device.status['admin_set'] is! bool) return '未能读取管理员状态，请刷新重试。';
+      if (device.status['admin_set'] == false) return '创建管理员后可查看供电详情和修改设备设置。';
+    }
+    if (device.hasSavedPassword) {
+      return '此灯具的密码保存在${credentialStorageLabel()}。忘记密码不会更改灯具上的管理密码。';
+    }
+    if (controller.canReusePassword(device)) return '管理密码仅在本次使用期间有效，局域网和蓝牙共用。';
+    if (device.isBle && !controller.adminAvailable) {
+      return '已可通过蓝牙控灯。登录后可查看供电详情和修改设备设置。';
+    }
+    return '此灯具的管理密码未保存在本机。';
+  }
 
   @override
   Widget build(BuildContext context) {
     final busy = controller.busy;
-    final signedIn = controller.connected;
+    final ble = device.isBle;
+    final refresh = ble && device.status['admin_set'] is! bool;
     return DeskCard(
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          sectionTitle('设备登录'),
+          sectionTitle(title),
           const SizedBox(height: 6),
-          Caption(
-            device.hasSavedPassword
-                ? '此灯具的密码保存在${credentialStorageLabel()}。忘记密码不会更改灯具上的管理密码。'
-                : '此灯具的管理密码未保存在本机。',
-          ),
+          Caption(_caption),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 6,
             alignment: WrapAlignment.end,
             children: [
-              if (!controller.connected)
+              if (ble) BleConnectionActions(controller),
+              if (controller.canResumeOfflineBle(device))
                 DeskButton(
-                  controller.bleOnly
-                      ? '切换至 LAN'
-                      : device.online
-                      ? '登录设备'
-                      : '重新连接',
-                  primary: true,
-                  onPressed: busy ? null : connect,
+                  '恢复蓝牙重连',
+                  onPressed: busy
+                      ? null
+                      : () => controller.resumeSavedBle(device),
                 ),
-              if (signedIn)
+              if (!controller.adminAvailable &&
+                  (!ble || controller.supportsManagement))
+                DeskButton(
+                  switch (device) {
+                    _ when refresh => '刷新管理状态',
+                    _ when ble && device.status['admin_set'] == false =>
+                      '创建管理员',
+                    _ when !device.online => '重新连接',
+                    _ => '登录设备',
+                  },
+                  primary: true,
+                  onPressed: busy
+                      ? null
+                      : refresh
+                      ? controller.refreshManagement
+                      : connect,
+                ),
+              if (controller.adminAvailable)
                 DeskButton(
                   '退出登录',
                   icon: const Glyph('logout', themed: true),
-                  onPressed: busy ? null : () => unawaited(controller.logout()),
+                  onPressed: busy ? null : controller.logout,
                 ),
               if (device.hasSavedPassword)
                 DeskButton(
@@ -379,6 +474,11 @@ class _DeviceLoginCard extends StatelessWidget {
   }
 }
 
+// A transport handoff may keep an editor mounted. Only a full, verified
+// station MAC allows an in-memory draft to move between connections.
+bool _sameLamp(DesktopLamp a, DesktopLamp b) =>
+    a == b || (a.deviceId != null && a.deviceId == b.deviceId);
+
 class PowerPage extends StatefulWidget {
   const PowerPage(this.controller, {super.key, required this.onQuick});
   final LampController controller;
@@ -388,17 +488,43 @@ class PowerPage extends StatefulWidget {
 }
 
 class _PowerPageState extends State<PowerPage> {
-  late final Json config = widget.controller.current?.powerConfig ?? {};
-  late final _full = TextEditingController(text: _watts(config['full_mw']));
-  late final _idle = TextEditingController(text: _watts(config['idle_mw']));
-  late final _min = TextEditingController(text: '${config['min_pct'] ?? 1}');
-  late final _max = TextEditingController(text: '${config['max_pct'] ?? 100}');
+  late DesktopLamp _source;
+  final _full = TextEditingController();
+  final _idle = TextEditingController();
+  final _min = TextEditingController();
+  final _max = TextEditingController();
   String? _result;
   bool _edited = false;
-  String _watts(Object? value) =>
-      value is int && (config['full_mw'] as int? ?? 0) > 0
-      ? (value / 1000).toStringAsFixed(1)
-      : '';
+
+  void _readConfig() {
+    final config = _source.powerConfig ?? {};
+    String watts(Object? value) =>
+        value is int && (config['full_mw'] as int? ?? 0) > 0
+        ? (value / 1000).toStringAsFixed(1)
+        : '';
+    _full.text = watts(config['full_mw']);
+    _idle.text = watts(config['idle_mw']);
+    _min.text = '${config['min_pct'] ?? 1}';
+    _max.text = '${config['max_pct'] ?? 100}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _source = widget.controller.current!;
+    _readConfig();
+  }
+
+  @override
+  void didUpdateWidget(PowerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.controller.current!;
+    if (_source == next) return;
+    if (!_sameLamp(_source, next)) _edited = false;
+    _source = next;
+    _result = null;
+    if (!_edited) _readConfig();
+  }
 
   @override
   void dispose() {
@@ -442,6 +568,9 @@ class _PowerPageState extends State<PowerPage> {
     final idle = double.tryParse(_idle.text);
     final min = int.tryParse(_min.text);
     final max = int.tryParse(_max.text);
+    final device = widget.controller.current!;
+    final supply = device.supply;
+    final budget = unitValue(supply?.power ?? {}, 'input_budget_mw', 1000, 'W');
     final validFull =
         full != null &&
         full.isFinite &&
@@ -473,6 +602,10 @@ class _PowerPageState extends State<PowerPage> {
                 ),
                 const SizedBox(height: 8),
                 const Caption('更换灯具或采样电阻后，按实测功率更新。步进 0.1 W。'),
+                if (budget != '—') ...[
+                  const SizedBox(height: 4),
+                  Caption('按请求电压和可用电流估算，当前可用功率约为 $budget。'),
+                ],
                 const SizedBox(height: 10),
                 input(
                   '满亮输入功率（W）',
@@ -516,6 +649,7 @@ class _PowerPageState extends State<PowerPage> {
                               setState(() {
                                 _min.text = '1';
                                 _max.text = '100';
+                                _edited = true;
                                 _result = null;
                               });
                             },
@@ -558,7 +692,13 @@ class _PowerPageState extends State<PowerPage> {
                             min,
                             max,
                           );
-                          if (mounted) setState(() => _result = result);
+                          if (!mounted || widget.controller.current != device) {
+                            return;
+                          }
+                          setState(() {
+                            _result = result;
+                            if (result != null) _edited = false;
+                          });
                         },
                 ),
               ],
@@ -644,6 +784,7 @@ class NetworkPage extends StatefulWidget {
 }
 
 class _NetworkPageState extends State<NetworkPage> {
+  late DesktopLamp _source;
   final _ssid = TextEditingController();
   final _password = TextEditingController();
   final _admin = TextEditingController();
@@ -656,6 +797,43 @@ class _NetworkPageState extends State<NetworkPage> {
   bool _rememberAdmin = true;
 
   @override
+  void initState() {
+    super.initState();
+    _source = widget.controller.current!;
+  }
+
+  @override
+  void didUpdateWidget(NetworkPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.controller.current!;
+    if (_source == next) return;
+    if (!_sameLamp(_source, next)) {
+      _ssid.clear();
+      _password.clear();
+      _rememberAdmin = true;
+      _maintenance = false;
+      _validation = null;
+      _networks = null;
+    }
+    _source = next;
+    _scanning = false;
+    _result = null;
+    _admin.clear();
+    _recoveryPassword.clear();
+    if (_maintenance) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _maintenance &&
+            widget.controller.current == next &&
+            widget.controller.adminAvailable &&
+            next.maintenance == null) {
+          unawaited(widget.controller.loadMaintenance());
+        }
+      });
+    }
+  }
+
+  @override
   void dispose() {
     for (final field in [_ssid, _password, _admin, _recoveryPassword]) {
       field.dispose();
@@ -665,12 +843,13 @@ class _NetworkPageState extends State<NetworkPage> {
 
   Future<void> _scan() async {
     if (_scanning || !widget.controller.canScanWifi) return;
+    final target = _source;
     setState(() {
       _scanning = true;
       _networks = null;
     });
     final result = await widget.controller.scanWifi();
-    if (!mounted) return;
+    if (!mounted || widget.controller.current != target) return;
     setState(() {
       _scanning = false;
       _networks = result;
@@ -678,6 +857,7 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   Future<void> _save(bool first) async {
+    final target = _source;
     final ssid = _ssid.text;
     final wifi = utf8.encode(_password.text).length;
     final admin = utf8.encode(_admin.text).length;
@@ -699,7 +879,7 @@ class _NetworkPageState extends State<NetworkPage> {
       _admin.text,
       rememberAdmin: _rememberAdmin,
     );
-    if (!mounted) return;
+    if (!mounted || widget.controller.current != target) return;
     if (result != null) {
       _password.clear();
       _admin.clear();
@@ -718,6 +898,7 @@ class _NetworkPageState extends State<NetworkPage> {
     final canMaintain =
         widget.controller.adminAvailable && device.requiresLogin;
     final maintenance = _maintenance && canMaintain;
+    final currentSsid = device.status['ssid'];
     if (device.setupBlocked) {
       return const Notice(
         '当前无法首次配网',
@@ -785,11 +966,11 @@ class _NetworkPageState extends State<NetworkPage> {
                     device.status['pair_ap'] == true &&
                             device.status['lan_enabled'] == false
                         ? '临时热点已开启。请在窗口内完成配网，成功后将保持启用局域网。'
-                        : device.isBle
-                        ? '点击「扫描网络」让灯具查找附近的 Wi-Fi，也可直接输入网络名称。'
-                        : first
+                        : first && !device.isBle
                         ? '请先连接灯具的 XuanHui-XXXX 热点。'
-                        : '当前网络  ${device.status['ssid'] ?? '未知'}',
+                        : currentSsid is String && currentSsid.isNotEmpty
+                        ? '当前网络  $currentSsid'
+                        : '可扫描附近的 Wi-Fi，也可直接输入网络名称。',
                   ),
                   const SizedBox(height: 8),
                   if (_networks?.isEmpty == true)
@@ -881,45 +1062,20 @@ class _NetworkPageState extends State<NetworkPage> {
                       enabled: !busy,
                     ),
                     const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: t.box(color: t.subtle, radius: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('记住此设备密码'),
-                                Caption(
-                                  '保存到${credentialStorageLabel()}，配网切回局域网后自动登录',
-                                ),
-                              ],
-                            ),
-                          ),
-                          DeskToggle(
-                            value: _rememberAdmin,
-                            label: '记住此设备密码',
-                            onChanged: busy
-                                ? null
-                                : (value) =>
-                                      setState(() => _rememberAdmin = value),
-                          ),
-                        ],
-                      ),
+                    RememberPassword(
+                      value: _rememberAdmin,
+                      onChanged: busy
+                          ? null
+                          : (value) => setState(() => _rememberAdmin = value),
                     ),
                   ],
                   const SizedBox(height: 8),
-                  if (device.isBle)
-                    const Notice('保留设备管理密码', '换网期间请保持蓝牙连接，完成后可从局域网登录。')
-                  else
-                    Notice(
-                      first ? '配网成功后热点自动关闭' : '换网时连接会短暂中断',
-                      '连接目标 Wi-Fi 后，请通过灯具地址重新进入管理。',
-                    ),
+                  Notice(
+                    first ? '配网成功后热点自动关闭' : '换网期间局域网连接会短暂中断',
+                    device.isBle
+                        ? '请保持蓝牙连接，灯具会通过蓝牙返回配网结果。'
+                        : '请连接到目标 Wi-Fi，等待应用重新连接灯具。',
+                  ),
                   if (_validation case final error?) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -941,11 +1097,13 @@ class _NetworkPageState extends State<NetworkPage> {
           const SizedBox(height: 10),
           Notice('网络连接结果', result),
           const SizedBox(height: 8),
-          if (!device.isBle)
-            Align(
-              alignment: Alignment.centerRight,
-              child: DeskButton('重新连接设备', onPressed: widget.onReconnect),
+          Align(
+            alignment: Alignment.centerRight,
+            child: DeskButton(
+              '刷新连接状态',
+              onPressed: busy ? null : widget.onReconnect,
             ),
+          ),
         ],
       ],
     );
@@ -977,6 +1135,7 @@ class _NetworkPageState extends State<NetworkPage> {
             ]),
             const SizedBox(height: 8),
             SecretField(
+              key: ValueKey(device.address),
               label: '热点密码',
               controller: _recoveryPassword,
               readOnly: true,
@@ -1007,7 +1166,7 @@ class _NetworkPageState extends State<NetworkPage> {
             const SizedBox(height: 8),
             const Notice(
               '请在正常运行时操作',
-              '恢复出厂会清除 Wi-Fi、密码、功率设置以及蓝牙和 HomeKit 配对。切勿按住 SW1 上电。',
+              '恢复出厂会清除设备名称、Wi-Fi、密码、功率设置以及蓝牙和 HomeKit 配对。切勿按住 SW1 上电。',
               tone: Tone.warning,
             ),
           ],
@@ -1025,17 +1184,43 @@ class HomeKitPage extends StatefulWidget {
 }
 
 class _HomeKitPageState extends State<HomeKitPage> {
+  DesktopLamp? _requested;
+
   @override
   void initState() {
     super.initState();
+    _readIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(HomeKitPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _readIfNeeded();
+  }
+
+  void _readIfNeeded() {
+    final c = widget.controller;
+    final target = c.current;
+    if (target == null || !c.adminAvailable || target.homeKit != null) {
+      _requested = null;
+      return;
+    }
+    if (_requested == target || c.busy) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.controller.current?.homeKit == null) {
-        unawaited(widget.controller.loadHomeKit());
+      if (mounted &&
+          c.current == target &&
+          c.adminAvailable &&
+          !c.busy &&
+          _requested != target &&
+          target.homeKit == null) {
+        _requested = target;
+        unawaited(c.loadHomeKit());
       }
     });
   }
 
   Future<void> _confirm(String title, String detail, Json change) async {
+    final target = widget.controller.current;
     final accepted = await showDialog<bool>(
       context: context,
       useRootNavigator: false,
@@ -1052,7 +1237,7 @@ class _HomeKitPageState extends State<HomeKitPage> {
         ],
       ),
     );
-    if (accepted == true && mounted) {
+    if (accepted == true && mounted && widget.controller.current == target) {
       await widget.controller.loadHomeKit(change);
     }
   }
@@ -1060,10 +1245,14 @@ class _HomeKitPageState extends State<HomeKitPage> {
   @override
   Widget build(BuildContext context) {
     const t = DeskTokens();
-    final h = widget.controller.current?.homeKit;
+    final device = widget.controller.current;
+    final h = device?.homeKit;
     final enabled = h?['enabled'] == true;
     final paired = h?['paired'] == true;
-    final name = h?['name']?.toString() ?? '玄晖';
+    final name =
+        h?['name']?.toString() ??
+        device?.status['instance_name']?.toString() ??
+        '—';
     final visible = enabled && h?['online'] == true && !paired;
     final payload = h?['payload']?.toString() ?? '';
     final code = h?['code']?.toString() ?? '';
@@ -1118,14 +1307,17 @@ class _HomeKitPageState extends State<HomeKitPage> {
                   ('当前配件名称', name),
                 ]),
                 const SizedBox(height: 8),
-                DeskButton(
-                  '切换为 ${name == '玄晖' ? 'XuanHui' : '玄晖'}',
-                  onPressed: h == null || busy
-                      ? null
-                      : () => _confirm('更改配件名称', '设备会先关灯并重启，保留已有配对。', {
-                          'language': name == '玄晖' ? 'en' : 'zh',
-                        }),
-                ),
+                if (device?.syncsNames == true)
+                  const Caption('配件名随设备名称更新。Apple「家庭」中自定的名称可能与此处不同。')
+                else
+                  DeskButton(
+                    '切换为 ${name == '玄晖' ? 'XuanHui' : '玄晖'}',
+                    onPressed: h == null || busy
+                        ? null
+                        : () => _confirm('更改配件名称', '设备会先关灯并重启，保留已有配对。', {
+                            'language': name == '玄晖' ? 'en' : 'zh',
+                          }),
+                  ),
                 if (paired) ...[
                   const SizedBox(height: 8),
                   DeskButton(
@@ -1247,264 +1439,4 @@ class _PairingCodePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PairingCodePainter oldDelegate) =>
       payload != oldDelegate.payload;
-}
-
-class FirmwarePage extends StatefulWidget {
-  const FirmwarePage(this.controller, {super.key});
-  final LampController controller;
-  @override
-  State<FirmwarePage> createState() => _FirmwarePageState();
-}
-
-class _FirmwarePageState extends State<FirmwarePage> {
-  FirmwareImage? _file;
-  String? _fileError;
-  bool _selecting = false;
-
-  Future<void> _choose(int capacity) async {
-    if (_selecting) return;
-    setState(() => _selecting = true);
-    try {
-      final device = widget.controller.current!;
-      final modern = device.status['signed_ota'] == true;
-      final selection = await FilePicker.pickFile(
-        type: modern ? FileType.any : FileType.custom,
-        allowedExtensions: modern ? null : ['bin'],
-        dialogTitle: modern ? '选择玄晖 OTA 固件' : '选择 .bin 固件文件',
-      );
-      final path = selection?.path;
-      if (path == null || !mounted || widget.controller.current != device) {
-        return;
-      }
-      final image = await FirmwareImage.read(
-        File(path),
-        capacity,
-        status: device.status,
-      );
-      if (mounted && widget.controller.current == device) {
-        setState(() {
-          _file = image;
-          _fileError = null;
-        });
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _file = null;
-          _fileError = lampError(error);
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _selecting = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const t = DeskTokens();
-    final device = widget.controller.current!;
-    final status = device.status;
-    final capacity = status['capacity'] as int? ?? 0;
-    final modern = status['signed_ota'] == true;
-    final developer = modern && status['developer'] == true;
-    final formats = developer
-        ? '.xhota 或 .bin'
-        : modern
-        ? '.xhota'
-        : '.bin';
-    final file = _file;
-    String? fileError = _fileError;
-    try {
-      file?.checkCompatibility(status);
-    } on LampException catch (error) {
-      fileError = error.message;
-    }
-    final run = widget.controller.firmwareRun;
-    final showRun = run != null && run.device == device;
-    final busy = widget.controller.busy;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Notice('当前升级目标 · ${device.name}（${device.ip}）', '更新时灯光会渐灭，设备重启后保持关灯。'),
-        const SizedBox(height: 12),
-        SectionPair(
-          DeskCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('分区信息与固件选择', style: t.type(15, weight: FontWeight.w500)),
-                const SizedBox(height: 8),
-                readout([
-                  ('当前运行版本', '${status['version'] ?? '—'}'),
-                  (
-                    '当前分区 / 目标分区',
-                    '${status['slot'] ?? '—'} → ${status['target'] ?? '—'}',
-                  ),
-                  ('单槽分区容量上限', '${capacity ~/ 1024} KiB'),
-                ]),
-                const SizedBox(height: 8),
-                InkWell(
-                  onTap: !busy && capacity > 0 ? () => _choose(capacity) : null,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: t.box(
-                      color: file == null ? t.subtle : t.accentSoft,
-                      stroke: file == null ? t.border : t.accent,
-                      radius: 6,
-                    ),
-                    child: Row(
-                      children: [
-                        const Glyph('file'),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                file?.name ?? '选择 $formats 固件文件',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Caption(
-                                file == null
-                                    ? modern
-                                          ? '请勿混用正式版和空载开发板固件'
-                                          : '玄晖 ESP32-C3 OTA 应用镜像'
-                                    : '${(file.size / 1024).toStringAsFixed(1)} KiB · 已通过头校验',
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (fileError case final error?) ...[
-                  const SizedBox(height: 8),
-                  Notice('固件校验失败', error, tone: Tone.error),
-                ],
-              ],
-            ),
-          ),
-          DeskCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('客户端本地镜像校验', style: t.type(15, weight: FontWeight.w500)),
-                const SizedBox(height: 8),
-                if (file != null && fileError == null) ...[
-                  for (final text in [
-                    'ESP32-C3 应用镜像头 · 通过',
-                    '应用描述符 xuanhui-hub · 通过',
-                    '目标版本 ${file.version} · 通过',
-                    '镜像大小在分区容量内 · 通过',
-                    if (file.package?.signed == true)
-                      file.package!.verificationLabel,
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        children: [
-                          const Glyph('dot_green', themed: true),
-                          const SizedBox(width: 8),
-                          Expanded(child: Caption(text)),
-                        ],
-                      ),
-                    ),
-                  if (file.package?.signed == false)
-                    const Notice(
-                      '未签名的开发者镜像',
-                      '固件来源无法通过签名验证，请确认文件可信。',
-                      tone: Tone.warning,
-                    ),
-                ] else
-                  Caption(
-                    modern
-                        ? developer
-                              ? '开发者模式已开启。请选择 .xhota 签名包或来源可信的未签名 .bin 镜像。'
-                              : '选择 .xhota 后校验镜像、板型和容量。设备会验证签名。'
-                        : '选择 .bin 后校验芯片、项目、版本和大小。',
-                  ),
-                const SizedBox(height: 8),
-                const Notice(
-                  '更新期间请保持设备供电',
-                  '写入备用分区并重启后，会核对当前运行镜像。',
-                  tone: Tone.warning,
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DeskButton(
-                        file == null
-                            ? (modern ? '选择固件' : '选择 .bin')
-                            : (modern ? '更换固件' : '更换 .bin'),
-                        onPressed: busy || _selecting || capacity <= 0
-                            ? null
-                            : () => _choose(capacity),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DeskButton(
-                        '安装并重启',
-                        primary: true,
-                        onPressed:
-                            busy ||
-                                _selecting ||
-                                file == null ||
-                                fileError != null
-                            ? null
-                            : () => unawaited(widget.controller.install(file)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          leftFlex: 6,
-          rightFlex: 5,
-        ),
-        if (showRun) ...[const SizedBox(height: 12), _progress(run)],
-      ],
-    );
-  }
-
-  Widget _progress(FirmwareRun run) {
-    final stage = run.stage;
-    final (label, tone) = switch (stage) {
-      UpdateStage.uploading => ('1 / 3 · 正在上传固件', Tone.info),
-      UpdateStage.installing => ('2 / 3 · 设备正在校验并写入', Tone.info),
-      UpdateStage.reconnecting => ('3 / 3 · 等待重启并核对运行固件', Tone.info),
-      UpdateStage.success => ('固件更新成功', Tone.success),
-      UpdateStage.rollback => ('设备已回滚', Tone.warning),
-      UpdateStage.unconfirmed => ('更新结果待确认', Tone.warning),
-      UpdateStage.failed => ('固件更新失败', Tone.error),
-    };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Notice(label, run.detail, tone: tone),
-        if (stage == UpdateStage.uploading ||
-            stage == UpdateStage.installing ||
-            stage == UpdateStage.reconnecting) ...[
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: stage == UpdateStage.uploading ? run.progress : null,
-          ),
-        ],
-        if (stage == UpdateStage.unconfirmed) ...[
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: DeskButton(
-              '再次检查更新结果',
-              onPressed: () => unawaited(widget.controller.recheckUpdate()),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
 }

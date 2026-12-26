@@ -6,16 +6,25 @@ import 'package:flutter/foundation.dart';
 
 import 'ble_link.dart';
 import 'ble_update.dart';
+import 'client_name.dart';
 import 'credential_store.dart';
 import 'discovery.dart';
 import 'lamp_connection.dart';
 
+part 'automatic_routing.dart';
 part 'device_management.dart';
+
+class _DeviceMismatch extends LampException {
+  const _DeviceMismatch() : super('设备标识不匹配，请核对灯具后重新连接');
+}
 
 class DesktopLamp {
   DesktopLamp({
     required this.name,
     required this.address,
+    String? deviceId,
+    this.blePeerId,
+    this.bleBondLost = false,
     this.savedHostname,
     this.savedIp,
     this.paused = false,
@@ -24,15 +33,20 @@ class DesktopLamp {
     this.light,
     this.status = const {},
     LanLamp? session,
-  }) : session = demo || address.startsWith('ble:')
+  }) : deviceId = parseDeviceId(deviceId),
+       session = demo || address.startsWith('ble:')
            ? null
            : (session ?? LanLamp(address)) {
+    this.session?.rememberDeviceId(this.deviceId);
     this.session?.rememberHost(savedHostname);
     this.session?.rememberIp(savedIp);
-    autoLoginPaused = paused;
+    autoLoginPaused = !isBle && paused;
   }
 
-  final String name;
+  String name;
+  String? deviceId;
+  String? blePeerId;
+  bool bleBondLost;
   final String address;
   String? savedHostname;
   String? savedIp;
@@ -41,6 +55,29 @@ class DesktopLamp {
   LampState? light;
   Json status;
   Json? homeKit;
+  Json? pairingStatus;
+  DateTime? _demoPairUntil;
+  bool _demoBleEnabled = true;
+
+  // The address type is part of a BLE identity. Keep the device's exact
+  // key for deletion, even when two addresses have the same six bytes.
+  Map<String, PairedClient> get pairedClients {
+    final rows = pairingStatus?['devices'];
+    if (rows is! List) return const {};
+    return {
+      for (final row in rows)
+        if (row case {'id': final String id, 'connected': final bool online})
+          if (parseBlePeerId(id) != null)
+            id: PairedClient(
+              id,
+              online && status['ble_enabled'] != false,
+              name: PairedClient._label(row['name']),
+              note: PairedClient._label(row['note']),
+              labelsError: row['labels_error'] == true,
+            ),
+    };
+  }
+
   Json? maintenance;
   Json? pd;
   LampState? supplySnapshot;
@@ -66,12 +103,53 @@ class DesktopLamp {
 
   String get ip {
     final ip = status['ip'];
-    if (ip is String && ip.isNotEmpty) return ip;
+    if (ip is String && ip.isNotEmpty && ip != '0.0.0.0') return ip;
+    if (isBle) return '—';
     if (savedIp != null && savedIp!.isNotEmpty) return savedIp!;
     return address;
   }
 
+  // BLE notifications carry light targets only. The supply report comes
+  // from a separate authenticated read on that connection.
+  LampState? get supply {
+    if (!isBle) return light;
+    // A newer control notification invalidates the previous power report.
+    final report = supplySnapshot;
+    return report?.on == light?.on && report?.version == light?.version
+        ? report
+        : null;
+  }
+
   bool get isBle => address.startsWith('ble:');
+  bool get syncsNames => status['name_sync'] == true;
+
+  // Keep cached service details in step with a rename on either route.
+  // The firmware supplies the actual names, including the shorter BLE label.
+  void _syncServiceNames(Json fresh) {
+    if (fresh['name_sync'] != true || fresh['authenticated'] != true) return;
+    final instance = fresh['instance_name'];
+    final broadcast = fresh['ble_name'];
+    final home = homeKit;
+    if (home != null &&
+        instance is String &&
+        (home['name'] != instance || home['instance'] != instance)) {
+      homeKit = {...home, 'name': instance, 'instance': instance};
+    }
+    final pairing = pairingStatus;
+    if (pairing != null &&
+        broadcast is String &&
+        pairing['name'] != broadcast) {
+      pairingStatus = {...pairing, 'name': broadcast};
+    }
+  }
+
+  String? get macAddress {
+    final id = parseDeviceId(deviceId)?.toUpperCase();
+    if (id == null) return null;
+    return [for (var i = 0; i < id.length; i += 2) id.substring(i, i + 2)]
+        .join(':');
+  }
+
   String get bleId => isBle ? address.substring(4) : '';
   bool get configured => status['configured'] != false;
   bool get requiresLogin => configured || status['admin_set'] == true;
@@ -133,6 +211,7 @@ class LampController extends ChangeNotifier {
     this.savePreferences,
     CredentialStore? credentialStore,
     BleLink? bleLink,
+    Future<String?> Function()? clientName,
     LanLamp Function(String address)? createSession,
     Future<List<SavedLamp>> Function()? discoverLan,
     DateTime Function()? now,
@@ -141,15 +220,26 @@ class LampController extends ChangeNotifier {
     this.coalesceInterval = const Duration(milliseconds: 120),
     this.autoReloginCooldown = const Duration(seconds: 15),
   }) : _credentialStore = credentialStore ?? const NoopCredentialStore(),
+       _clientName = clientName ?? readClientName,
        _createSession = createSession ?? LanLamp.new,
        discoverLan = discoverLan ?? discoverLanLamps,
        _now = now ?? DateTime.now {
     _bleLink = bleLink;
     for (final device in preferences.devices) {
+      final id = parseDeviceId(device.deviceId);
+      // Older versions recorded a logout on the LAN route only.
+      if (id != null &&
+          (device.signedOut ||
+              (device.paused && !device.address.startsWith('ble:')))) {
+        _signedOut.add(id);
+      }
       if (device.address.startsWith('ble:') && device.address.length > 4) {
         _saved[device.address] = DesktopLamp(
           name: device.name,
           address: device.address,
+          deviceId: device.deviceId,
+          blePeerId: parseBlePeerId(device.blePeerId),
+          bleBondLost: device.bleBondLost,
           paused: device.paused,
         );
         continue;
@@ -162,6 +252,7 @@ class LampController extends ChangeNotifier {
           () => DesktopLamp(
             name: device.name,
             address: address,
+            deviceId: device.deviceId,
             savedHostname: device.hostname,
             savedIp: device.ip,
             paused: device.paused,
@@ -223,6 +314,9 @@ class LampController extends ChangeNotifier {
       ),
       status: {
         'configured': true,
+        'device_name': name,
+        'ble': true,
+        'ble_enabled': true,
         'project': 'xuanhui-hub',
         'model': 'XH-HUB-01',
         'version': '1.0.0',
@@ -261,11 +355,16 @@ class LampController extends ChangeNotifier {
     _demoLamp('玄晖 · 模拟灯具', '模拟设备', brightness: 50),
   ];
   final _saved = <String, DesktopLamp>{};
+  // Login belongs to the physical lamp. A transport can reconnect without
+  // changing this choice, and a session-only password never goes to disk.
+  final _signedOut = <String>{};
+  final _temporaryPasswords = <String, String>{};
   DesktopLamp? _selected;
   int _demoSelected = 0;
   PanelPreferences preferences;
   final Future<void> Function(PanelPreferences)? savePreferences;
   final CredentialStore _credentialStore;
+  final Future<String?> Function() _clientName;
   final LanLamp Function(String address) _createSession;
   final Future<List<SavedLamp>> Function() discoverLan;
   final DateTime Function() _now;
@@ -276,6 +375,10 @@ class LampController extends ChangeNotifier {
 
   Timer? _sliderTimer;
   Timer? _pollTimer;
+  Timer? _lanProbeTimer;
+  DesktopLamp? _probingLan;
+  Future<void>? _lanProbeTask;
+  bool _probeDue = false;
   bool _started = false;
   bool _wakePending = false;
   bool _networkChanged = false;
@@ -288,6 +391,7 @@ class LampController extends ChangeNotifier {
   bool _preserveErrorOnReconcile = false;
   int _postWriteChecksRemaining = 0;
   int _generation = 0;
+  int get connectionRevision => _generation;
   int _brightnessEdit = 0;
   int _cctEdit = 0;
   int? _sliderValue;
@@ -306,23 +410,31 @@ class LampController extends ChangeNotifier {
     LinkMode.ble => lamp.isBle,
   };
   DesktopLamp? _preferredSavedLamp() {
-    final direct = _saved[preferences.address];
-    if (direct != null && _allowed(direct)) return direct;
-    String? key;
-    try {
-      key = LanLamp.parseAddress(preferences.address).authority.toLowerCase();
-    } on LampException {
-      key = preferences.address.trim().toLowerCase();
+    var match = _saved[preferences.address];
+    if (match == null) {
+      try {
+        final key = LanLamp.parseAddress(preferences.address).authority;
+        match = _saved[key.toLowerCase()];
+      } on LampException {
+        match = _saved[preferences.address.trim().toLowerCase()];
+      }
     }
-    final match = _saved[key];
-    return match != null && _allowed(match)
-        ? match
-        : _saved.values.where(_allowed).firstOrNull;
+    if (match != null) {
+      final preferred = _preferredRoute(match);
+      if (preferred != null) return preferred;
+    }
+    return visibleLamps.firstOrNull;
   }
 
+  // Desktop preferences restrict transport use, never catalogue membership.
   List<DesktopLamp> get devices => preferences.demo
       ? _demoDevices
-      : _saved.values.where(_allowed).toList(growable: false);
+      : _saved.values
+            .where((d) => !Platform.isAndroid || _allowed(d))
+            .toList(growable: false);
+  bool routeUnavailable(DesktopLamp d) => !d.demo && !_allowed(d);
+  bool get missingRoute => current != null && routeUnavailable(current!);
+  String get missingRouteLabel => bleOnly ? '未添加 BLE' : '未添加 LAN';
   DesktopLamp? get current =>
       preferences.demo ? _demoDevices[_demoSelected] : _selected;
   LampState? get lamp => current?.light;
@@ -337,9 +449,7 @@ class LampController extends ChangeNotifier {
   bool get connecting => operation == '正在连接' || operation == '正在连接蓝牙';
   bool get bleOnly => !preferences.demo && preferences.mode == LinkMode.ble;
   bool get connected =>
-      (usingBle || !bleOnly) &&
-      current?.online == true &&
-      current?.signedIn == true;
+      !missingRoute && current?.online == true && current?.signedIn == true;
   // A bonded control link and an authenticated management session have
   // different lifetimes. Never put this token into LAN preferences or secrets.
   String? _bleAdminToken;
@@ -352,7 +462,7 @@ class LampController extends ChangeNotifier {
       connected &&
       !busy &&
       !_reconcileNeeded &&
-      (usingBle || lamp?.on == true) &&
+      lamp?.on == true &&
       !_powerPending;
   bool get canToggle =>
       connected &&
@@ -368,8 +478,10 @@ class LampController extends ChangeNotifier {
   bool get syncingLight => _powerPending || lamp?.needsFastPoll == true;
   String? get error => _error;
   String get linkLabel {
+    if (missingRoute) return missingRouteLabel;
     if (connecting) return operation == '正在连接蓝牙' ? '正在连接蓝牙' : '正在连接 LAN';
     if (reconnecting && !connected) return '正在重连';
+    if (usingBle && current!.bleBondLost) return '蓝牙配对已失效';
     if (usingBle) return connected ? 'BLE 已连接' : '蓝牙未连接';
     if (bleOnly) return '仅 BLE';
     if (current == null) return '未添加设备';
@@ -381,6 +493,10 @@ class LampController extends ChangeNotifier {
   }
 
   String get lightMessage {
+    if (missingRoute) return '这盏灯$missingRouteLabel 连接，可切换到自动模式。';
+    if (usingBle && current!.bleBondLost && !busy && !reconnecting) {
+      return '本机蓝牙配对已失效，请在设备概览中重新配对';
+    }
     if (usingBle && autoReconnectPaused && !busy) {
       return '已暂停自动重连，可手动连接';
     }
@@ -389,9 +505,9 @@ class LampController extends ChangeNotifier {
     if (operation case final label?) return label;
     if (usingBle) {
       if (!connected) return '蓝牙已断开，可重新连接';
-      if (bleStatus?.dev == true) return '空载开发板，仅可调节关灯预设';
+      if (bleStatus?.dev == true) return '空载开发板，暂不可开灯';
       if (current?.powerUnset == true) return '未配置灯具功率，暂不可开灯';
-      return lamp?.on == true ? '已开启 · 蓝牙同步中' : '已关闭，可调节亮度与色温预设';
+      return lamp?.on == true ? '已开启 · 蓝牙同步中' : '灯已关闭，保留亮度与色温';
     }
     if (bleOnly) return '请在设备管理中添加蓝牙灯具';
     if (current == null) return '请先在设备管理中添加灯具';
@@ -425,22 +541,34 @@ class LampController extends ChangeNotifier {
     _visible = visible;
     if (visible) {
       _wake();
+      _scheduleLanProbe(immediate: true);
     } else {
+      _lanProbeTimer?.cancel();
+      _lanProbeTimer = null;
       _flush();
       _schedulePoll();
     }
   }
 
   void onNetworkChanged() {
-    if (_disposed || current == null || preferences.demo) return;
+    if (_disposed || current == null || preferences.demo || missingRoute) {
+      return;
+    }
+    final standby = usingBle ? _otherRoute(current!) : null;
     // Invalidate dormant routes without connecting to unselected devices.
     // The active session waits until its current request has completed.
     for (final device in _saved.values) {
-      if (device != current || device.paused) {
+      if ((device != current || device.paused) && device != standby) {
         device.session?.networkChanged();
       }
     }
     if (autoReconnectPaused) return;
+    if (standby != null) {
+      _started = true;
+      _networkChanged = true;
+      _scheduleLanProbe(immediate: true);
+      return;
+    }
     // On macOS a path update can be the first wake signal while the panel
     // stays hidden. The native BLE handle may still look connected.
     if (usingBle &&
@@ -480,15 +608,19 @@ class LampController extends ChangeNotifier {
   void _schedulePoll() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    if (missingRoute) return;
+    _scheduleLanProbe();
     final device = current;
     if (_disposed ||
         busy ||
         _requestInFlight ||
         _opening != null ||
         _scanning ||
+        _repairingBle ||
         device == null ||
         device.demo ||
-        device.paused) {
+        device.paused ||
+        device.bleBondLost) {
       return;
     }
     final generation = _generation;
@@ -571,7 +703,7 @@ class LampController extends ChangeNotifier {
     if (device.demo) {
       _demoSelected = _demoDevices.indexOf(device);
     } else {
-      _selected = device;
+      _selected = _preferredRoute(device);
       unawaited(_persist());
     }
     _emit();
@@ -585,19 +717,35 @@ class LampController extends ChangeNotifier {
     bool reportError = true,
   }) async {
     if (busy) return false;
-    _switchTarget();
+    // A preference change on desktop only restricts the available routes.
+    // Keep a working link while automatic mode checks for a better one.
+    final keepCurrent =
+        !demo &&
+        !preferences.demo &&
+        !Platform.isAndroid &&
+        connected &&
+        (mode == LinkMode.automatic || usingBle == (mode == LinkMode.ble));
+    if (!keepCurrent) {
+      _switchTarget();
+    } else if (mode != LinkMode.automatic) {
+      _cancelLanProbe();
+    }
     preferences = PanelPreferences(
       mode: mode,
       demo: demo,
       address: preferences.address,
       devices: preferences.devices,
     );
-    if (!demo && (_selected == null || !_allowed(_selected!))) {
+    if (!demo && !keepCurrent) {
       _selected = _preferredSavedLamp();
     }
     _emit();
     final saved = await _persist(reportError: reportError);
-    unawaited(refresh());
+    if (!keepCurrent) {
+      unawaited(refresh());
+    } else if (mode == LinkMode.automatic && usingBle) {
+      _scheduleLanProbe(immediate: true);
+    }
     _schedulePoll();
     return saved;
   }
@@ -615,6 +763,10 @@ class LampController extends ChangeNotifier {
             (device) => SavedLamp(
               device.name,
               device.address,
+              deviceId: device.deviceId,
+              blePeerId: device.blePeerId,
+              bleBondLost: device.bleBondLost,
+              signedOut: _signedOut.contains(device.deviceId),
               hostname: device.savedHostname,
               ip: device.savedIp,
               paused: device.paused,
@@ -644,7 +796,7 @@ class LampController extends ChangeNotifier {
     }
   }
 
-  String _primaryCredentialKey(DesktopLamp device) {
+  String _legacyCredentialKey(DesktopLamp device) {
     try {
       final uri = LanLamp.parseAddress(device.address);
       final host = uri.host.toLowerCase();
@@ -662,20 +814,98 @@ class LampController extends ChangeNotifier {
   }
 
   List<String> _credentialKeys(DesktopLamp device) {
-    final primary = _primaryCredentialKey(device);
-    final addr = device.address.toLowerCase();
-    return primary == addr ? [primary] : [primary, addr];
+    final id = device.deviceId;
+    if (id != null) return ['mac:$id'];
+    // A peripheral identifier is local to one OS, never a credential key.
+    if (device.isBle) return const [];
+    return {
+      _legacyCredentialKey(device),
+      device.address.toLowerCase(),
+    }.toList();
   }
 
-  void _recordStatus(DesktopLamp device, Json status) {
+  bool sharesCredential(DesktopLamp device) =>
+      device.deviceId != null &&
+      _saved.values.any(
+        (other) => other != device && other.deviceId == device.deviceId,
+      );
+
+  bool canReusePassword(DesktopLamp d) =>
+      d.hasSavedPassword || _temporaryPasswords.containsKey(d.deviceId);
+
+  Iterable<DesktopLamp> _sameLamp(DesktopLamp device) sync* {
+    yield device;
+    if (device.deviceId == null) return;
+    yield* _saved.values.where(
+      (other) => other != device && other.deviceId == device.deviceId,
+    );
+  }
+
+  void _resumeLogin(DesktopLamp device) {
+    _signedOut.remove(device.deviceId);
+    for (final route in _sameLamp(device)) {
+      route.autoLoginPaused = false;
+      if (!route.isBle) route.paused = false;
+      if (route != device) route._lastAutoLoginAt = null;
+    }
+  }
+
+  void _markPassword(DesktopLamp device, bool saved) {
+    for (final route in _sameLamp(device)) {
+      route.hasSavedPassword = saved;
+    }
+  }
+
+  Future<void> _recordStatus(DesktopLamp device, Json status) async {
+    final id = parseDeviceId(status['device_id']);
+    if ((device.deviceId != null && device.deviceId != id) ||
+        (status.containsKey('device_id') && id == null)) {
+      if (device.isBle && device == current && device.online && !updatingBle) {
+        _releaseBle();
+      }
+      throw const _DeviceMismatch();
+    }
+    var changed = device.deviceId != id;
+    // Only migrate credentials on the first upgrade of an existing record.
+    // Never search by hostname or IP once a full MAC has been saved.
+    final legacyKeys =
+        changed && !device.isBle && _saved[device.address] == device
+        ? _credentialKeys(device)
+        : null;
+    device.session?.rememberDeviceId(id);
+    device.deviceId = id;
+    if (device.isBle && id != null) {
+      final peer = parseBlePeerId(status['ble_peer_id']);
+      if (peer != null && peer != device.blePeerId) {
+        device.blePeerId = peer;
+        changed = true;
+      }
+    }
+    final name = status['device_name'];
+    if (id != null && name is String && deviceNameError(name) == null) {
+      for (final lamp in _sameLamp(device)) {
+        lamp._syncServiceNames(status);
+        if (lamp.name != name) {
+          lamp.name = name;
+          changed = true;
+        }
+      }
+    } else if (id != null && changed) {
+      final known = _saved.values.where((d) => d != device && d.deviceId == id);
+      if (known.isNotEmpty) device.name = known.first.name;
+    }
     device.status = status;
     final boot = status['boot']?.toString();
+    if (status['authenticated'] == false ||
+        (boot != null && boot != device._lastKnownBoot)) {
+      device.pairingStatus = null;
+    }
     if (boot != null && boot.isNotEmpty) {
       device._lastKnownBoot = boot;
     }
-    var changed = false;
     final hostname = status['hostname']?.toString().trim();
     if (hostname != null &&
+        !device.isBle &&
         hostname.isNotEmpty &&
         hostname != device.savedHostname) {
       device.savedHostname = hostname;
@@ -683,59 +913,105 @@ class LampController extends ChangeNotifier {
       changed = true;
     }
     final ip = status['ip']?.toString().trim();
-    if (ip != null && ip.isNotEmpty && ip != device.savedIp) {
+    if (!device.isBle && ip != null && ip.isNotEmpty && ip != device.savedIp) {
       device.savedIp = ip;
       device.session?.rememberIp(ip);
       changed = true;
+    }
+    if (legacyKeys != null) {
+      if (device.paused && id != null) _signedOut.add(id);
+      await _readSecret(device, legacyKeys: legacyKeys);
     }
     if (changed && _saved[device.address] == device) {
       unawaited(_persist());
     }
   }
 
-  Future<DeviceSecret?> _readSecret(DesktopLamp device) async {
-    if (device.demo || device.isBle) return null;
-    final keys = _credentialKeys(device);
+  Future<DeviceSecret?> _readSecret(
+    DesktopLamp device, {
+    List<String>? legacyKeys,
+  }) async {
+    if (device.demo) return null;
+    final temporary = _temporaryPasswords[device.deviceId];
+    if (temporary != null) return DeviceSecret(password: temporary);
+    final keys = [..._credentialKeys(device), ...?legacyKeys];
     for (var i = 0; i < keys.length; i++) {
       final secret = await _credentialStore.read(keys[i]);
       if (secret != null && !secret.isEmpty) {
         if (i > 0) {
-          // Migrate legacy address-keyed entry to stable hostname key.
+          // Migrate an existing record from address to hostname or full MAC.
           await _credentialStore.write(keys.first, secret);
-          await _credentialStore.delete(keys[i]);
+          // The OS store may silently reject writes when it is locked.
+          final saved = await _credentialStore.read(keys.first);
+          if (saved?.encode() == secret.encode()) {
+            await _credentialStore.delete(keys[i]);
+          }
         }
-        device.hasSavedPassword = secret.hasPassword;
+        _markPassword(device, secret.hasPassword);
         return secret;
       }
     }
-    device.hasSavedPassword = false;
+    _markPassword(device, false);
     return null;
   }
 
   Future<void> _saveSecret(DesktopLamp device, DeviceSecret secret) async {
-    if (device.demo || device.isBle) return;
+    if (device.demo || _temporaryPasswords.containsKey(device.deviceId)) return;
+    final keys = _credentialKeys(device);
+    if (keys.isEmpty) return;
     if (secret.isEmpty) {
       await _deleteSecret(device);
       return;
     }
-    final keys = _credentialKeys(device);
     await _credentialStore.write(keys.first, secret);
     for (var i = 1; i < keys.length; i++) {
       await _credentialStore.delete(keys[i]);
     }
-    device.hasSavedPassword = secret.hasPassword;
+    _markPassword(device, secret.hasPassword);
   }
 
   Future<void> _deleteSecret(DesktopLamp device) async {
-    if (device.demo || device.isBle) return;
+    if (device.demo) return;
+    _temporaryPasswords.remove(device.deviceId);
     for (final key in _credentialKeys(device)) {
       await _credentialStore.delete(key);
     }
-    device.hasSavedPassword = false;
+    _markPassword(device, false);
+  }
+
+  Future<void> _rememberLogin(
+    DesktopLamp device,
+    String password,
+    bool remember,
+  ) async {
+    final id = device.deviceId;
+    _resumeLogin(device);
+    if (device.isBle && id == null) return;
+    if (!remember) {
+      await _deleteSecret(device);
+      if (id != null && !_disposed) _temporaryPasswords[id] = password;
+      return;
+    }
+    _temporaryPasswords.remove(id);
+    // Only LAN tokens can be restored by another connection. Keep an
+    // existing LAN token intact when the user logs in via Bluetooth.
+    final token = device.isBle
+        ? (await _readSecret(device))?.token
+        : device.session?.sessionToken;
+    await _saveSecret(device, DeviceSecret(password: password, token: token));
+    // The OS can decline a write while its credential store is locked.
+    // Keep the same login across routes without claiming it was persisted.
+    if (id != null && !_disposed) {
+      final saved = await _credentialStore.read(_credentialKeys(device).first);
+      if (!_disposed && saved?.password != password) {
+        _markPassword(device, false);
+        _temporaryPasswords[id] = password;
+      }
+    }
   }
 
   Future<void> _clearStoredToken(DesktopLamp device) async {
-    if (device.demo) return;
+    if (device.demo || _temporaryPasswords.containsKey(device.deviceId)) return;
     final secret = await _readSecret(device);
     if (secret == null) return;
     if (secret.hasPassword) {
@@ -743,6 +1019,28 @@ class LampController extends ChangeNotifier {
     } else {
       await _deleteSecret(device);
     }
+  }
+
+  Future<bool> _restoreToken(DesktopLamp device) async {
+    if (device.signedIn ||
+        _signedOut.contains(device.deviceId) ||
+        device._triedStoredToken ||
+        device.autoLoginPaused ||
+        device.paused) {
+      return false;
+    }
+    final generation = _generation;
+    final session = device.session!;
+    final secret = await _readSecret(device);
+    if (generation != _generation ||
+        session != device.session ||
+        device.paused) {
+      return false;
+    }
+    device._triedStoredToken = true;
+    if (secret?.hasToken != true) return false;
+    session.restoreSession(secret!.token!);
+    return true;
   }
 
   Future<({bool ok, String? authError})> _trySilentRelogin(
@@ -754,14 +1052,19 @@ class LampController extends ChangeNotifier {
     if (device.demo || !device.requiresLogin || device.session == null) {
       return (ok: false, authError: null);
     }
-    if (!userInitiated && device.autoLoginPaused) {
+    if (!userInitiated &&
+        (device.autoLoginPaused || _signedOut.contains(device.deviceId))) {
       return (ok: false, authError: null);
     }
     final generation = _generation;
-    final secret = await _readSecret(device);
-    if (generation != _generation ||
+    final session = device.session!;
+    bool cancelled() =>
+        generation != _generation ||
         _disposed ||
-        (!userInitiated && device.paused)) {
+        session != device.session ||
+        (!userInitiated && (device.paused || _saved[device.address] != device));
+    final secret = await _readSecret(device);
+    if (cancelled()) {
       return (ok: false, authError: null);
     }
     if (secret == null || !secret.hasPassword) {
@@ -782,18 +1085,20 @@ class LampController extends ChangeNotifier {
       }
     }
 
-    final session = device.session!;
     session.clearSession();
     try {
       final light = await session.connect(secret.password!);
-      if (generation != _generation || _disposed) {
+      if (cancelled()) {
         return (ok: false, authError: null);
       }
       final status = await session.status();
-      if (generation != _generation || _disposed) {
+      if (cancelled()) {
         return (ok: false, authError: null);
       }
-      _recordStatus(device, status);
+      await _recordStatus(device, status);
+      if (cancelled()) {
+        return (ok: false, authError: null);
+      }
       device.light = light;
       device.online = true;
       device.autoLoginPaused = false;
@@ -806,7 +1111,7 @@ class LampController extends ChangeNotifier {
       }
       return (ok: true, authError: null);
     } on LampException catch (error) {
-      if (generation != _generation || _disposed) {
+      if (cancelled()) {
         return (ok: false, authError: null);
       }
       if (error.invalidCredentials) {
@@ -822,10 +1127,13 @@ class LampController extends ChangeNotifier {
     }
   }
 
-  Future<DesktopLamp?> identify(String input) async {
+  Future<DesktopLamp?> identify(
+    String input, {
+    String? expectedDeviceId,
+  }) async {
     if (busy || bleOnly) return null;
     DesktopLamp? candidate;
-    await _manage('正在连接', () async {
+    final identified = await _manage('正在连接', () async {
       if (preferences.demo) {
         candidate = _demoDevices.firstWhere(
           (d) => d.address == input.trim(),
@@ -835,24 +1143,54 @@ class LampController extends ChangeNotifier {
       }
       final address = LanLamp.parseAddress(input).authority.toLowerCase();
       final existing = _saved[address];
-      final session = existing?.session ?? _createSession(address);
+      if (expectedDeviceId != null &&
+          existing?.deviceId != null &&
+          existing!.deviceId != expectedDeviceId) {
+        throw const _DeviceMismatch();
+      }
+      final lamp =
+          existing ??
+          DesktopLamp(
+            name: '玄晖',
+            address: address,
+            session: _createSession(address),
+          );
       try {
-        final status = await session.status();
-        candidate =
-            existing ??
-            DesktopLamp(
-              name: '玄晖',
-              address: address,
-              session: _createSession(address),
-            );
-        _recordStatus(candidate!, status);
-        candidate!.online = true;
-        await _readSecret(candidate!);
-      } finally {
-        if (existing == null) session.close();
+        final status = await lamp.session!.status();
+        if (expectedDeviceId != null &&
+            parseDeviceId(status['device_id']) != expectedDeviceId) {
+          throw const _DeviceMismatch();
+        }
+        await _recordStatus(lamp, status);
+        lamp.online = true;
+        await _readSecret(lamp);
+        candidate = lamp;
+      } catch (_) {
+        if (existing == null) lamp.session?.close();
+        rethrow;
       }
     });
-    return candidate;
+    return identified ? candidate : null;
+  }
+
+  Future<void> _selectLan(DesktopLamp device) {
+    // Re-adding the same hardware by IP and by .local should leave a single
+    // LAN entry. Only replace the old route after the new one was accepted.
+    _saved.removeWhere((address, other) {
+      if (device.deviceId == null ||
+          other.isBle ||
+          address == device.address ||
+          other.deviceId != device.deviceId) {
+        return false;
+      }
+      other.session?.close();
+      if (firmwareRun?.device == other) firmwareRun = null;
+      return true;
+    });
+    _saved[device.address] = device;
+    device.paused = false;
+    _selected = device;
+    return _persist();
   }
 
   Future<bool> activate(
@@ -867,30 +1205,20 @@ class LampController extends ChangeNotifier {
         final session = device.session!;
         device.light = await session.connect(password);
         final status = await session.status();
-        _recordStatus(device, status);
+        await _recordStatus(device, status);
         device.online = true;
         device.autoLoginPaused = false;
         device._triedStoredToken = true;
         device._lastAutoLoginAt = null;
         device._lastAutoLoginBoot =
             status['boot']?.toString() ?? device.light?.boot;
-        if (remember) {
-          await _saveSecret(
-            device,
-            DeviceSecret(password: password, token: session.sessionToken),
-          );
-        } else {
-          await _deleteSecret(device);
-        }
+        await _rememberLogin(device, password, remember);
       }
       _switchTarget();
       if (device.demo) {
         _demoSelected = _demoDevices.indexOf(device);
       } else {
-        _saved[device.address] = device;
-        device.paused = false;
-        _selected = device;
-        await _persist();
+        await _selectLan(device);
       }
     });
     if (result) _schedulePoll();
@@ -898,7 +1226,17 @@ class LampController extends ChangeNotifier {
   }
 
   Future<bool> activateWithSavedPassword(DesktopLamp device) async {
-    if (busy || bleOnly || device.demo || device.isBle) return false;
+    if (busy || device.demo) return false;
+    if (device.isBle) {
+      if (device != current || !supportsManagement) return false;
+      if (adminAvailable) return true;
+      var restored = false;
+      final ok = await _manage('正在登录设备', () async {
+        restored = await _restoreBleManager(device, userInitiated: true);
+      });
+      return ok && restored;
+    }
+    if (bleOnly) return false;
     var recovered = false;
     final ok = await _manage('正在连接', () async {
       if (!device.requiresLogin) {
@@ -914,7 +1252,7 @@ class LampController extends ChangeNotifier {
         if (secret.hasToken && device.session != null) {
           device.session!.restoreSession(secret.token!);
           final status = await device.session!.status();
-          _recordStatus(device, status);
+          await _recordStatus(device, status);
           device.online = true;
           if (status['authenticated'] == true) {
             device.light = await device.session!.read();
@@ -934,11 +1272,9 @@ class LampController extends ChangeNotifier {
         }
       }
       if (!recovered) return;
+      _resumeLogin(device);
       _switchTarget();
-      device.paused = false;
-      _saved[device.address] = device;
-      _selected = device;
-      await _persist();
+      await _selectLan(device);
     });
     if (ok && recovered) {
       _schedulePoll();
@@ -950,8 +1286,8 @@ class LampController extends ChangeNotifier {
   Future<void> forgetSavedPassword([DesktopLamp? target]) async {
     final device = target ?? current;
     if (device == null || device.demo || busy) return;
-    await _deleteSecret(device);
-    _emit();
+    // Cancel any standby LAN login before deleting the shared record.
+    await _manage('正在忘记已保存密码', () => _deleteSecret(device));
   }
 
   bool _applyLightState(
@@ -987,6 +1323,8 @@ class LampController extends ChangeNotifier {
       _powerPending = false;
     }
     if (stale) return restarted;
+    // A wheel press or a second controller can turn the lamp off mid-drag.
+    if (!next.on && device == current) _discardSliderEdits();
     device.light = device.isBle ? _bleTarget(device, next) : next;
     final powerConfig = device.status['lamp_power'];
     if (powerConfig is Json &&
@@ -1007,6 +1345,7 @@ class LampController extends ChangeNotifier {
     device.session?.clearSession();
     device.online = true;
     device.homeKit = null;
+    device.pairingStatus = null;
     device.maintenance = null;
     _discardEdits();
     _reconcileNeeded = false;
@@ -1016,7 +1355,7 @@ class LampController extends ChangeNotifier {
   }
 
   Future<void> refresh({bool details = false, bool reconcile = false}) async {
-    if (_disposed) return;
+    if (_disposed || missingRoute) return;
     final device = current;
     if (device != null && device.isBle) {
       if ((_visible || details || reconcile) &&
@@ -1047,7 +1386,6 @@ class LampController extends ChangeNotifier {
     final wasSignedIn = device.signedIn;
     final previousBoot = device._lastKnownBoot;
     final preserveError = _preserveErrorOnReconcile;
-    var restoredFromStore = false;
     var justAutoLoggedIn = false;
     var authErrorSet = false;
     _pollTimer?.cancel();
@@ -1066,18 +1404,8 @@ class LampController extends ChangeNotifier {
         if (_generation != generation) return;
         device._triedStoredToken = true;
       }
-      if (!device.signedIn &&
-          !device._triedStoredToken &&
-          !device.paused &&
-          !device.autoLoginPaused) {
-        device._triedStoredToken = true;
-        final secret = await _readSecret(device);
-        if (_generation != generation) return;
-        if (secret?.hasToken == true) {
-          session.restoreSession(secret!.token!);
-          restoredFromStore = true;
-        }
-      }
+      final restoredFromStore = await _restoreToken(device);
+      if (_generation != generation) return;
       if (details ||
           device.status['developer_pending'] == true ||
           !wasOnline ||
@@ -1085,7 +1413,8 @@ class LampController extends ChangeNotifier {
           restoredFromStore) {
         final status = await session.status();
         if (_generation != generation) return;
-        _recordStatus(device, status);
+        await _recordStatus(device, status);
+        if (_generation != generation) return;
         device.online = true;
         final currentBoot = status['boot']?.toString();
         if (device.signedIn && status['authenticated'] == false) {
@@ -1137,7 +1466,8 @@ class LampController extends ChangeNotifier {
         if (restarted) {
           final status = await session.status();
           if (_generation != generation) return;
-          _recordStatus(device, status);
+          await _recordStatus(device, status);
+          if (_generation != generation) return;
         }
       }
       _reconcileNeeded = false;
@@ -1154,7 +1484,8 @@ class LampController extends ChangeNotifier {
         try {
           final status = await session.status();
           if (_generation != generation) return;
-          _recordStatus(device, status);
+          await _recordStatus(device, status);
+          if (_generation != generation) return;
           device.online = true;
           currentBoot = status['boot']?.toString();
         } catch (_) {
@@ -1197,20 +1528,35 @@ class LampController extends ChangeNotifier {
         _preserveErrorOnReconcile = false;
         _postWriteChecksRemaining = 0;
         _error = lampError(error);
-        if (error is! LampException || error.status == null) {
+        if (error is! LampException ||
+            error.status == null ||
+            error.status! >= 500) {
           device.online = false;
         }
       }
     } finally {
       if (_generation == generation) {
         _requestInFlight = false;
-        _emit();
-        if (_queuedBrightness != null ||
-            _queuedCct != null ||
-            _queuedPower != null) {
-          unawaited(_drain());
+        final fallback = !connected && (!device.online || device.requiresLogin)
+            ? _otherRoute(device)
+            : null;
+        if (fallback != null && !busy && !_scanning) {
+          final networkChanged = _networkChanged;
+          _switchTarget();
+          _selected = fallback;
+          _networkChanged = networkChanged;
+          _probeDue = networkChanged;
+          unawaited(_persist());
+          await _refreshBle(fallback, read: true, reconcile: false);
         } else {
-          _schedulePoll();
+          _emit();
+          if (_queuedBrightness != null ||
+              _queuedCct != null ||
+              _queuedPower != null) {
+            unawaited(_drain());
+          } else {
+            _schedulePoll();
+          }
         }
       }
     }
@@ -1257,10 +1603,7 @@ class LampController extends ChangeNotifier {
 
   void togglePower() {
     if (!canToggle) return;
-    _sliderTimer?.cancel();
-    _sliderTimer = null;
-    _queuedBrightness = _queuedCct = null;
-    _sliderValue = _cctValue = null;
+    _discardSliderEdits();
     _queuedPower = !(lamp?.on ?? false);
     _powerPending = true;
     _flush();
@@ -1283,6 +1626,7 @@ class LampController extends ChangeNotifier {
         device == null) {
       return;
     }
+    if (device.light?.on != true) _discardSliderEdits();
     final brightness = _queuedBrightness;
     final cct = _queuedCct;
     final power = _queuedPower;
@@ -1381,6 +1725,7 @@ class LampController extends ChangeNotifier {
   }) async {
     if (busy || _disposed) return false;
     operation = label;
+    _cancelLanProbe();
     _error = null;
     _discardEdits();
     _pollTimer?.cancel();
@@ -1418,7 +1763,7 @@ class LampController extends ChangeNotifier {
           current != null &&
           !current!.demo) {
         if (usingBle) {
-          _clearBleManager(current!);
+          _clearBleManager(current!, keepConnectionInfo: connected);
           _error = error.message;
         } else {
           _handleSessionExpired(current!, error, overrideMessage: authError);
@@ -1436,20 +1781,33 @@ class LampController extends ChangeNotifier {
 
   Future<bool> logout() async {
     final device = current;
-    if (busy ||
-        _disposed ||
-        device == null ||
-        device.demo ||
-        device.isBle ||
-        !device.signedIn) {
+    if (busy || _disposed || device == null || device.demo || !adminAvailable) {
       return false;
     }
-    device.paused = true;
-    device.autoLoginPaused = true;
-    final saved = _persist();
     return _manage('正在退出登录', () async {
+      final id = device.deviceId;
+      if (id != null) {
+        _signedOut.add(id);
+        _temporaryPasswords.remove(id);
+      }
+      // Logging out applies to the whole lamp. The Bluetooth bond can
+      // still control light targets, even without administrator access.
+      for (final route in _sameLamp(device)) {
+        route.autoLoginPaused = true;
+        if (!route.isBle) {
+          route.paused = true;
+          if (route != device) route.session?.clearSession();
+          route.light = null;
+        }
+        route.pd = null;
+        route.supplySnapshot = null;
+        route.homeKit = route.maintenance = route.pairingStatus = null;
+      }
+      final saved = _persist();
       try {
-        if (device.signedIn && device.online) {
+        if (device.isBle) {
+          await _bleRequest(device, 'logout', body: {});
+        } else {
           await device.session!.logout(
             timeout: const Duration(milliseconds: 1500),
           );
@@ -1457,11 +1815,10 @@ class LampController extends ChangeNotifier {
       } on LampException catch (error) {
         if (!error.sessionExpired) rethrow;
       } finally {
+        if (device.isBle) {
+          _clearBleManager(device, keepConnectionInfo: connected);
+        }
         device.session?.clearSession();
-        device.light = null;
-        device.pd = null;
-        device.supplySnapshot = null;
-        device.homeKit = device.maintenance = null;
         await _clearStoredToken(device);
         await saved;
       }
@@ -1481,22 +1838,38 @@ class LampController extends ChangeNotifier {
 
     if (wasCurrent) {
       _switchTarget(removing: true);
+    } else if (_probingLan == device) {
+      _probingLan = null;
     }
     _saved.remove(device.address);
     if (firmwareRun?.device == device) {
       firmwareRun = null;
     }
     if (wasCurrent) {
-      final remaining = _saved.values.where(_allowed).toList(growable: false);
-      _selected = remaining.isEmpty
-          ? null
-          : remaining[index.clamp(0, remaining.length - 1)];
+      final remaining = devices;
+      _selected =
+          _preferredRoute(device) ??
+          (remaining.isEmpty
+              ? null
+              : _preferredRoute(
+                  remaining[index.clamp(0, remaining.length - 1)],
+                ));
     }
-    if (!device.isBle) await _deleteSecret(device);
+    if (!sharesCredential(device)) {
+      _signedOut.remove(device.deviceId);
+      await _deleteSecret(device);
+    } else if (!device.isBle &&
+        !_saved.values.any(
+          (other) => !other.isBle && other.deviceId == device.deviceId,
+        )) {
+      // The password belongs to the lamp. Only the LAN session goes away.
+      await _clearStoredToken(device);
+    }
     device
       ..session = null
       ..light = null
       ..homeKit = null
+      ..pairingStatus = null
       ..maintenance = null
       ..online = false;
 
@@ -1660,7 +2033,7 @@ class LampController extends ChangeNotifier {
       final before = device.isBle
           ? await _readBleStatus(device)
           : await session!.status();
-      if (!device.isBle) _recordStatus(device, before);
+      if (!device.isBle) await _recordStatus(device, before);
       if (!device.wifiAvailable) {
         throw const LampException('请先启用局域网，或用 SW1 开启临时热点');
       }
@@ -1696,8 +2069,8 @@ class LampController extends ChangeNotifier {
       } on TimeoutException {
         // Continue with status readback.
       }
-      if (createAdmin && rememberAdmin && admin.isNotEmpty) {
-        await _saveSecret(device, DeviceSecret(password: admin));
+      if (createAdmin && admin.isNotEmpty) {
+        await _rememberLogin(device, admin, rememberAdmin);
       }
       for (var attempt = 0; attempt < 16; attempt++) {
         await Future<void>.delayed(const Duration(seconds: 1));
@@ -1713,7 +2086,7 @@ class LampController extends ChangeNotifier {
           continue;
         }
         if (oldBoot != null && status['boot'] != oldBoot) break;
-        if (!device.isBle) _recordStatus(device, status);
+        if (!device.isBle) await _recordStatus(device, status);
         if (status['connecting'] == true) {
           acknowledged = true;
           continue;
@@ -1793,10 +2166,40 @@ class LampController extends ChangeNotifier {
     }, retryOnSessionExpired: true);
   }
 
+  // Prefer a verified LAN connection to this lamp before confirmation.
+  // A transfer is pinned to the confirmed route for its entire lifetime.
+  Future<void> prepareFirmwareRoute() async {
+    final d = current;
+    if (_disposed || busy || d == null || _otherRoute(d) == null) return;
+    if (!d.isBle) {
+      await refresh(details: true);
+    } else {
+      if (_probingLan == null) _scheduleLanProbe(immediate: true);
+      await _lanProbeTask;
+    }
+  }
+
+  void _checkUpdateTarget(Json status, FirmwareImage firmware) {
+    if (status['image'] == firmware.image) {
+      throw const LampException('设备已运行此镜像');
+    }
+    if (status['pair_mode'] == true || status['pair_ap'] == true) {
+      throw const LampException('请先关闭配对窗口和临时热点');
+    }
+    if (status['valid'] == false) {
+      throw const LampException('请等待设备完成启动验证');
+    }
+    if (status['capacity'] case final int capacity
+        when firmware.size > capacity) {
+      throw const LampException('固件文件超过目标分区容量');
+    }
+  }
+
   Future<bool> install(FirmwareImage firmware) async {
     final device = current;
     if (device == null || device.isBle || !adminAvailable || busy) return false;
-    return _manage('正在更新固件', () async {
+    firmwareRun = null;
+    final ok = await _manage('正在更新固件', () async {
       var before = device.demo
           ? Json.of(device.status)
           : await device.session!.status();
@@ -1807,11 +2210,15 @@ class LampController extends ChangeNotifier {
         }
         before = await device.session!.status();
       }
-      if (!device.demo) _recordStatus(device, before);
-      firmware.checkCompatibility(before);
-      if (firmware.size > (before['capacity'] as int? ?? 0)) {
-        throw const LampException('固件文件超过目标分区容量');
+      if (!device.demo) await _recordStatus(device, before);
+      if (_disposed || current != device || !adminAvailable) {
+        throw const LampException('请重新连接灯具并确认安装');
       }
+      firmware.checkCompatibility(before);
+      if (before['capacity'] is! int) {
+        throw const LampException('未读取到目标分区容量');
+      }
+      _checkUpdateTarget(before, firmware);
       final run = FirmwareRun(device, firmware, before, UpdateStage.uploading);
       firmwareRun = run;
       _emit();
@@ -1859,12 +2266,76 @@ class LampController extends ChangeNotifier {
       }
       await _verifyUpdate(run);
     });
+    return ok && firmwareRun?.stage == UpdateStage.success;
   }
 
   Future<void> recheckUpdate() async {
     final run = firmwareRun;
-    if (run == null || current != run.device) return;
-    await _manage('正在确认固件', () => _verifyUpdate(run));
+    final d = current;
+    if (run == null ||
+        run.stage != UpdateStage.unconfirmed ||
+        d == null ||
+        missingRoute ||
+        (d != run.device &&
+            (d.deviceId == null || d.deviceId != run.device.deviceId)) ||
+        (!connected && (d.isBle || d != run.device))) {
+      return;
+    }
+    // A confirmed upload never moves to another link. Its result can be
+    // checked on any available route to this exact lamp without writing.
+    await _manage('正在确认固件', () async {
+      Json status;
+      if (d.isBle) {
+        Json? identity;
+        if (d.deviceId != null) {
+          identity = await _bleRequest(d, 'status', public: true);
+          if (parseDeviceId(identity['device_id']) != d.deviceId) {
+            _releaseBle();
+            throw const _DeviceMismatch();
+          }
+        }
+        final ota = BleStatus.decode(await _ble.otaStatus());
+        await _readBleVersion();
+        if (_disposed || d != current || !_ble.connected) return;
+        bleStatus = ota;
+        status = {
+          'boot': ?identity?['boot'],
+          'slot': 'ota_${ota.slot}',
+          'image': ota.image,
+          'valid': ota.valid,
+          'version': bleVersion ?? identity?['version'],
+        };
+      } else {
+        status = await d.session!.status();
+        await _recordStatus(d, status);
+      }
+      firmwareRun = _bootResult(run, status, ble: d.isBle) ?? run;
+    });
+  }
+
+  FirmwareRun? _bootResult(FirmwareRun run, Json status, {bool ble = false}) {
+    if (status['valid'] != true) return null;
+    final oldBoot = run.before['boot'];
+    if ((!ble && status['boot'] == null) ||
+        (oldBoot != null && oldBoot == status['boot'])) {
+      return null;
+    }
+    if (((ble && status['version'] == null) ||
+            status['version'] == run.firmware.version) &&
+        status['image'] == run.firmware.image &&
+        status['slot'] == run.before['target']) {
+      return run.next(
+        UpdateStage.success,
+        progress: 1,
+        detail: '${run.firmware.version} · ${status['slot']} 已验证',
+      );
+    }
+    if (status['image'] == run.before['image'] &&
+        status['slot'] == run.before['slot']) {
+      if (oldBoot == null || status['boot'] == null) return null;
+      return run.next(UpdateStage.rollback, detail: '设备已回退到更新前的固件');
+    }
+    return run.next(UpdateStage.failed, detail: '设备已上线，但运行镜像与目标不符');
   }
 
   Future<void> _verifyUpdate(FirmwareRun run) async {
@@ -1883,19 +2354,11 @@ class LampController extends ChangeNotifier {
       } catch (_) {
         continue;
       }
-      if (status['boot'] == run.before['boot'] || status['valid'] != true) {
-        continue;
-      }
+      final result = _bootResult(run, status);
+      if (result == null) continue;
       device.session?.clearSession();
-      _recordStatus(device, status);
+      await _recordStatus(device, status);
       device.light = null;
-      final success =
-          status['version'] == run.firmware.version &&
-          status['image'] == run.firmware.image &&
-          status['slot'] == run.before['target'];
-      final rollback =
-          status['image'] == run.before['image'] &&
-          status['slot'] == run.before['slot'];
       try {
         await _trySilentRelogin(
           device,
@@ -1906,19 +2369,12 @@ class LampController extends ChangeNotifier {
       } catch (_) {
         // Keep OTA verification result even if silent relogin cannot complete yet.
       }
-      firmwareRun = success
-          ? run.next(
-              UpdateStage.success,
-              detail: '${status['version']} · ${status['slot']} 已验证',
-            )
-          : rollback
-          ? run.next(UpdateStage.rollback, detail: '设备已回退到更新前的固件')
-          : run.next(UpdateStage.failed, detail: '设备已上线，但运行镜像与目标不符');
+      firmwareRun = result;
       return;
     }
     firmwareRun = run.next(
       UpdateStage.unconfirmed,
-      detail: '暂未确认目标镜像。请检查设备电源和局域网，再重新检查。',
+      detail: '暂未确认目标镜像。请确认灯具已重新连接，再检查更新结果。',
     );
   }
 
@@ -1929,6 +2385,7 @@ class LampController extends ChangeNotifier {
   Future<void> _closing = Future.value();
   Future<void>? _opening;
   bool _scanning = false;
+  bool _repairingBle = false;
   bool get usingBle => current?.isBle == true;
   BleStatus? bleStatus;
   bool get allowBleBin =>
@@ -1972,6 +2429,35 @@ class LampController extends ChangeNotifier {
   bool _cancelUpdate = false;
   bool get updatingBle => operation == '正在蓝牙升级';
 
+  // A scan finishes before the user selects a peripheral. Keep automatic
+  // retries and route changes paused for the entire repair dialog.
+  Future<bool> withBleRepair(
+    DesktopLamp target,
+    Future<bool> Function() pick,
+  ) async {
+    if (_disposed ||
+        _repairingBle ||
+        busy ||
+        reconnecting ||
+        !target.isBle ||
+        target != current ||
+        connected) {
+      return false;
+    }
+    _repairingBle = true;
+    _pollTimer?.cancel();
+    _cancelLanProbe();
+    try {
+      return await pick();
+    } finally {
+      _repairingBle = false;
+      if (!_disposed) {
+        _scheduleLanProbe(immediate: true);
+        _schedulePoll();
+      }
+    }
+  }
+
   // Preserve the exact platform ID. A broadcast name is not a safe way
   // to join LAN credentials to a Bluetooth peripheral.
   Future<List<BlePeer>> scanBle() async {
@@ -2012,6 +2498,7 @@ class LampController extends ChangeNotifier {
 
   Future<bool> addBle(
     BlePeer peer, {
+    DesktopLamp? pairWith,
     void Function(BlePairingStep)? onPairing,
   }) async {
     if (busy ||
@@ -2021,9 +2508,30 @@ class LampController extends ChangeNotifier {
       return false;
     }
     final address = 'ble:${peer.id}';
-    final device =
-        _saved[address] ?? DesktopLamp(name: peer.name, address: address);
     final ok = await _manage('正在连接蓝牙', () async {
+      final existing = _saved[address];
+      final repair = pairWith?.isBle == true;
+      if (pairWith != null) {
+        final allowed = repair
+            ? current == pairWith &&
+                  !connected &&
+                  (pairWith.deviceId != null || address == pairWith.address)
+            : canPairOtherRoute(pairWith);
+        if (!allowed ||
+            (existing?.deviceId != null &&
+                existing!.deviceId != pairWith.deviceId)) {
+          throw const _DeviceMismatch();
+        }
+      }
+      // Advertisements are only scan hints. Pin the expected MAC before
+      // reading the encrypted status, reporting a client name or saving.
+      final device = pairWith != null
+          ? DesktopLamp(
+              name: pairWith.name,
+              address: address,
+              deviceId: pairWith.deviceId,
+            )
+          : existing ?? DesktopLamp(name: peer.name, address: address);
       _switchTarget();
       final generation = _generation;
       try {
@@ -2042,14 +2550,34 @@ class LampController extends ChangeNotifier {
         throw const LampException('已取消配对');
       }
       device.paused = false;
+      // Forgetting a peripheral in the OS can change its local identifier.
+      // Keep the old entry until the encrypted connection and full MAC match.
+      if (device.deviceId != null) {
+        _saved.removeWhere(
+          (key, route) =>
+              key != address &&
+              route.isBle &&
+              route.deviceId == device.deviceId,
+        );
+      }
       _saved[address] = device;
-      _selected = device;
+      if (pairWith == null || repair) {
+        _selected = device;
+        await _resumeBleAccess(device);
+      } else {
+        // The LAN connection is still active. Release the temporary GATT
+        // connection after verification to free the lamp's client slot.
+        _switchTarget();
+        device.online = false;
+      }
       await _persist();
     });
+    if (ok && usingBle) _scheduleLanProbe(immediate: true);
     return ok;
   }
 
   void _releaseBle({bool clearDetails = true}) {
+    _bleAdminToken = null;
     if (usingBle) _clearBleManager(current!);
     if (clearDetails) {
       updateFraction = null;
@@ -2088,15 +2616,24 @@ class LampController extends ChangeNotifier {
 
   Future<void> disconnectBle() async {
     if (_disposed || busy || !usingBle) return;
+    final lan = _otherRoute(current!);
     _switchTarget();
     current!.paused = true;
+    if (lan != null) {
+      // Pause only Bluetooth. Recheck LAN before showing the lamp as online
+      // or accepting any commands for it.
+      _selected = lan..online = false;
+      _started = true;
+    }
     final saved = _persist();
     _emit();
+    if (lan != null) await refresh(details: true);
     await saved;
     await _closing;
   }
 
   Future<void> reconnectBle() async {
+    if (missingRoute) return;
     if (_disposed || !usingBle || busy || _opening != null || _scanning) return;
     final device = current!;
     if (connected) return refresh(details: true);
@@ -2112,6 +2649,23 @@ class LampController extends ChangeNotifier {
     DesktopLamp d, {
     void Function(BlePairingStep)? onPairing,
   }) => _opening = _connectBle(d, onPairing);
+
+  Future<void> _checkBleConnection(DesktopLamp d) async {
+    // Control-only firmware uses the platform's bonded peripheral ID.
+    // Once a MAC is known, verify it on every new link, including after OTA.
+    if (_managementLink == null) {
+      if (d.deviceId != null) throw const _DeviceMismatch();
+      return;
+    }
+    try {
+      await _readBleStatus(d);
+    } on _DeviceMismatch {
+      rethrow;
+    } catch (_) {
+      if (d.deviceId != null) rethrow;
+      d.status = {};
+    }
+  }
 
   Future<void> _connectBle(
     DesktopLamp d,
@@ -2170,23 +2724,35 @@ class LampController extends ChangeNotifier {
       bleStatus = status;
       await _readBleVersion();
       if (_disposed || generation != _generation) return;
-      if (_managementLink != null) {
-        try {
-          await _readBleStatus(d);
-        } catch (_) {
-          // The optional management channel cannot invalidate a control link.
-          d.status = {};
-        }
-      }
+      await _checkBleConnection(d);
+      if (_disposed || generation != _generation) return;
+      await _reportClientName(d);
+      if (_disposed || generation != _generation) return;
+      if (!_ble.connected) throw const LampException('蓝牙连接已断开');
+      _error = null;
+      // Temporary validation and quick pairing from LAN must never open
+      // an admin session on the standby handle.
+      if (onPairing == null && d == current) await _resumeBleAccess(d);
       if (_disposed || generation != _generation) return;
       if (!_ble.connected) throw const LampException('蓝牙连接已断开');
       d.online = true;
-      _error = null;
-    } catch (_) {
+      if (d.bleBondLost) {
+        d.bleBondLost = false;
+        if (_saved[d.address] == d) await _persist();
+      }
+    } catch (error) {
       if (_disposed || generation != _generation) return;
       d.online = false;
       _opening = null;
       _releaseBle(clearDetails: false);
+      if (error is BleBondLostException &&
+          !d.bleBondLost &&
+          _saved[d.address] == d) {
+        // Retain the offline lamp, its MAC and its pairing shortcut. A
+        // timeout, busy controller or disabled adapter is never sufficient.
+        d.bleBondLost = true;
+        await _persist();
+      }
       rethrow;
     } finally {
       if (generation == _generation) _opening = null;
@@ -2198,7 +2764,7 @@ class LampController extends ChangeNotifier {
     required bool read,
     required bool reconcile,
   }) async {
-    if (d.paused) return;
+    if (d.paused || d.bleBondLost || _repairingBle) return;
     if (!d.online || !_ble.connected) {
       _pollTimer?.cancel();
       _reconcileNeeded = false;
@@ -2211,7 +2777,10 @@ class LampController extends ChangeNotifier {
         return;
       }
       final generation = _generation;
+      final knownMac = d.deviceId;
       final opening = _openBle(d);
+      // A slow native reconnect must not block recovery of the LAN route.
+      _scheduleLanProbe();
       _emit();
       try {
         await opening;
@@ -2222,6 +2791,7 @@ class LampController extends ChangeNotifier {
       } finally {
         if (_generation == generation) {
           _emit();
+          if (knownMac == null && d.online) _scheduleLanProbe(immediate: true);
           _schedulePoll();
         }
       }
@@ -2236,6 +2806,8 @@ class LampController extends ChangeNotifier {
           if (!reconcile && _managementLink != null) {
             try {
               await _readBleStatus(d);
+            } on _DeviceMismatch {
+              rethrow;
             } catch (error) {
               if (_generation == generation) _error = lampError(error);
             }
@@ -2263,47 +2835,21 @@ class LampController extends ChangeNotifier {
     }
   }
 
-  Future<Json?> pairing([Json? change]) async {
-    final device = current;
-    if (device == null ||
-        device.demo ||
-        !adminAvailable ||
-        device.status['ble'] != true) {
-      return null;
-    }
-    Json? response;
-    final ok = await _manage('读取蓝牙配对', () async {
-      if (change != null &&
-          !(change.length == 1 && change['pair'] == false) &&
-          !(change.length == 2 &&
-              change['clear'] == true &&
-              change['confirm'] == true)) {
-        throw const LampException('请在灯具上使用 SW1 开启配对');
-      }
-      if (device.isBle && change?['clear'] == true) {
-        throw const LampException('请从局域网管理连接解除全部蓝牙配对');
-      }
-      response = device.isBle
-          ? await _bleRequest(device, 'ble', body: change)
-          : await device.session!.pairing(change);
-      if (response?['pair_mode'] case final bool active) {
-        device.status = {
-          ...device.status,
-          'pair_mode': active,
-          if (!active) 'pair_ap': false,
-          if (active) 'developer_pending': false,
-        };
-      }
-    }, retryOnSessionExpired: change == null);
-    return ok ? response : null;
-  }
-
   void cancelBleUpdate() {
     if (updatingBle && (updateFraction ?? 1) < 0.96) {
       _cancelUpdate = true;
-      updateMessage = '正在取消升级';
-      _emit();
+      _bleUploadMessage('正在取消升级');
     }
+  }
+
+  void _bleUploadMessage(String message) {
+    updateMessage = message;
+    firmwareRun = firmwareRun?.next(
+      UpdateStage.uploading,
+      progress: updateFraction ?? 0,
+      detail: message,
+    );
+    _emit();
   }
 
   // Startup confirmation and the first control read are separate operations.
@@ -2330,9 +2876,15 @@ class LampController extends ChangeNotifier {
         if (!_ble.connected) continue;
         final state = await _ble.read();
         if (!_ble.connected) continue;
+        await _checkBleConnection(d);
+        if (!_ble.connected) continue;
         d.light = state;
+        if (_bleAdminToken == null) await _resumeBleAccess(d);
+        if (!_ble.connected) continue;
         d.online = true;
         return;
+      } on _DeviceMismatch {
+        break;
       } catch (_) {
         // Retry only after a verified boot. Preserve any original OTA error.
       }
@@ -2346,79 +2898,190 @@ class LampController extends ChangeNotifier {
     await _closing;
   }
 
-  Future<bool> installBle(BlePackage package) async {
+  Future<void> _prepareBleUpdate(
+    DesktopLamp d,
+    FirmwareImage firmware,
+    BleStatus before, {
+    required bool turnOff,
+  }) async {
+    void checkLink() {
+      if (_cancelUpdate || _disposed) throw const LampException('已取消蓝牙更新');
+      if (current != d || !connected || !_ble.connected) {
+        throw const LampException('请重新连接灯具并确认安装');
+      }
+    }
+
+    checkLink();
+    await _checkBleConnection(d);
+    checkLink();
+    _checkUpdateTarget(d.status, firmware);
+    if (d.status['image'] != null && d.status['image'] != before.image) {
+      throw const LampException('设备运行镜像已变化，请重新确认');
+    }
+    if (!firmware.package!.signed && d.status['developer'] == false) {
+      throw const LampException('请先在设备上确认开发者模式');
+    }
+    // The device enforces exclusive ownership at START even when this
+    // trusted client has no administrator access to the pairing list.
+    if (adminAvailable && d.status['ble'] == true) {
+      final peers = await _bleRequest(d, 'ble');
+      d.pairingStatus = peers;
+      if (peers['connections'] != 1 ||
+          peers['pair_mode'] == true ||
+          peers['pair_ap'] == true ||
+          peers['securing'] == true ||
+          peers['pending'] == true) {
+        throw const LampException('请关闭配对窗口并断开其他蓝牙客户端');
+      }
+    }
+    final state = await _ble.read();
+    checkLink();
+    _applyLightState(d, state, polled: true);
+    if (state.on) {
+      if (!turnOff) throw const LampException('请先关灯再升级');
+      _bleUploadMessage('正在关闭灯光');
+      checkLink();
+      // BleLink.write returns the actual value read back after the write.
+      final off = await _ble.write(on: false);
+      checkLink();
+      _applyLightState(d, off, polled: false);
+      if (off.on || d.light?.on != false) {
+        throw const LampException('未确认关灯，已停止升级');
+      }
+    }
+    _clearBleManager(d);
+  }
+
+  Future<bool> installBle(BlePackage package, {bool turnOff = false}) async {
     final d = current;
-    if (d == null || !usingBle || !connected || busy) return false;
+    if (_disposed ||
+        d == null ||
+        !usingBle ||
+        !connected ||
+        busy ||
+        _scanning) {
+      return false;
+    }
+    final firmware = FirmwareImage.fromPackage(package);
+    var run = FirmwareRun(d, firmware, {...d.status}, UpdateStage.uploading);
+    firmwareRun = run;
     _cancelUpdate = false;
     transferMetrics = BleTransferMetrics();
     updateFraction = 0;
     updateMessage = '核对蓝牙连接';
     return _manage('正在蓝牙升级', () async {
       try {
-        if ((await _ble.read()).on) throw const LampException('请先关灯再升级');
-        _clearBleManager(d);
         bleStatus = await runBleUpdate(
           _ble,
           package,
+          beforeStart: (before) async {
+            // Legacy devices may only expose the current slot and image
+            // through the OTA service. Snapshot the fresh preflight reading.
+            run = FirmwareRun(d, firmware, {
+              ...run.before,
+              'image': before.image,
+              'slot': 'ota_${before.slot}',
+              'target': d.status['target'] ?? 'ota_${1 - before.slot}',
+            }, UpdateStage.uploading);
+            firmwareRun = run;
+            await _prepareBleUpdate(d, firmware, before, turnOff: turnOff);
+          },
           progress: (fraction, label) {
             if (!_cancelUpdate) {
               updateFraction = fraction == 1 ? 0.99 : fraction;
               updateMessage = fraction == 1 ? '启动验证通过，正在恢复灯光状态' : label;
+              firmwareRun = run.next(
+                fraction >= 0.98
+                    ? UpdateStage.reconnecting
+                    : fraction >= 0.96
+                    ? UpdateStage.installing
+                    : UpdateStage.uploading,
+                progress: updateFraction!,
+                detail: updateMessage!,
+              );
               _emit();
             }
           },
-          cancelled: () => _cancelUpdate,
+          cancelled: () => _cancelUpdate || _disposed,
           metrics: transferMetrics,
         );
         await _readBleVersion();
         await _restoreBleLight(d, verified: true);
-        if (d.online && _managementLink != null) {
-          try {
-            await _readBleStatus(d);
-          } catch (_) {
-            // A management query cannot change a confirmed boot result.
-          }
-        }
         updateFraction = 1;
         updateMessage = '已更新至 ${package.version}，重启验证通过';
-      } catch (_) {
+        firmwareRun = run.next(
+          UpdateStage.success,
+          progress: 1,
+          detail: updateMessage!,
+        );
+      } catch (error) {
         updateFraction = null;
         updateMessage = null;
-        await _restoreBleLight(d, verified: false);
+        firmwareRun = run.next(switch (error) {
+          BleBootUnconfirmed() => UpdateStage.unconfirmed,
+          BleBootRollback() => UpdateStage.rollback,
+          _ => UpdateStage.failed,
+        }, detail: lampError(error));
+        if (error is _DeviceMismatch) {
+          _releaseBle(clearDetails: false);
+        } else {
+          await _restoreBleLight(d, verified: false);
+        }
         rethrow;
       }
     });
   }
 
-  void _discardEdits() {
+  void _discardSliderEdits() {
     _sliderTimer?.cancel();
     _sliderTimer = null;
     _sliderValue = _cctValue = _queuedBrightness = _queuedCct = null;
+  }
+
+  void _discardEdits() {
+    _discardSliderEdits();
     _queuedPower = null;
     _powerPending = false;
   }
 
+  // A late 401 can clear the token inside LanLamp before the controller's
+  // generation check. Retire that in-flight client before reselecting it.
+  void _retireLanRequest(DesktopLamp previous) {
+    final old = previous.session!;
+    final next = _createSession(previous.address);
+    if (!identical(next, old)) {
+      next.rememberDeviceId(previous.deviceId);
+      next.rememberHost(previous.savedHostname);
+      next.rememberIp(previous.savedIp);
+      if (!previous.paused && old.sessionToken != null) {
+        next.restoreSession(old.sessionToken!);
+      }
+      previous.session = next;
+      previous.online = false;
+      old.close();
+    }
+  }
+
+  void _cancelLanProbe() {
+    _lanProbeTimer?.cancel();
+    _lanProbeTimer = null;
+    _probeDue = false;
+    _lanProbeTask = null;
+    if (_probingLan case final device?) {
+      _probingLan = null;
+      _retireLanRequest(device);
+    }
+  }
+
   void _switchTarget({bool removing = false}) {
     _generation++;
+    _cancelLanProbe();
     final previous = current;
-    if (!removing &&
-        _requestInFlight &&
-        previous != null &&
-        previous.session != null) {
-      // A late 401 can clear the token inside LanLamp before the controller's
-      // generation check. Retire that in-flight client before reselecting it.
-      final old = previous.session!;
-      final next = _createSession(previous.address);
-      if (!identical(next, old)) {
-        next.rememberHost(previous.savedHostname);
-        next.rememberIp(previous.savedIp);
-        if (!previous.paused && old.sessionToken != null) {
-          next.restoreSession(old.sessionToken!);
-        }
-        previous.session = next;
-        previous.online = false;
-        old.close();
-      }
+    // Refresh configuration snapshots when returning from another route.
+    previous?.homeKit = null;
+    previous?.maintenance = null;
+    if (!removing && _requestInFlight && previous?.session != null) {
+      _retireLanRequest(previous!);
     }
     _releaseBle();
     _retryStep = 0;
@@ -2437,7 +3100,10 @@ class LampController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _temporaryPasswords.clear();
     _generation++;
+    _lanProbeTimer?.cancel();
+    _probingLan = null;
     _cancelUpdate = true;
     _releaseBle();
     _pollTimer?.cancel();

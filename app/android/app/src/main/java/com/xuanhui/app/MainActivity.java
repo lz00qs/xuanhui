@@ -6,8 +6,10 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.WindowManager;
 
 import java.util.ArrayList;
@@ -83,6 +85,19 @@ public final class MainActivity extends FlutterActivity {
     }
 
     private void handlePanel(MethodCall call, MethodChannel.Result result) {
+        if ("clientName".equals(call.method)) {
+            String name = null;
+            try {
+                name = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
+            } catch (RuntimeException unavailable) {
+                // Some devices restrict access to the user-defined name.
+            }
+            if (name == null || name.trim().isEmpty()) {
+                name = Build.UNKNOWN.equals(Build.MODEL) ? null : Build.MODEL;
+            }
+            result.success(name);
+            return;
+        }
         if ("discoverLan".equals(call.method)) {
             if (discovery != null) discovery.finish();
             discovery = new LanDiscovery(getApplicationContext(), result);

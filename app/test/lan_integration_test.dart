@@ -22,6 +22,8 @@ class _MockLampServer {
   String project = 'xuanhui-hub';
   String model = 'XH-HUB-01';
   String hostname = 'xuanhui-hub-a1b2.local';
+  String? deviceId;
+  String name = '玄晖';
   String version = '1.0.0';
   String boot = 'b338463acf03173d';
   String password = 'mock-admin-password';
@@ -85,6 +87,9 @@ class _MockLampServer {
   Json _statusPayload(bool authed) => {
     'configured': true,
     'authenticated': authed,
+    'device_id': ?deviceId,
+    if (deviceId != null) 'admin_set': true,
+    if (deviceId != null && authed) 'device_name': name,
     if (authed) 'homekit': true,
     if (authed)
       'lamp_power': {
@@ -208,6 +213,17 @@ class _MockLampServer {
       _tokenSeq++;
       activeToken = 'tok-${_tokenSeq.toString().padLeft(4, '0')}';
       await _sendJson(req.response, {'token': activeToken});
+      return;
+    }
+    if (method == 'POST' && path == '/api/manage' && deviceId != null) {
+      if (!_authorized(req)) {
+        await _sendText(req.response, HttpStatus.unauthorized, '请重新登录');
+        return;
+      }
+      final change = jsonDecode(await utf8.decoder.bind(req).join()) as Json;
+      expect(change.keys, ['device_name']);
+      name = change['device_name'] as String;
+      await _sendJson(req.response, _statusPayload(true));
       return;
     }
     if (method == 'POST' && path == '/api/logout') {
@@ -434,6 +450,84 @@ void main() {
     expect(relogin, isTrue);
     expect(controller.connected, isTrue);
     expect(controller.linkLabel, 'LAN 已连接');
+  });
+
+  test('旧固件升级后按 MAC 迁移凭据，改名、重启及同名设备互不干扰', () async {
+    final mock = await _MockLampServer.start();
+    addTearDown(mock.close);
+    final store = MemoryCredentialStore();
+    final c = LampController(
+      const PanelPreferences(demo: false),
+      credentialStore: store,
+    );
+    addTearDown(c.dispose);
+    final lamp = (await c.identify(mock.address))!;
+    expect(await c.activate(lamp, password: mock.password), isTrue);
+    expect(c.canRename, isFalse);
+    expect(await c.saveDeviceName('离线别名'), isFalse);
+    expect(store.snapshot.keys, [mock.address]);
+    mock.deviceId = 'ac123456a1b2';
+    await c.refresh(details: true);
+    expect(store.snapshot.keys, ['mac:ac123456a1b2']);
+    expect(c.canRename, isTrue);
+    expect(await c.saveDeviceName('玄关灯 🌙'), isTrue);
+    expect(mock.name, '玄关灯 🌙');
+    final prefs = PanelPreferences.decode(c.preferences.encode());
+    expect(prefs.devices.single.name, mock.name);
+    expect(prefs.devices.single.deviceId, mock.deviceId);
+    expect(prefs.address, mock.address);
+    final next = LampController(prefs, credentialStore: store);
+    addTearDown(next.dispose);
+    mock.name = '来自另一客户端的改名';
+    await next.refresh(details: true);
+    expect(next.current!.name, mock.name);
+    expect(next.connected, isTrue);
+    expect(mock.loginPosts, 1);
+    final other = await _MockLampServer.start();
+    addTearDown(other.close);
+    other.deviceId = 'ac123457a1b2';
+    other.name = mock.name;
+    expect(
+      await next.identify(other.address, expectedDeviceId: mock.deviceId),
+      isNull,
+    );
+    expect(next.current!.deviceId, mock.deviceId);
+    final second = (await next.identify(other.address))!;
+    expect(second.hasSavedPassword, isFalse);
+    expect(await next.activate(second, password: other.password), isTrue);
+    expect(next.devices.map((d) => d.name), [mock.name, mock.name]);
+    expect(await next.saveDeviceName('餐桌灯'), isTrue);
+    expect(next.devices.map((d) => d.name), [mock.name, '餐桌灯']);
+    expect(store.snapshot, hasLength(2));
+    expect(await next.remove(second), isTrue);
+    expect(store.snapshot.keys, ['mac:ac123456a1b2']);
+  });
+
+  test('同一盏灯通过另一个局域网地址添加时沿用登录，只更新连接地址', () async {
+    final mock = await _MockLampServer.start();
+    addTearDown(mock.close);
+    mock.deviceId = 'ac123456a1b2';
+    final store = MemoryCredentialStore();
+    final c = LampController(
+      const PanelPreferences(demo: false),
+      credentialStore: store,
+      createSession: (address) => LanLamp(
+        address,
+        lookup: (_, {type = InternetAddressType.any}) async => [
+          InternetAddress.loopbackIPv4,
+        ],
+      ),
+    );
+    addTearDown(c.dispose);
+    final lamp = (await c.identify(mock.address))!;
+    expect(await c.activate(lamp, password: mock.password), isTrue);
+    final route = '${mock.hostname}:${mock.server.port}';
+    final again = (await c.identify(route, expectedDeviceId: lamp.deviceId))!;
+    expect(await c.activateWithSavedPassword(again), isTrue);
+    expect(c.devices.single.address, route);
+    expect(c.current!.deviceId, lamp.deviceId);
+    expect(mock.loginPosts, 1);
+    expect(store.snapshot.keys, ['mac:ac123456a1b2']);
   });
 
   test('部分字段写入、滑杆 120ms 合并与松手终值、供电许可及 pending/output.active 回读', () async {

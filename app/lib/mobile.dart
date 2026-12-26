@@ -116,7 +116,7 @@ class _MobileConsoleState extends State<MobileConsole>
     if (d.signedIn) {
       success = await c.activate(d);
     } else {
-      if (d.hasSavedPassword) success = await c.activateWithSavedPassword(d);
+      if (c.canReusePassword(d)) success = await c.activateWithSavedPassword(d);
       if (mounted && !success) success = await showLampLogin(context, c, d);
     }
     if (!mounted) return;
@@ -145,7 +145,7 @@ class _MobileConsoleState extends State<MobileConsole>
       builder: (ctx) => AlertDialog(
         title: const Text('移除这条连接？'),
         content: Text(
-          '${device.name}\n${device.isBle ? '本机蓝牙记录会移除，系统配对将保留。' : '同时删除本机保存的登录信息。'}',
+          '${device.name}\n${c.sharesCredential(device) ? '保留这盏灯的其他连接和已保存的管理密码。' : '同时删除本机保存的管理密码。'}${device.isBle ? '系统蓝牙配对将保留。' : ''}',
         ),
         actions: [
           TextButton(
@@ -214,10 +214,18 @@ class _MobileConsoleState extends State<MobileConsole>
             child: FilledButton(
               onPressed: c.busy || c.reconnecting
                   ? null
+                  : d.bleBondLost
+                  ? () => showBlePicker(context, c, pairWith: d)
                   : d.isBle
                   ? c.reconnectBle
                   : () => _login(d),
-              child: Text(d.isBle ? '重新连接' : '连接灯具'),
+              child: Text(
+                d.bleBondLost
+                    ? '重新配对'
+                    : d.isBle
+                    ? '重新连接'
+                    : '连接灯具',
+              ),
             ),
           ),
         ),
@@ -303,11 +311,10 @@ class _MobileConsoleState extends State<MobileConsole>
               ),
             ),
             if (d.status['homekit'] == true) _detail('HomeKit', HomeKitPage(c)),
-            if (!d.isBle)
-              TextButton(
-                onPressed: c.busy ? null : c.logout,
-                child: const Text('退出设备登录'),
-              ),
+            TextButton(
+              onPressed: c.busy ? null : c.logout,
+              child: const Text('退出设备登录'),
+            ),
           ] else if (!d.isBle && !d.requiresLogin)
             NetworkPage(c, onReconnect: () => _login(d))
           else if (!d.isBle)
@@ -344,10 +351,8 @@ class _MobileConsoleState extends State<MobileConsole>
         ),
       ] else ...[
         if (d != null) ...[_deviceHeader(d), const SizedBox(height: 18)],
-        if (c.usingBle)
-          BleFirmwareCard(c, key: ValueKey(d!.address))
-        else if (c.adminAvailable && !c.preferences.demo)
-          FirmwarePage(c, key: ValueKey(d!.address))
+        if (c.usingBle || (c.adminAvailable && !c.preferences.demo))
+          FirmwarePage(c, key: ValueKey(d!.deviceId ?? d.address))
         else ...[
           const Notice('请先连接灯具', '通过蓝牙安装签名固件，或登录局域网设备上传应用镜像。'),
           const SizedBox(height: 16),

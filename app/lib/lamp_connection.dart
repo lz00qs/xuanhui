@@ -11,6 +11,20 @@ export 'lamp_exception.dart';
 
 typedef Json = Map<String, dynamic>;
 
+final _deviceIdPattern = RegExp(r'^[0-9a-fA-F]{12}$');
+
+// The full Wi-Fi station MAC, shared by LAN and BLE management.
+String? parseDeviceId(Object? value) =>
+    value is String && _deviceIdPattern.hasMatch(value)
+    ? value.toLowerCase()
+    : null;
+
+// The lamp's typed BLE identity address for this client. It is distinct
+// from both the Wi-Fi MAC of the lamp and the OS peripheral identifier.
+final _blePeerPattern = RegExp(r'^[0-3]-[0-9a-f]{12}$');
+String? parseBlePeerId(Object? value) =>
+    value is String && _blePeerPattern.hasMatch(value) ? value : null;
+
 enum LinkMode {
   automatic('自动'),
   lan('仅 LAN'),
@@ -26,12 +40,20 @@ class SavedLamp {
   const SavedLamp(
     this.name,
     this.address, {
+    this.deviceId,
+    this.blePeerId,
+    this.bleBondLost = false,
+    this.signedOut = false,
     this.hostname,
     this.ip,
     this.paused = false,
   });
   final String name;
   final String address;
+  final String? deviceId;
+  final String? blePeerId;
+  final bool bleBondLost;
+  final bool signedOut;
   final String? hostname;
   final String? ip;
   final bool paused;
@@ -39,6 +61,12 @@ class SavedLamp {
   Json toJson() => {
     'name': name,
     'address': address,
+    'device_id': ?deviceId,
+    if (address.startsWith('ble:')) ...{
+      'ble_peer_id': ?blePeerId,
+      if (bleBondLost) 'ble_bond_lost': true,
+    },
+    if (signedOut) 'signed_out': true,
     if (hostname != null && hostname!.isNotEmpty) 'hostname': hostname,
     if (ip != null && ip!.isNotEmpty) 'ip': ip,
     if (paused) 'paused': true,
@@ -71,6 +99,10 @@ class PanelPreferences {
                   SavedLamp(
                     record['name'] as String,
                     record['address'] as String,
+                    deviceId: parseDeviceId(record['device_id']),
+                    blePeerId: parseBlePeerId(record['ble_peer_id']),
+                    bleBondLost: record['ble_bond_lost'] == true,
+                    signedOut: record['signed_out'] == true,
                     paused: record['paused'] == true,
                     hostname:
                         record['hostname'] is String &&
@@ -370,9 +402,9 @@ class LampState {
 
 String lampError(Object error) => switch (error) {
   LampException(:final message) => message,
-  TimeoutException() => '灯具响应超时，请检查局域网连接',
+  TimeoutException() => '灯具响应超时，请检查设备连接',
   FormatException() => '灯具返回了无法识别的数据',
-  _ => '无法连接灯具，请检查局域网和设备地址',
+  _ => '无法连接灯具，请检查灯具电源和设备连接',
 };
 
 class FirmwareImage {
@@ -383,6 +415,15 @@ class FirmwareImage {
     this.image, [
     this.package,
   ]);
+
+  factory FirmwareImage.fromPackage(BlePackage package) => FirmwareImage._(
+    package.name,
+    package.uploadBytes,
+    package.version,
+    package.image,
+    package,
+  );
+
   final String name;
   final Uint8List bytes;
   final String version;
@@ -417,13 +458,7 @@ class FirmwareImage {
         allowBin: status['developer'] == true,
       );
       if (selected.size > capacity) throw const LampException('固件镜像超过目标分区容量');
-      final firmware = FirmwareImage._(
-        selected.name,
-        selected.uploadBytes,
-        selected.version,
-        selected.image,
-        selected,
-      );
+      final firmware = FirmwareImage.fromPackage(selected);
       firmware.checkCompatibility(status);
       return firmware;
     }
@@ -496,7 +531,10 @@ class LanLamp {
   String? _resolvedIp;
   String? _fallbackIp;
   String? _savedHost;
+  String? _deviceId;
   String? _verifiedIp;
+  int? _verifiedPort;
+  String? get deviceId => _deviceId;
   String? get sessionToken => _session;
   String? get resolvedIp => _resolvedIp ?? _fallbackIp;
   bool get authenticated => _session != null;
@@ -507,6 +545,21 @@ class LanLamp {
   void restoreSession(String token) =>
       _session = token.isNotEmpty ? token : null;
   void clearSession() => _session = null;
+
+  void rememberDeviceId(String? deviceId) {
+    if (deviceId != null) _bindDeviceId(deviceId);
+  }
+
+  void _bindDeviceId(Object? value) {
+    final id = parseDeviceId(value);
+    if (id == null || (_deviceId != null && _deviceId != id)) {
+      _rejectIdentity(_wrongHost);
+    }
+    if (_deviceId == null) {
+      _deviceId = id;
+      _verifiedIp = null;
+    }
+  }
 
   static bool _isValidIpv4(String value) {
     final parsed = InternetAddress.tryParse(value.trim());
@@ -531,6 +584,7 @@ class LanLamp {
   void networkChanged() {
     _resolvedIp = null;
     _verifiedIp = null;
+    _verifiedPort = null;
   }
 
   void rememberIp(String? ip) {
@@ -564,17 +618,29 @@ class LanLamp {
   static const _wrongDevice = LampException('此地址未识别为玄晖灯具');
   static const _wrongHost = LampException('此地址未识别为目标玄晖灯具');
 
-  Json _validateIdentity(Object? identity, String? ip) {
+  Never _rejectIdentity(LampException error) {
+    if (_deviceId != null) clearSession();
+    networkChanged();
+    throw error;
+  }
+
+  Json _validateIdentity(Object? identity, String ip, int? port) {
     if (identity is! Json ||
         identity['project'] != 'xuanhui-hub' ||
         identity['model'] != 'XH-HUB-01') {
-      throw _wrongDevice;
+      _rejectIdentity(_wrongDevice);
     }
     if (_isLocalHost) {
       final reported = identity['hostname']?.toString().trim().toLowerCase();
-      if (reported != _localHost) throw _wrongHost;
-      _verifiedIp = ip;
+      if (reported != _localHost) _rejectIdentity(_wrongHost);
     }
+    // Only legacy firmware may omit the ID, and only until the first
+    // successful status carrying one. A display name is never an identifier.
+    if (_deviceId != null || identity.containsKey('device_id')) {
+      _bindDeviceId(identity['device_id']);
+    }
+    _verifiedIp = ip;
+    _verifiedPort = port;
     return identity;
   }
 
@@ -582,12 +648,12 @@ class LanLamp {
     final usedCachedIp = _isLocalHost && _resolvedIp != null;
     for (var attempt = 0; ; attempt++) {
       try {
-        return _validateIdentity(await _object('status'), _resolvedIp);
+        return await _object('status');
       } catch (error) {
-        if (!_isLocalHost) rethrow;
         // A stale route can answer with an HTTP error or a captive portal.
         // Resolve again on the next poll even if the socket itself worked.
         networkChanged();
+        if (!_isLocalHost) rethrow;
         if (error != _wrongHost && error != _wrongDevice) rethrow;
         _fallbackIp = null;
         if (!usedCachedIp || attempt != 0) rethrow;
@@ -626,7 +692,15 @@ class LanLamp {
     return networks.whereType<Json>().toList();
   }
 
-  Future<Json> pairing([Json? change]) => _object('ble', change);
+  // Flash removal may take two 3 s phases. Wait for a definitive response
+  // without ever automatically replaying a destructive request.
+  Future<Json> pairing([Json? change]) => _object(
+    'ble',
+    change,
+    change?['confirm'] == true && _timeout == _defaultTimeout
+        ? const Duration(seconds: 8)
+        : null,
+  );
   Future<Json> manage(Json change) => _object('manage', change);
   Future<Json> pd() => _object('pd');
   Future<Json> maintenance() => _object('maintenance');
@@ -793,20 +867,31 @@ class LanLamp {
     final target = await _targetUri(endpoint, effectiveTimeout);
     // Never forward a session token, password or command to an unverified
     // address after roaming or refreshing a cached mDNS route.
-    if (_isLocalHost &&
-        _verifiedIp != target.host &&
-        (_session != null || write)) {
+    final guarded =
+        (_isLocalHost || _deviceId != null || endpoint == 'status') &&
+        (_session != null || write);
+    HttpClientRequest? request;
+    if (!guarded || _verifiedIp == target.host) {
+      request = await _openAt(target, write, effectiveTimeout);
+      // HttpClient can silently reconnect to the same IP after an idle
+      // socket closes. Probe again before trusting that new connection.
+      if (guarded &&
+          _deviceId != null &&
+          (_verifiedPort == null ||
+              request.connectionInfo?.localPort != _verifiedPort)) {
+        request.abort();
+        request = null;
+      }
+    }
+    if (request == null) {
       final probe = await _openAt(
         target.replace(path: '/api/status'),
         false,
         effectiveTimeout,
       );
-      _validateIdentity(
-        await _finish(probe, 'status', effectiveTimeout, probe: true),
-        target.host,
-      );
+      await _finish(probe, 'status', effectiveTimeout, probe: true);
+      request = await _openAt(target, write, effectiveTimeout);
     }
-    final request = await _openAt(target, write, effectiveTimeout);
     if (endpoint != 'login') {
       if (_session case final token?) {
         request.headers.set('X-XH-Session', token);
@@ -859,6 +944,7 @@ class LanLamp {
     Duration timeout, {
     bool probe = false,
   }) async {
+    final port = request.connectionInfo?.localPort;
     final response = await request.close().timeout(
       timeout,
       onTimeout: () {
@@ -887,7 +973,11 @@ class LanLamp {
         status: code,
       );
     }
-    return jsonDecode(content);
+    final data = jsonDecode(content);
+    if (endpoint == 'status' || endpoint == 'manage') {
+      return _validateIdentity(data, request.uri.host, port);
+    }
+    return data;
   }
 
   void close() => _client.close(force: true);

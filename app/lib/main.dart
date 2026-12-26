@@ -138,7 +138,7 @@ class _DesktopState extends State<_Desktop> {
     }
     setState(() {
       _initialPage = widget.controller.current?.powerUnset == true
-          ? DevicePage.power
+          ? DevicePage.settings
           : DevicePage.overview;
       _management = true;
     });

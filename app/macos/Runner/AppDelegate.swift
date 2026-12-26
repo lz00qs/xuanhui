@@ -113,6 +113,12 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.showManagement() }
       case "showQuick":
         DispatchQueue.main.async { [weak self] in self?.showPanel() }
+      case "clientName":
+        DispatchQueue.global(qos: .utility).async {
+          let name = Host.current().localizedName
+          DispatchQueue.main.async { result(name) }
+        }
+        return
       case "discoverLan":
         let discovery = BonjourLanDiscovery()
         self.activeDiscoveries.append(discovery)

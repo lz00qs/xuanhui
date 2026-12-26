@@ -10,6 +10,49 @@ import 'package:xuanhui_app/lamp_controller.dart';
 import 'package:xuanhui_app/main.dart';
 import 'package:xuanhui_app/management.dart';
 
+import 'routing_fixture.dart';
+
+class _PanelRadio extends RoutingRadio {
+  var state = const LampState(on: false, brightness: 54, cct: 4000);
+
+  @override
+  Future<LampState> read() async => state;
+
+  @override
+  Future<LampState> write({bool? on, int? brightness, int? cct}) async {
+    writes++;
+    return state = state.change(on: on, brightness: brightness, cct: cct);
+  }
+}
+
+class _PowerRadio extends _PanelRadio {
+  String reason = 'power_limit';
+
+  @override
+  Future<Json> manage(String endpoint, {Json? body, String? token}) async =>
+      switch (endpoint) {
+        'status' => {
+          'device_id': routeMac,
+          'admin_set': true,
+          'authenticated': token == 'session',
+          if (token == 'session') ...{
+            'ble_bonds': 1,
+            'lan_enabled': true,
+            'developer': false,
+          },
+        },
+        'login' => {'token': 'session'},
+        'light' => {
+          'on': state.on,
+          'brightness': state.brightness,
+          'version': state.version,
+          'power': {'protocol': 'pd', 'reason': reason},
+        },
+        'pd' => {'state': 'inferred', 'selected_mv': 15000},
+        _ => throw StateError(endpoint),
+      };
+}
+
 void main() {
   testWidgets('系统使用浅色外观时，玄晖仍使用深色主题', (tester) async {
     tester.binding.platformDispatcher.platformBrightnessTestValue =
@@ -57,6 +100,108 @@ void main() {
     expect(find.text('78%'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('蓝牙快捷面板关灯时只展示数值，开灯后才能调整亮度和色温', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 246));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final radio = _PanelRadio();
+    final controller = LampController(
+      const PanelPreferences(demo: false, devices: [bleRoute]),
+      bleLink: radio,
+    );
+    await tester.pumpWidget(
+      XuanHuiApp(controller: controller, useDesktopHost: false),
+    );
+    await tester.pumpAndSettle();
+
+    List<Slider> controls() =>
+        tester.widgetList<Slider>(find.byType(Slider)).toList();
+    expect(controller.linkLabel, 'BLE 已连接');
+    expect(find.text('54%'), findsOneWidget);
+    expect(find.text('4000 K'), findsOneWidget);
+    expect(find.textContaining('预设'), findsNothing);
+    expect(controls(), hasLength(2));
+    for (final slider in controls()) {
+      expect(slider.onChanged, isNull);
+      expect(slider.onChangeEnd, isNull);
+    }
+    for (final slider in [
+      find.byType(Slider).first,
+      find.byType(Slider).last,
+    ]) {
+      await tester.drag(slider, const Offset(28, 0));
+    }
+    await tester.pumpAndSettle();
+    expect(radio.writes, 0);
+    await tester.tap(find.byTooltip('开启灯光'));
+    await tester.pumpAndSettle();
+    final enabled = controls();
+    enabled.first.onChanged!(64);
+    enabled.first.onChangeEnd!(64);
+    await tester.pumpAndSettle();
+    enabled.last.onChanged!(4700);
+    enabled.last.onChangeEnd!(4700);
+    await tester.pumpAndSettle();
+    expect(radio.state.brightness, 64);
+    expect(radio.state.cct, 4700);
+
+    await tester.tap(find.byTooltip('关闭灯光'));
+    await tester.pumpAndSettle();
+    expect(find.text('64%'), findsOneWidget);
+    expect(find.text('4700 K'), findsOneWidget);
+    for (final slider in controls()) {
+      expect(slider.onChanged, isNull);
+      expect(slider.onChangeEnd, isNull);
+    }
+    // A late drag event from the previous frame must not edit an off lamp.
+    enabled.first.onChangeEnd!(70);
+    enabled.last.onChangeEnd!(3000);
+    await tester.pumpAndSettle();
+    expect(radio.writes, 4);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('蓝牙快捷面板使用匹配的供电报告，通用设置仅补充 PD 诊断', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(960, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final radio = _PowerRadio()
+      ..state = const LampState(on: true, brightness: 54, version: 1);
+    final c = LampController(
+      const PanelPreferences(demo: false, devices: [bleRoute]),
+      bleLink: radio,
+    );
+    await tester.pumpWidget(XuanHuiApp(controller: c, useDesktopHost: false));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('蓝牙同步中'), findsOneWidget);
+    expect(await c.loginBleManager('panel-test'), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('供电限亮'), findsOneWidget);
+
+    radio.state = const LampState(on: true, brightness: 44, version: 2);
+    await c.refresh(details: true);
+    await tester.pumpAndSettle();
+    expect(find.text('供电限亮'), findsNothing);
+    expect(c.current!.supply, isNull);
+    expect(c.current!.supplySnapshot!.version, 1);
+    radio.reason = 'board_fault';
+    expect(await c.refreshManagement(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('灯光输出保护已触发'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭灯光'));
+    await tester.pumpAndSettle();
+    expect(find.text('灯已关闭，保留亮度与色温'), findsOneWidget);
+    expect(find.text('灯光输出保护已触发'), findsNothing);
+
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备设置'));
+    await tester.pumpAndSettle();
+    for (final label in ['设备访问与开发', '局域网管理', '开发者模式', 'PD 状态', '15 V']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    for (final label in ['蓝牙设备管理', 'Wi-Fi 网络', '蓝牙绑定', '供电与限亮', '供电协议']) {
+      expect(find.text(label), findsNothing);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('保存 BLE 模式及模拟偏好', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 420));
@@ -127,6 +272,8 @@ void main() {
     await tester.tap(find.byTooltip('设备管理'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('玄晖 · 卧室台灯'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备设置'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('功率与亮度'));
     await tester.pumpAndSettle();
@@ -484,8 +631,23 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(tabRect.bottom));
       await tester.tap(destination);
       await tester.pumpAndSettle();
-      expect(content(page), findsOneWidget);
       expect(tester.widget<TabBar>(tabs).controller!.index, page.index);
+    }
+    expect(tester.widget<TabBar>(tabs).tabs, hasLength(2));
+    expect(find.text('网络与维护'), findsNothing);
+    for (final section in DeviceSetting.values) {
+      final item = find.byKey(ValueKey(section));
+      expect(tester.getRect(item).top, greaterThan(tabRect.bottom));
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey<(String?, DeviceSetting)>((address, section))),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TabBar>(tabs).controller!.index,
+        DevicePage.settings.index,
+      );
     }
 
     await tester.tap(preferences);
@@ -527,7 +689,7 @@ void main() {
     );
   });
 
-  testWidgets('字号放大后可以用键盘浏览和选中超出视窗的灯具标签', (tester) async {
+  testWidgets('字号放大后设备设置分组自动换行且可用键盘选择', (tester) async {
     await tester.binding.setSurfaceSize(const Size(680, 440));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     tester.platformDispatcher.textScaleFactorTestValue = 2;
@@ -540,9 +702,11 @@ void main() {
     await tester.tap(find.byTooltip('设备管理'));
     await tester.pumpAndSettle();
 
-    final homeKit = find.byKey(const ValueKey(DevicePage.homeKit));
-    final firmware = find.byKey(const ValueKey(DevicePage.firmware));
-    expect(firmware.hitTestable(), findsNothing);
+    await tester.tap(find.text('设备设置'));
+    await tester.pumpAndSettle();
+    final homeKit = find.text('智能家居');
+    final firmware = find.text('固件更新');
+    expect(firmware.hitTestable(), findsOneWidget);
     Focus.of(tester.element(homeKit)).requestFocus();
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -554,7 +718,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.widget<TabBar>(find.byType(TabBar)).controller!.index,
-      DevicePage.firmware.index,
+      DevicePage.settings.index,
+    );
+    expect(
+      tester
+          .widget<DeskButton>(
+            find.byKey(const ValueKey(DeviceSetting.firmware)),
+          )
+          .accent,
+      isTrue,
     );
     expect(tester.takeException(), isNull);
   });

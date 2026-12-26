@@ -16,18 +16,49 @@ Tone linkTone(LampController controller) {
   return controller.current?.online == true ? Tone.warning : Tone.error;
 }
 
-DeskStatus lampListStatus(DesktopLamp device, {bool compact = false}) {
+Widget lampListStatus(
+  LampController controller,
+  DesktopLamp device, {
+  bool compact = false,
+}) {
+  final active = controller.current == device;
+  final transport = device.isBle ? 'BLE' : 'LAN';
+  final dual =
+      !active &&
+      device.deviceId != null &&
+      controller
+          .routesFor(device)
+          .any((d) => d.isBle != device.isBle && !d.bleBondLost);
   final (label, tone) = switch (device) {
+    _ when controller.routeUnavailable(device) => (
+      controller.missingRouteLabel,
+      Tone.warning,
+    ),
+    _ when dual => ('LAN / BLE', Tone.neutral),
+    _ when active && !controller.connected && controller.reconnecting => (
+      '$transport 重连中',
+      Tone.info,
+    ),
+    _ when device.bleBondLost => ('BLE 配对失效', Tone.warning),
     _ when device.isBle && !device.online => ('BLE 已断开', Tone.neutral),
     _ when device.isBle => (compact ? 'BLE' : 'BLE 已连接', Tone.success),
     _ when !device.online => ('离线', Tone.error),
-    _ when !device.configured && !compact => ('待配网', Tone.info),
+    _ when !device.demo && device.signedIn => (
+      compact ? 'LAN' : 'LAN 已连接',
+      device.powerUnset ? Tone.warning : Tone.success,
+    ),
+    _ when !device.configured && !compact => ('LAN 待配网', Tone.info),
     _ when device.powerUnset => ('待配置功率', Tone.warning),
     _ when device.demo => ('模拟', Tone.warning),
-    _ when device.signedIn => (compact ? 'LAN' : 'LAN 已连接', Tone.success),
     _ => ('待登录', Tone.warning),
   };
-  return DeskStatus(label, tone: tone);
+  final mac = device.macAddress;
+  if (mac == null) return DeskStatus(label, tone: tone);
+  final suffix = device.deviceId!.substring(8).toUpperCase();
+  return Tooltip(
+    message: '${device.name} · $mac\n${device.address}',
+    child: DeskStatus('$label · $suffix', tone: tone),
+  );
 }
 
 String supplyLabel(LampState? lamp) {
@@ -430,7 +461,7 @@ class _ConnectionPreferenceControlsState
           ),
           const SizedBox(height: 8),
           Text(
-            '自动模式可添加局域网和蓝牙灯具。登录设备管理员后可配置功率和网络。',
+            '为同一盏灯添加 LAN 和蓝牙后，自动模式优先使用 LAN。LAN 不可用时切换到蓝牙，恢复后自动切回。可选择「仅 LAN」手动登录。',
             style: t.type(12, color: t.secondary),
           ),
           if (_mode == LinkMode.ble && !_demo) ...[
@@ -561,7 +592,7 @@ class _QuickPanelState extends State<QuickPanel> {
   Widget build(BuildContext context) {
     const t = DeskTokens();
     final current = controller.current;
-    final devices = controller.devices;
+    final devices = controller.visibleLamps;
     final hasPicker = devices.length > 1;
     final showPicker = hasPicker && _expanded;
     return Material(
@@ -789,7 +820,7 @@ class _QuickPanelState extends State<QuickPanel> {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            lampListStatus(device, compact: true),
+                            lampListStatus(controller, device, compact: true),
                           ],
                         ),
                       ),
@@ -804,17 +835,29 @@ class _QuickPanelState extends State<QuickPanel> {
   }
 
   Widget _feedback(DeskTokens t, DesktopLamp? current) {
-    final lamp = controller.lamp;
-    final offline = current?.online == false;
+    final lamp = current?.supply;
+    final showBleSupply =
+        controller.connected &&
+        lamp?.on == true &&
+        lamp?.supplyKind != SupplyKind.unavailable;
+    final offline = current?.online == false && !controller.missingRoute;
     final canUseSavedPassword =
         current != null &&
-        !current.isBle &&
+        !controller.missingRoute &&
         current.online &&
-        current.configured &&
-        !current.signedIn &&
+        (current.isBle
+            ? controller.supportsManagement &&
+                  current.status['admin_set'] == true
+            : current.requiresLogin) &&
+        !controller.adminAvailable &&
         current.hasSavedPassword;
     final error = controller.error;
     final (message, tone, icon) = switch ((error, controller.operation)) {
+      _ when controller.missingRoute => (
+        controller.lightMessage,
+        Tone.warning,
+        Icons.info_outline_rounded,
+      ),
       _ when _retrying => ('正在重试连接…', Tone.info, Icons.sync_rounded),
       _ when offline && controller.usingBle && controller.reconnecting => (
         controller.lightMessage,
@@ -833,7 +876,7 @@ class _QuickPanelState extends State<QuickPanel> {
         Tone.neutral,
         Icons.info_outline_rounded,
       ),
-      _ when current.isBle => (
+      _ when current.isBle && !showBleSupply => (
         controller.lightMessage,
         controller.connected ? Tone.success : Tone.info,
         Icons.bluetooth_rounded,

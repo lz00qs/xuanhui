@@ -8,22 +8,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ble_views.dart';
-import 'credential_store.dart';
 import 'design.dart';
 import 'desktop_controls.dart';
 import 'lamp_connection.dart';
 import 'lamp_controller.dart';
 import 'management_sections.dart';
+import 'quick_pairing.dart';
 
 enum DevicePage {
   overview('设备概览'),
-  power('功率与亮度'),
-  network('网络与维护'),
-  homeKit('智能家居'),
-  firmware('固件更新'),
+  settings('设备设置'),
   preferences('本机设置');
 
   const DevicePage(this.label);
+  final String label;
+}
+
+enum DeviceSetting {
+  general('通用'),
+  network('网络'),
+  bluetooth('蓝牙'),
+  power('功率与亮度'),
+  homeKit('智能家居'),
+  firmware('固件更新');
+
+  const DeviceSetting(this.label);
   final String label;
 }
 
@@ -105,21 +114,20 @@ class _ManagementViewState extends State<_ManagementView>
     with SingleTickerProviderStateMixin {
   static const double _headerHeight = 40;
   static const double _sidebarWidth = 192;
-  static const _lampPages = [
-    DevicePage.overview,
-    DevicePage.power,
-    DevicePage.network,
-    DevicePage.homeKit,
-    DevicePage.firmware,
-  ];
+  static const _lampPages = [DevicePage.overview, DevicePage.settings];
 
   late DevicePage _page;
+  DeviceSetting _section = DeviceSetting.general;
   late final TabController _tabs;
 
   @override
   void initState() {
     super.initState();
     _page = widget.initialPage;
+    if (_page == DevicePage.settings &&
+        widget.controller.current?.powerUnset == true) {
+      _section = DeviceSetting.power;
+    }
     _tabs = TabController(
       length: _lampPages.length,
       initialIndex: _page == DevicePage.preferences
@@ -135,16 +143,22 @@ class _ManagementViewState extends State<_ManagementView>
     super.dispose();
   }
 
-  void _setPage(DevicePage page) {
-    if (page == _page) return;
-    setState(() => _page = page);
+  void _setPage(
+    DevicePage page, [
+    DeviceSetting section = DeviceSetting.general,
+  ]) {
+    if (page == _page && section == _section) return;
+    setState(() {
+      _page = page;
+      _section = section;
+    });
     if (page != DevicePage.preferences) {
       _tabs.animateTo(_lampPages.indexOf(page));
     }
   }
 
-  void _go(DevicePage page) {
-    _setPage(page);
+  void _go(DevicePage page, [DeviceSetting section = DeviceSetting.general]) {
+    _setPage(page, section);
     if (page != DevicePage.preferences) {
       unawaited(widget.controller.refresh(details: true));
     }
@@ -154,6 +168,52 @@ class _ManagementViewState extends State<_ManagementView>
     if (await showBlePicker(context, widget.controller) && mounted) {
       _setPage(DevicePage.overview);
     }
+  }
+
+  Future<void> _pairLan(DesktopLamp source) async {
+    final c = widget.controller;
+    final target = await c.identifyPairedLan(source);
+    if (target == null) return;
+    try {
+      if (!mounted || c.current != source) return;
+      if (target.signedIn) {
+        await c.activate(target);
+      } else {
+        await _login(target);
+      }
+    } finally {
+      if (!c.devices.contains(target)) target.session?.close();
+    }
+  }
+
+  Widget _withLanShortcut(DesktopLamp source, Widget child) {
+    final c = widget.controller;
+    if (_section != DeviceSetting.network ||
+        !source.isBle ||
+        !c.canPairOtherRoute(source)) {
+      return child;
+    }
+    final disabled = source.status['lan_enabled'] == false;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DeskCard(
+          child: QuickPairRow(
+            c,
+            hint: disabled
+                ? '请先在「通用」中启用局域网管理。'
+                : !source.configured
+                ? '请先将灯具连接到 Wi-Fi，再添加本机的 LAN 连接。'
+                : '请将电脑和灯具连接到同一局域网。配对后优先使用 LAN。',
+            onPair: disabled || !source.configured
+                ? null
+                : () => _pairLan(source),
+          ),
+        ),
+        const SizedBox(height: 12),
+        child,
+      ],
+    );
   }
 
   Future<void> _add() async {
@@ -174,16 +234,11 @@ class _ManagementViewState extends State<_ManagementView>
     }
     if (!device.requiresLogin) {
       if (await widget.controller.activate(device) && mounted) {
-        _go(DevicePage.network);
+        _go(DevicePage.settings, DeviceSetting.network);
       }
     } else if (device.signedIn && !device.demo) {
       if (await widget.controller.activate(device) && mounted) {
         _go(DevicePage.overview);
-      }
-    } else if (device.hasSavedPassword &&
-        await widget.controller.activateWithSavedPassword(device)) {
-      if (mounted) {
-        _go(device.powerUnset ? DevicePage.power : DevicePage.overview);
       }
     } else {
       final connected = await _login(device);
@@ -193,35 +248,58 @@ class _ManagementViewState extends State<_ManagementView>
         device.session?.close();
       }
       if (connected && mounted) {
-        _go(device.powerUnset ? DevicePage.power : DevicePage.overview);
+        _go(
+          device.powerUnset ? DevicePage.settings : DevicePage.overview,
+          DeviceSetting.power,
+        );
       }
     }
   }
 
   Future<bool> _login(DesktopLamp device) async {
     if (!mounted) return false;
+    final c = widget.controller;
+    final source = c.current;
+    if (c.canReusePassword(device) &&
+        (!device.isBle || device.status['admin_set'] == true)) {
+      if (await c.activateWithSavedPassword(device)) return true;
+      // A transient connection error or rate limit isn't a password error.
+      if (!mounted || c.current != source || c.canReusePassword(device)) {
+        return false;
+      }
+    }
     return await showDialog<bool>(
           context: context,
           useRootNavigator: false,
-          builder: (_) => _LoginDialog(widget.controller, device),
+          builder: (_) => _LoginDialog(c, device),
         ) ==
         true;
   }
 
-  Future<void> _confirmRemove(DesktopLamp device) async {
-    if (device.demo || widget.controller.busy || !mounted) return;
-    final hostname = device.status['hostname']?.toString();
+  Future<void> _confirmRemove(DesktopLamp lamp) async {
+    if (lamp.demo || widget.controller.busy || !mounted) return;
+    // Keep the exact route chosen in the dialog even if LAN recovers while
+    // it is open and the sidebar starts showing a different connection.
+    final routes = widget.controller.routesFor(lamp);
+    final merged = routes.length > 1;
+    final sharesPassword = widget.controller.sharesCredential(lamp);
+    final hostname = lamp.status['hostname']?.toString();
     final identity = [
-      device.name,
-      device.address,
-      if (hostname != null && hostname.isNotEmpty && hostname != device.address)
-        hostname,
+      lamp.name,
+      if (merged)
+        lamp.macAddress!
+      else ...[
+        lamp.address,
+        if (hostname != null && hostname.isNotEmpty && hostname != lamp.address)
+          hostname,
+      ],
     ].join(' · ');
-    final accepted = await showDialog<bool>(
+    final device = await showDialog<DesktopLamp>(
       context: context,
       useRootNavigator: false,
       builder: (context) => AlertDialog(
-        title: const Text('移除灯具'),
+        title: Text(merged ? '移除连接' : '移除灯具'),
+        scrollable: true,
         content: SizedBox(
           width: 380,
           child: Column(
@@ -230,25 +308,55 @@ class _ManagementViewState extends State<_ManagementView>
             children: [
               Caption(identity),
               const SizedBox(height: 8),
-              Notice(
-                '仅从本机列表移除',
-                device.isBle ? '移除后将断开本机的蓝牙连接。系统配对记录和灯具配置仍会保留。' : '此操作会结束本机对该灯具的登录会话、清除本机保存的密码并将其移出列表，不会重置灯具自身的 Wi-Fi、功率或 HomeKit 配置。',
-                tone: Tone.warning,
-              ),
+              if (merged) ...[
+                const Text('选择要从本机移除的连接。其余连接、已保存的管理密码和灯具配置会保留。'),
+                for (final route in routes) ...[
+                  const Divider(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(route.address),
+                            Caption(
+                              route.isBle ? '断开蓝牙，保留系统配对记录。' : '移除此局域网地址。',
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      DeskButton(
+                        route.isBle ? '移除蓝牙连接' : '移除 LAN 连接',
+                        danger: true,
+                        onPressed: () => Navigator.pop(context, route),
+                      ),
+                    ],
+                  ),
+                ],
+              ] else
+                Notice(
+                  '仅从本机列表移除',
+                  sharesPassword
+                      ? '其他连接和已保存的管理密码将保留。'
+                      : '此操作将移除灯具并清除本机保存的管理密码。系统蓝牙配对和灯具配置将保留。',
+                  tone: Tone.warning,
+                ),
             ],
           ),
         ),
         actions: [
-          DeskButton('取消', onPressed: () => Navigator.pop(context, false)),
-          DeskButton(
-            '确认移除',
-            danger: true,
-            onPressed: () => Navigator.pop(context, true),
-          ),
+          DeskButton('取消', onPressed: () => Navigator.pop(context)),
+          if (!merged)
+            DeskButton(
+              '确认移除',
+              danger: true,
+              onPressed: () => Navigator.pop(context, lamp),
+            ),
         ],
       ),
     );
-    if (accepted != true || !mounted) return;
+    if (device == null || !mounted) return;
     final wasCurrent = widget.controller.current == device;
     final removed = await widget.controller.remove(device);
     if (!mounted ||
@@ -258,18 +366,17 @@ class _ManagementViewState extends State<_ManagementView>
       return;
     }
     final next = widget.controller.current;
-    _setPage(
-      next == null || next.isBle || next.requiresLogin
-          ? DevicePage.overview
-          : DevicePage.network,
-    );
+    if (next == null || next.isBle || next.requiresLogin) {
+      _setPage(DevicePage.overview);
+    } else {
+      _setPage(DevicePage.settings, DeviceSetting.network);
+    }
   }
 
   Future<void> _connectCurrent({bool afterWifiChange = false}) async {
     final controller = widget.controller;
-    if (controller.bleOnly ||
-        controller.preferences.demo &&
-            controller.preferences.mode == LinkMode.ble) {
+    if (controller.preferences.demo &&
+        controller.preferences.mode == LinkMode.ble) {
       await controller.updatePreferences(
         LinkMode.lan,
         controller.preferences.demo,
@@ -277,24 +384,26 @@ class _ManagementViewState extends State<_ManagementView>
     }
     if (!mounted) return;
     final device = controller.current;
-    if (device == null || device.isBle) {
+    if (device == null) {
       await _add();
+    } else if (device.isBle) {
+      if (controller.connected) await controller.refreshManagement();
     } else {
       await controller.refresh(details: true);
-      if (!mounted) return;
+      if (!mounted || controller.current != device) return;
       if (afterWifiChange &&
           !device.demo &&
           !device.online &&
           device.host.endsWith('.local') &&
           device.host != device.address) {
-        final target = await controller.identify(device.host);
+        final target = await controller.identify(
+          device.host,
+          expectedDeviceId: device.deviceId,
+        );
         if (!mounted) return;
         if (target != null && target.host == device.host) {
           if (target.requiresLogin && !target.signedIn) {
-            final ok =
-                (target.hasSavedPassword &&
-                    await controller.activateWithSavedPassword(target)) ||
-                await _login(target);
+            final ok = await _login(target);
             if (!ok && !controller.devices.contains(target)) {
               target.session?.close();
             }
@@ -306,11 +415,7 @@ class _ManagementViewState extends State<_ManagementView>
         }
       }
       if (device.online && !device.signedIn && device.requiresLogin) {
-        if (device.hasSavedPassword &&
-            await controller.activateWithSavedPassword(device)) {
-          return;
-        }
-        if (mounted) await _login(device);
+        await _login(device);
       }
     }
   }
@@ -333,12 +438,22 @@ class _ManagementViewState extends State<_ManagementView>
                 _header(t, controller),
                 if (device != null && _page != DevicePage.preferences)
                   _lampTabs(t),
+                if (device != null && _page == DevicePage.settings)
+                  _settingsBar(),
                 Expanded(
                   child: SingleChildScrollView(
-                    key: ValueKey((
-                      _page == DevicePage.preferences ? null : device?.address,
-                      _page,
-                    )),
+                    // The selected page belongs to the lamp across handoffs.
+                    key: _page == DevicePage.settings
+                        ? ValueKey((
+                            device?.deviceId ?? device?.address,
+                            _section,
+                          ))
+                        : ValueKey((
+                            _page == DevicePage.preferences
+                                ? null
+                                : device?.deviceId ?? device?.address,
+                            _page,
+                          )),
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -383,13 +498,41 @@ class _ManagementViewState extends State<_ManagementView>
     ],
   );
 
+  Widget _settingsBar() => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final section in DeviceSetting.values)
+          Semantics(
+            selected: section == _section,
+            child: Padding(
+              // Match the horizontal insets of the two DeskButton styles.
+              padding: EdgeInsets.symmetric(
+                horizontal: section == _section ? 0 : 4,
+              ),
+              child: DeskButton(
+                section.label,
+                key: ValueKey(section),
+                accent: section == _section,
+                quiet: section != _section,
+                onPressed: () => _go(DevicePage.settings, section),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
   Widget _sidebar(DeskTokens t, LampController controller) {
-    final hasDevices = controller.devices.isNotEmpty;
+    final lamps = controller.visibleLamps;
+    final hasDevices = lamps.isNotEmpty;
     final heading = Row(
       children: [
         Expanded(
           child: Text(
-            '我的灯具 (${controller.devices.length})',
+            '我的灯具 (${lamps.length})',
             style: t.type(11, color: t.secondary, weight: FontWeight.w600),
           ),
         ),
@@ -405,23 +548,24 @@ class _ManagementViewState extends State<_ManagementView>
       primary: false,
       shrinkWrap: !scrollable,
       physics: scrollable ? null : const NeverScrollableScrollPhysics(),
-      itemCount: controller.devices.length,
+      itemCount: lamps.length,
       separatorBuilder: (_, _) => const SizedBox(height: 4),
       itemBuilder: (context, index) {
-        final device = controller.devices[index];
+        final device = lamps[index];
         return _LampListItem(
-          key: ValueKey(device.address),
+          key: ValueKey(device.macAddress ?? device.address),
           device: device,
+          status: lampListStatus(controller, device),
           selected:
               controller.current == device && _page != DevicePage.preferences,
           busy: controller.busy,
           onSelect: () {
             controller.select(device);
-            _go(
-              device.isBle || device.requiresLogin
-                  ? DevicePage.overview
-                  : DevicePage.network,
-            );
+            if (device.isBle || device.requiresLogin) {
+              _go(DevicePage.overview);
+            } else {
+              _go(DevicePage.settings, DeviceSetting.network);
+            }
           },
           onRemove: () => unawaited(_confirmRemove(device)),
           onOpenPreferences: () => _go(DevicePage.preferences),
@@ -657,97 +801,151 @@ class _ManagementViewState extends State<_ManagementView>
         ),
       );
     }
-    if (_page == DevicePage.overview) {
-      if (device.isBle) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BleOverview(controller),
-            if (controller.supportsManagement) ...[
-              const SizedBox(height: 12),
-              DeviceAccessCard(controller, key: ValueKey(device.address)),
-            ],
-            if (controller.adminAvailable && device.status['ble'] == true) ...[
-              const SizedBox(height: 12),
-              PairingCard(
-                controller,
-                key: ValueKey(('pairing', device.address)),
-              ),
-            ],
-          ],
-        );
-      }
-      return OverviewPage(
-        controller,
-        openPower: () => _go(DevicePage.power),
-        connect: _connectCurrent,
-      );
-    }
-    if (device.isBle && _page == DevicePage.firmware) {
-      return BleFirmwareCard(controller, key: ValueKey(device.address));
-    }
-    final firstSetup =
-        _page == DevicePage.network &&
-        !device.isBle &&
-        !device.requiresLogin &&
-        !controller.bleOnly;
-    if (device.isBle &&
-        controller.supportsManagement &&
-        !controller.adminAvailable) {
-      return DeviceAccessCard(controller, key: ValueKey(device.address));
-    }
-    if (!controller.adminAvailable && !firstSetup) {
+    if (controller.missingRoute) {
       return DeskCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Notice(
-              device.isBle ||
-                      controller.bleOnly ||
-                      controller.linkLabel == '模拟 · BLE'
-                  ? '设备管理需要 LAN'
-                  : '连接并登录设备',
-              device.isBle
-                  ? '请连接灯具所在的局域网，添加或选择对应的 LAN 灯具并登录。'
-                  : '连接灯具所在的局域网后可继续当前配置。',
-              tone: Tone.warning,
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: DeskButton(
-                device.isBle
-                    ? controller.bleOnly
-                          ? '切换至 LAN →'
-                          : '添加局域网灯具 →'
-                    : '连接 LAN →',
-                primary: true,
-                onPressed: controller.busy ? null : _connectCurrent,
-              ),
-            ),
-          ],
+        child: sectionTitle(
+          controller.lightMessage,
+          trailing: DeskButton(
+            '切换到自动模式',
+            primary: true,
+            onPressed: controller.busy
+                ? null
+                : () => controller.updatePreferences(LinkMode.automatic, false),
+          ),
         ),
       );
     }
-    final key = ValueKey(device.address);
-    return switch (_page) {
-      DevicePage.power =>
+    Future<void> connect() async {
+      if (!device.isBle) return _connectCurrent();
+      if (mounted &&
+          controller.current == device &&
+          controller.supportsManagement) {
+        await _login(device);
+      }
+    }
+
+    if (_page == DevicePage.overview) {
+      return OverviewPage(controller, connect: connect);
+    }
+    final key = ValueKey(device.deviceId ?? device.address);
+    final firstSetup =
+        _section == DeviceSetting.network &&
+        !device.isBle &&
+        !device.requiresLogin &&
+        !controller.bleOnly;
+    final editable =
+        !firstSetup &&
+        device.deviceId != null &&
+        (_section == DeviceSetting.general ||
+            _section == DeviceSetting.network ||
+            _section == DeviceSetting.power);
+    if (!controller.adminAvailable &&
+        !firstSetup &&
+        _section != DeviceSetting.firmware) {
+      if (device.demo) {
+        return DeskButton('切换至 LAN', onPressed: connect);
+      }
+      final login = _withLanShortcut(
+        device,
+        DeviceLoginCard(controller, device, connect: connect, title: '设备管理'),
+      );
+      if (editable &&
+          device.isBle &&
+          !device.bleBondLost &&
+          !device.autoLoginPaused &&
+          controller.reconnecting &&
+          controller.preferences.mode == LinkMode.automatic &&
+          controller.hasSavedOtherRoute(device)) {
+        return _SettingsEditor(login, connecting: true);
+      }
+      return login;
+    }
+    final page = switch (_section) {
+      DeviceSetting.general => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DeviceNameCard(controller, key: ValueKey(('name', key.value))),
+          if (controller.supportsManagement) ...[
+            const SizedBox(height: 12),
+            DeviceAccessCard(
+              controller,
+              key: ValueKey(device.address),
+              showBluetooth: false,
+            ),
+          ],
+        ],
+      ),
+      DeviceSetting.bluetooth =>
+        device.status['ble'] == true
+            ? PairingCard(
+                controller,
+                key: ValueKey(device.address),
+                connection: BluetoothConnection(controller),
+              )
+            : const Notice('蓝牙暂不可用', '当前固件未提供蓝牙管理功能。'),
+      DeviceSetting.power =>
         device.powerConfig == null
             ? const Notice('功率与亮度暂不可用', '当前固件未提供这项设备配置。')
             : PowerPage(controller, key: key, onQuick: widget.onQuick),
-      DevicePage.network => NetworkPage(
-        controller,
-        key: key,
-        onReconnect: () => _connectCurrent(afterWifiChange: true),
+      DeviceSetting.network => _withLanShortcut(
+        device,
+        NetworkPage(
+          controller,
+          key: key,
+          onReconnect: () => _connectCurrent(afterWifiChange: true),
+        ),
       ),
-      DevicePage.homeKit =>
+      DeviceSetting.homeKit =>
         device.status['homekit'] != true
             ? const Notice('智能家居暂不可用', '当前固件未提供 HomeKit 服务。')
             : HomeKitPage(controller, key: key),
-      DevicePage.firmware => FirmwarePage(controller, key: key),
-      _ => const SizedBox.shrink(),
+      DeviceSetting.firmware => FirmwarePage(
+        controller,
+        key: key,
+        connect: connect,
+      ),
     };
+    return editable ? _SettingsEditor(page) : page;
   }
+}
+
+// The surrounding scroll view is keyed by full MAC and settings section.
+// Keep only its last authorized editor while the fallback link opens. A
+// failed login, a different lamp or leaving this section disposes the draft.
+class _SettingsEditor extends StatefulWidget {
+  const _SettingsEditor(this.child, {this.connecting = false});
+  final Widget child;
+  final bool connecting;
+
+  @override
+  State<_SettingsEditor> createState() => _SettingsEditorState();
+}
+
+class _SettingsEditorState extends State<_SettingsEditor> {
+  Widget? _draft;
+
+  @override
+  void didUpdateWidget(_SettingsEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.connecting) {
+      _draft = null;
+    } else if (!oldWidget.connecting) {
+      _draft = oldWidget.child;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Visibility(
+        visible: _draft == null,
+        maintainState: true,
+        child: _draft ?? widget.child,
+      ),
+      if (_draft != null) widget.child,
+    ],
+  );
 }
 
 class _WindowDragArea extends StatefulWidget {
@@ -815,6 +1013,7 @@ class _LampListItem extends StatefulWidget {
   const _LampListItem({
     super.key,
     required this.device,
+    required this.status,
     required this.selected,
     required this.busy,
     required this.onSelect,
@@ -823,6 +1022,7 @@ class _LampListItem extends StatefulWidget {
   });
 
   final DesktopLamp device;
+  final Widget status;
   final bool selected;
   final bool busy;
   final VoidCallback onSelect;
@@ -969,7 +1169,7 @@ class _LampListItemState extends State<_LampListItem> {
                               maxLines: 1,
                               style: t.type(12, weight: FontWeight.w600),
                             ),
-                            lampListStatus(device),
+                            widget.status,
                           ],
                         ),
                       ),
@@ -1218,6 +1418,9 @@ class _LoginDialog extends StatefulWidget {
 
 class _LoginDialogState extends State<_LoginDialog> {
   final _password = TextEditingController();
+  final _confirmation = TextEditingController();
+  late final _adminSet = widget.device.status['admin_set'];
+  bool get _create => widget.device.isBle && _adminSet == false;
   bool _remember = true;
   bool _saving = false;
   String? _error;
@@ -1225,19 +1428,38 @@ class _LoginDialogState extends State<_LoginDialog> {
   void dispose() {
     _password.clear();
     _password.dispose();
+    _confirmation.clear();
+    _confirmation.dispose();
     super.dispose();
   }
 
   Future<void> _login() async {
+    final c = widget.controller;
+    final device = widget.device;
+    // LAN can recover while the user is typing. Never submit a Bluetooth
+    // password to another lamp or change a login into a first-time setup.
+    if (device.isBle &&
+        (c.current != device ||
+            !c.supportsManagement ||
+            device.status['admin_set'] != _adminSet)) {
+      setState(() => _error = '连接或管理员状态已变化，请返回设备概览重试。');
+      return;
+    }
+    if (_create && _password.text != _confirmation.text) {
+      setState(() => _error = '两次输入的管理密码不一致');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
-    final ok = await widget.controller.activate(
-      widget.device,
-      password: _password.text,
-      remember: _remember,
-    );
+    final ok = device.isBle
+        ? await c.loginBleManager(_password.text, remember: _remember)
+        : await c.activate(
+            device,
+            password: _password.text,
+            remember: _remember,
+          );
     if (!mounted) return;
     if (ok) {
       _password.clear();
@@ -1252,20 +1474,18 @@ class _LoginDialogState extends State<_LoginDialog> {
 
   @override
   Widget build(BuildContext context) {
-    const t = DeskTokens();
     final device = widget.device;
     final version = device.status['version']?.toString();
     final hostname = device.status['hostname']?.toString();
     final identity = [
       device.name,
-      device.address,
+      device.macAddress ?? device.address,
       if (hostname != null && hostname.isNotEmpty && hostname != device.address)
         hostname,
       if (version != null && version.isNotEmpty) version,
     ].join(' · ');
-    final storeName = credentialStorageLabel();
     return AlertDialog(
-      title: const Text('设备登录'),
+      title: Text(_create ? '创建管理员' : '设备登录'),
       content: SizedBox(
         width: 400,
         child: SingleChildScrollView(
@@ -1274,48 +1494,36 @@ class _LoginDialogState extends State<_LoginDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Caption(identity),
+              if (_create) ...[
+                const SizedBox(height: 8),
+                const Caption('设置 8–64 字节的设备管理密码，局域网和蓝牙共用。'),
+              ],
               const SizedBox(height: 8),
               SecretField(
-                label: '设备管理密码',
+                label: _create ? '设置设备管理密码' : '设备管理密码',
                 controller: _password,
                 enabled: !_saving,
-                onSubmitted: _saving ? null : _login,
+                onSubmitted: _saving || _create ? null : _login,
               ),
-              if (!device.demo) ...[
+              if (_create) ...[
                 const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: t.box(color: t.subtle, radius: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('记住此设备密码'),
-                            Caption(
-                              _remember
-                                  ? '保存到$storeName，重启或会话过期时自动重登，可在设备页面清除'
-                                  : '仅保留在当前连接内存中，退出应用后需重新输入',
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      DeskToggle(
-                        value: _remember,
-                        label: '记住此设备密码',
-                        onChanged: _saving
-                            ? null
-                            : (value) => setState(() => _remember = value),
-                      ),
-                    ],
-                  ),
+                SecretField(
+                  label: '确认管理密码',
+                  controller: _confirmation,
+                  enabled: !_saving,
+                  onSubmitted: _saving ? null : _login,
                 ),
-              ] else ...[
+              ],
+              if (!device.demo &&
+                  (!device.isBle || device.deviceId != null)) ...[
+                const SizedBox(height: 8),
+                RememberPassword(
+                  value: _remember,
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _remember = value),
+                ),
+              ] else if (device.demo) ...[
                 const SizedBox(height: 8),
                 const Notice('模拟设备', '演示灯具可以直接登录。'),
               ],
@@ -1333,7 +1541,11 @@ class _LoginDialogState extends State<_LoginDialog> {
           onPressed: _saving ? null : () => Navigator.pop(context, false),
         ),
         DeskButton(
-          _saving ? '正在登录…' : '登录并管理 →',
+          _saving
+              ? '正在登录…'
+              : _create
+              ? '创建管理员并登录'
+              : '登录并管理 →',
           primary: true,
           onPressed: _saving ? null : _login,
         ),
