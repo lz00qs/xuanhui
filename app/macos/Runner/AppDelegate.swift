@@ -77,7 +77,8 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     statusItem = item
-    let symbol = NSImage(systemSymbolName: "lightbulb", accessibilityDescription: "玄晖")
+    let symbol = NSImage(named: "XuanHuiMenu")
+    symbol?.accessibilityDescription = "玄晖"
     symbol?.isTemplate = true
     item.button?.image = symbol
     item.button?.toolTip = "玄晖"

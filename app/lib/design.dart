@@ -185,8 +185,6 @@ class Glyph extends StatelessWidget {
     'error': Size(16, 16),
     'info': Size(16, 16),
     'warning': Size(16, 16),
-    'bulb_on': Size(16, 16),
-    'bulb_off': Size(16, 16),
     'eye': Size(16, 16),
     'eye_off': Size(16, 16),
     'file': Size(16, 16),
@@ -218,6 +216,19 @@ class Glyph extends StatelessWidget {
           : ColorFilter.mode(tint!, BlendMode.srcIn),
       excludeFromSemantics: true,
     );
+  }
+}
+
+class LampIcon extends StatelessWidget {
+  const LampIcon({super.key, this.size, this.color});
+
+  final double? size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    return Glyph('lamp', size: size ?? theme.size, tint: color ?? theme.color);
   }
 }
 

@@ -1152,11 +1152,8 @@ class _LampListItemState extends State<_LampListItem> {
                           color: t.control,
                           borderRadius: BorderRadius.circular(7),
                         ),
-                        child: Icon(
-                          Icons.lightbulb_outline_rounded,
-                          size: 15,
-                          color: t.secondary,
-                        ),
+                        alignment: Alignment.center,
+                        child: LampIcon(size: 16, color: t.secondary),
                       ),
                       const SizedBox(width: 7),
                       Expanded(

@@ -655,11 +655,8 @@ class _QuickPanelState extends State<QuickPanel> {
                                 width: 32,
                                 height: 32,
                                 decoration: t.box(color: t.control, radius: 8),
-                                child: Icon(
-                                  Icons.lightbulb_outline_rounded,
-                                  size: 16,
-                                  color: t.secondary,
-                                ),
+                                alignment: Alignment.center,
+                                child: LampIcon(size: 18, color: t.secondary),
                               ),
                               const SizedBox(width: 4),
                               Expanded(

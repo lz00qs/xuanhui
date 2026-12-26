@@ -405,11 +405,7 @@ class _MobileConsoleState extends State<MobileConsole>
           selectedIndex: tab,
           onDestinationSelected: _go,
           destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.lightbulb_outline_rounded),
-              selectedIcon: Icon(Icons.lightbulb_rounded),
-              label: '灯光',
-            ),
+            NavigationDestination(icon: LampIcon(), label: '灯光'),
             NavigationDestination(
               icon: Icon(Icons.devices_rounded),
               label: '设备',
@@ -601,11 +597,7 @@ class _Halo extends StatelessWidget {
                     ),
                   ),
                   if (onToggle == null)
-                    Icon(
-                      Icons.lightbulb_outline_rounded,
-                      size: 62,
-                      color: color,
-                    )
+                    LampIcon(size: 62, color: color)
                   else
                     IconButton.filled(
                       tooltip: on ? '关灯' : '开灯',
