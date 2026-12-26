@@ -5,12 +5,14 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ble-control.h"
 
 // Each link owns at most one request. While queued, HTTPD has a second
 // reference. A new link can never observe a reply for a recycled handle.
 enum { XH_MANAGEMENT_LIMIT = 1024, XH_REPLY_LIMIT = 8192 };
 typedef struct {
     uint64_t scope;
+    char peer_id[XH_BLE_PEER_ID_SIZE]; // From the trusted link, never from JSON.
     atomic_uint refs;
     atomic_bool done;
     uint16_t id, total, received, sent;

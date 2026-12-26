@@ -451,18 +451,20 @@ function showHomeKit() {
         const status=h.failed?tr("服务启动异常", "Startup failed"):!h.enabled?tr("已停用", "Disabled"):!ready?tr("等待连接 Wi-Fi", "Waiting for Wi-Fi"):h.paired?tr("已配对", "Paired"):tr("等待配对", "Ready to pair");
         panel.innerHTML=`<div class="panel"><div class="line"><span>${tr("启用 HomeKit", "Enable HomeKit")}</span>`+
             `<button id="hk-toggle" role="switch" aria-label="${tr("启用 HomeKit", "Enable HomeKit")}" aria-checked="${h.enabled}"></button></div>`+
-            pair(tr("设备", "Device"),h.instance || h.name,"name")+pair(tr("状态", "Status"),status,h.failed?"amber":"cyan")+
+            pair(tr("配件名称", "Accessory name"),h.instance || h.name,"name")+pair(tr("状态", "Status"),status,h.failed?"amber":"cyan")+
             (ready && h.paired?pair(tr("控制器", "Controller"),h.sessions?tr("已连接", "Connected"):tr("未连接", "Disconnected"),"name"):"")+'</div>';
-        const nextLanguage=h.language==="en"?"zh":"en";
-        const nextName=nextLanguage==="zh"?"玄晖":"XuanHui";
-        panel.querySelector(".panel").insertAdjacentHTML("beforeend",
-            `<div class="line"><span>${tr("配件名称", "Accessory name")}</span>`+
-            btn("hk-language",tr("切换为 ", "Change to ")+nextName)+"</div>");
-        byId("hk-language").onclick=()=>{
-            const prompt=tr(`将配件名改为“${nextName}”？设备会关灯并重启，保留现有配对。`,
-                `Change the accessory name to “${nextName}”? The light will turn off and restart. Pairings will be kept.`);
-            if (confirm(prompt)) update({language:nextLanguage});
-        };
+        if (!state.name_sync) {
+            const nextLanguage=h.language==="en"?"zh":"en";
+            const nextName=nextLanguage==="zh"?"玄晖":"XuanHui";
+            panel.querySelector(".panel").insertAdjacentHTML("beforeend",
+                `<div class="line"><span>${tr("配件名称", "Accessory name")}</span>`+
+                btn("hk-language",tr("切换为 ", "Change to ")+nextName)+"</div>");
+            byId("hk-language").onclick=()=>{
+                const prompt=tr(`将配件名改为“${nextName}”？设备会关灯并重启，保留现有配对。`,
+                    `Change the accessory name to “${nextName}”? The light will turn off and restart. Pairings will be kept.`);
+                if (confirm(prompt)) update({language:nextLanguage});
+            };
+        }
         if (h.failed) panel.insertAdjacentHTML("beforeend",notice("warn",tr("HomeKit 暂不可用", "HomeKit is unavailable"),tr("请尝试重启设备，仍可使用网页管理和更新固件。", "Try restarting the device. The console and firmware updates are still available.")));
         else if (!h.enabled) panel.insertAdjacentHTML("beforeend",notice("",tr("已停止发现和控制", "Discovery and control are off"),tr("重新启用后会保留原有配对。", "Turning HomeKit back on will restore access for paired controllers.")));
         else if (h.paired) {

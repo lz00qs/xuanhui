@@ -24,6 +24,7 @@
 // Small extensions to the pinned SDK. Only access live HAP objects on its
 // HTTP server task. The power task never waits on this task or the network.
 int hap_xh_publish(bool enable);
+int hap_xh_rename(const char *name);
 int hap_xh_sessions(void);
 void hap_xh_retry_notifications(void);
 int hap_char_correct(hap_char_t *hc, hap_val_t *val);
@@ -147,8 +148,10 @@ static bool start_accessory(const char *ip)
     if (strlen(payload) != 20) return false;
 
     const char *version = esp_app_get_description()->version;
+    char name[XH_INSTANCE_NAME_MAX + 1];
+    xh_instance_name(name);
     hap_acc_cfg_t cfg = {
-        .name = (char *)xh_name(), .manufacturer = XH_MANUFACTURER, .model = XH_MODEL,
+        .name = name, .manufacturer = XH_MANUFACTURER, .model = XH_MODEL,
         .serial_num = serial,
         .fw_rev = (char *)version, .hw_rev = "1.0", .pv = "1.1",
         .cid = HAP_CID_LIGHTING, .identify_routine = identify,
@@ -190,9 +193,16 @@ static void refresh(void *arg)
         if (httpd_get_client_list(server, &n, sockets) == ESP_OK)
             for (size_t i = 0; i < n; ++i) shutdown(sockets[i], SHUT_RDWR);
         if (hap_xh_publish(false) == HAP_SUCCESS) published_ip[0] = 0;
-    } else if (action == HK_PUBLISH && hap_xh_publish(true) == HAP_SUCCESS) {
-        strlcpy(published_ip, net.ip, sizeof(published_ip));
-        online = true;
+    } else if (action == HK_SYNC || action == HK_PUBLISH) {
+        // The HAP HTTP task owns the characteristic database. Keep sessions
+        // open on rename, and apply any offline change before re-announcing.
+        char name[XH_INSTANCE_NAME_MAX + 1];
+        xh_instance_name(name);
+        if (hap_xh_rename(name) == HAP_SUCCESS && action == HK_PUBLISH &&
+            hap_xh_publish(true) == HAP_SUCCESS) {
+            strlcpy(published_ip, net.ip, sizeof(published_ip));
+            online = true;
+        }
     }
     controllers = hap_get_paired_controller_count();
     sessions = hap_xh_sessions();
@@ -297,9 +307,11 @@ cJSON *homekit_status(void)
     if (!o) return NULL;
     bool active = started && enabled && online && homekit_store_healthy();
     unsigned paired = controllers;
-    cJSON_AddStringToObject(o, "name", xh_name());
+    char name[XH_INSTANCE_NAME_MAX + 1];
+    xh_instance_name(name);
+    cJSON_AddStringToObject(o, "name", name);
     cJSON_AddStringToObject(o, "language", !strcmp(xh_name(), XH_NAME_EN) ? "en" : "zh");
-    cJSON_AddStringToObject(o, "instance", xh_instance_name());
+    cJSON_AddStringToObject(o, "instance", name);
     cJSON_AddStringToObject(o, "model", XH_MODEL);
     cJSON_AddStringToObject(o, "manufacturer", XH_MANUFACTURER);
     cJSON_AddBoolToObject(o, "enabled", enabled);

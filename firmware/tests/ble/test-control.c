@@ -3,6 +3,8 @@
 #include "fakes/host.h"
 #include "freertos/semphr.h"
 
+static const char phone_id[] = "0-00ab04030201", mac_id[] = "1-03ab04030201";
+
 static xh_ble_status_t status(void)
 {
     xh_ble_status_t s;
@@ -143,14 +145,18 @@ static void test_management(void)
     assert(send_fragment(PHONE, 0x1234, 11, total, query + 11) == BLE_ATT_ERR_VALUE_NOT_ALLOWED);
     assert(!send_fragment(PHONE, 0x1234, 12, total, query + 12));
     assert(pending && !strcmp(pending->request, query) && atomic_load(&pending->refs) == 2);
+    assert(!strcmp(pending->peer_id, phone_id));
     assert(send_fragment(PHONE, 2, 0, 2, "{}") == 0x81);
     uint16_t waiting[] = {0x1234, 0, 0, 0};
     assert(read_fragment(PHONE) == sizeof(waiting) && !memcmp(management_response, waiting, sizeof(waiting)));
     assert(read_fragment(MAC) == -BLE_ATT_ERR_UNLIKELY);
     const char error[] = "请先登录管理员";
     complete_job(401, error);
-    // Identical request ids from two peers must not mix their replies.
-    assert(!send_fragment(MAC, 0x1234, 0, total, query));
+    // Matching request IDs and a client-supplied address must not select
+    // another link's identity or expose its reply.
+    const char spoof[] = "{\"endpoint\":\"status\",\"ble_peer_id\":\"0-00ab04030201\"}";
+    assert(!send_fragment(MAC, 0x1234, 0, sizeof(spoof) - 1, spoof));
+    assert(!strcmp(pending->peer_id, mac_id));
     char large[260];
     memset(large, 'x', sizeof(large) - 1);
     large[sizeof(large) - 1] = 0;
@@ -201,6 +207,14 @@ static int request_pairing(unsigned h)
 {
     uint8_t request = 1;
     return write_chr(h, PAIRING, &request, 1);
+}
+
+static void pairing_unavailable(unsigned h)
+{
+    uint8_t byte;
+    struct os_mbuf response = {.om_data = &byte};
+    assert(access_chr(h, PAIRING, BLE_GATT_ACCESS_OP_READ_CHR, &response) == 0x85);
+    assert(!response.om_len && request_pairing(h) == 0x85 && !ticket);
 }
 
 static void open_window(void)
@@ -401,6 +415,7 @@ static void test_pair_isolation(void)
     v.sec.key_size = 15;
     assert(ble_hs_cfg.store_write_cb(BLE_STORE_OBJ_TYPE_OUR_SEC, &v) == BLE_HS_EAUTHEN);
     assert(!save_bond(PHONE, BLE_STORE_OBJ_TYPE_OUR_SEC));
+    assert(xh_ble_remove(phone_id) == ESP_ERR_INVALID_STATE && central[PHONE].our.ltk_present);
     assert(save_bond(MAC, BLE_STORE_OBJ_TYPE_PEER_SEC) == BLE_HS_EAUTHEN);
     disconnect_peer(PHONE);
     assert(!accepted && !ticket && !central[PHONE].our.ltk_present && !central[MAC].peer.ltk_present);
@@ -470,6 +485,54 @@ static void test_two_centrals(void)
     assert(write_target(PHONE, 255, 40) == 0);
     assert(central[PHONE].notifications == 3 && central[MAC].notifications == 2);
     assert(read_state(MAC) == BLE_ATT_ERR_INSUFFICIENT_AUTHOR);
+}
+
+static void test_live_name(void)
+{
+    assert(broadcasting && !strcmp(scan_name, desired_name));
+    unsigned writes = scan_writes, closes = central[PHONE].closes;
+    open_window();
+    assert(scan_writes == writes);
+    desired_name = "书房书桌左侧台灯 B9F8";
+    assert(strlen(desired_name) == XH_BLE_NAME_MAX);
+    fail_adv_stop = true;
+    poll(NULL);
+    assert(broadcasting && scan_writes == writes);
+    fail_adv_stop = false;
+    defer_host_update = true;
+    poll(NULL);
+    assert(!broadcasting && queued_update);
+    defer_host_update = false;
+    fail_gap_name = true;
+    handlers[queued_update->dummy](queued_update);
+    queued_update = NULL;
+    assert(!broadcasting && strcmp(gap_name, desired_name));
+    fail_gap_name = false;
+    fail_scan_name = true;
+    poll(NULL);
+    assert(!broadcasting && !strcmp(gap_name, desired_name));
+    fail_scan_name = false;
+    poll(NULL);
+    poll(NULL);
+    assert(broadcasting && scan_writes == writes + 1 && !strcmp(scan_name, desired_name));
+    assert(status().remaining_s == 180 && status().bonds == 2 && !read_state(PHONE));
+    assert(central[PHONE].closes == closes && !reset_requests && !service_changes);
+    network_pair_cancel();
+
+    // A pending CONNECT and two occupied slots must both keep advertising off.
+    broadcasting = false;
+    desired_name = "台灯 B9F8";
+    poll(NULL);
+    assert(!broadcasting && !strcmp(gap_name, desired_name));
+    GAP(CONNECT, .connect.conn_handle = MAC);
+    encrypt(MAC);
+    desired_name = "玄晖 B9F8";
+    poll(NULL);
+    assert(!broadcasting && !strcmp(gap_name, desired_name));
+    assert(status().authenticated == 2 && status().bonds == 2 && !read_state(MAC) && !read_state(PHONE));
+    disconnect_peer(MAC);
+    assert(broadcasting && !strcmp(scan_name, desired_name));
+    puts("PASS live GAP / scan response rename, retries, pairing window and both links preserved");
 }
 
 static void test_ota(void)
@@ -932,6 +995,191 @@ static struct ble_store_value_sec bond(unsigned h)
     return (struct ble_store_value_sec){.peer_addr = address(h), .sc = 1, .ltk_present = 1, .key_size = 16};
 }
 
+static void check_labels(const char *id, const char *name, const char *note)
+{
+    char saved_name[XH_DEVICE_NAME_MAX + 1], saved_note[XH_DEVICE_NAME_MAX + 1];
+    assert(xh_ble_peer_labels(id, saved_name, saved_note) == ESP_OK);
+    assert(!strcmp(saved_name, name) && !strcmp(saved_note, note) && !nvs_opened);
+}
+
+static void test_peer_labels(void)
+{
+    central[PHONE].our = central[PHONE].peer = bond(PHONE);
+    central[MAC].our = central[MAC].peer = bond(MAC);
+    reset_and_sync();
+    check_labels(phone_id, "", "");
+    assert(xh_ble_set_peer_label("1-00ab04030201", true, "wrong type") == ESP_ERR_NOT_FOUND);
+    assert(xh_ble_set_peer_label("0-00AB04030201", true, "bad key") == ESP_ERR_INVALID_ARG);
+    assert(xh_ble_set_peer_label(phone_id, false, "offline") == ESP_ERR_INVALID_STATE);
+    assert(xh_ble_set_peer_label(phone_id, false, "") == ESP_ERR_INVALID_ARG);
+    assert(xh_ble_set_peer_label(phone_id, true, "\n") == ESP_ERR_INVALID_ARG);
+    assert(xh_ble_set_peer_label(phone_id, true, "　") == ESP_ERR_INVALID_ARG);
+    const char limit[] = "一二三四五六七八九十一二三四五六";
+    assert(strlen(limit) == XH_DEVICE_NAME_MAX);
+    assert(xh_ble_set_peer_label(phone_id, true, limit) == ESP_OK);
+    check_labels(phone_id, "", limit);
+    char long_name[XH_DEVICE_NAME_MAX + 2];
+    memset(long_name, 'a', sizeof(long_name) - 1);
+    long_name[sizeof(long_name) - 1] = 0;
+    assert(xh_ble_set_peer_label(phone_id, true, long_name) == ESP_ERR_INVALID_ARG);
+    connect_peer(PHONE);
+    encrypt(PHONE);
+    connect_peer(MAC);
+    encrypt(MAC);
+    assert(xh_ble_set_peer_label(phone_id, false, "用户的电脑") == ESP_OK);
+    assert(xh_ble_set_peer_label(mac_id, false, "用户的电脑") == ESP_OK);
+    unsigned writes = label_writes;
+    assert(xh_ble_set_peer_label(phone_id, false, "用户的电脑") == ESP_OK);
+    assert(xh_ble_set_peer_label(phone_id, true, limit) == ESP_OK && label_writes == writes);
+    assert(xh_ble_set_peer_label(phone_id, false, "新手机") == ESP_OK);
+    check_labels(phone_id, "新手机", limit);
+    check_labels(mac_id, "用户的电脑", "");
+    assert(xh_ble_set_peer_label(phone_id, true, "") == ESP_OK);
+    check_labels(phone_id, "新手机", "");
+    assert(xh_ble_set_peer_label(mac_id, true, "书房") == ESP_OK);
+    disconnect_peer(PHONE);
+    disconnect_peer(MAC);
+    reset_and_sync();
+    check_labels(mac_id, "用户的电脑", "书房");
+    check_labels(phone_id, "新手机", "");
+    operation = XH_UPDATING;
+    assert(xh_ble_set_peer_label(phone_id, true, "ota") == ESP_ERR_INVALID_STATE);
+    operation = XH_RESETTING;
+    assert(xh_ble_set_peer_label(phone_id, true, "reset") == ESP_ERR_INVALID_STATE);
+    operation = XH_NORMAL;
+    fail_label_write = true;
+    assert(xh_ble_set_peer_label(mac_id, true, "写入失败") == ESP_FAIL);
+    fail_label_write = false;
+    fail_label_commit = true;
+    assert(xh_ble_set_peer_label(mac_id, true, "提交失败") == ESP_FAIL);
+    fail_label_commit = false;
+    check_labels(mac_id, "用户的电脑", "书房");
+    label_entry_t *entry = label_entry(saved_labels, mac_id);
+    label_entry_t intact = *entry;
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        if (mode == 0) --entry->len;
+        if (mode == 1) entry->data[0] = 0xff;
+        if (mode == 2) entry->data[0] = 0;
+        if (mode == 3) memset(entry->data, 'a', sizeof(entry->data));
+        char name[XH_DEVICE_NAME_MAX + 1], note[XH_DEVICE_NAME_MAX + 1];
+        assert(xh_ble_peer_labels(mac_id, name, note) == ESP_FAIL && !*name && !*note);
+        assert(xh_ble_set_peer_label(mac_id, true, "不可覆盖") == ESP_FAIL);
+        check_labels(phone_id, "新手机", "");
+        *entry = intact;
+    }
+    fail_label_erase = true;
+    assert(xh_ble_remove(mac_id) == ESP_FAIL && status().bonds == 2);
+    assert(xh_ble_clear() == ESP_FAIL && status().bonds == 2);
+    fail_label_erase = false;
+    check_labels(mac_id, "用户的电脑", "书房");
+    assert(xh_ble_remove(mac_id) == ESP_OK && !label_entry(saved_labels, mac_id));
+    check_labels(phone_id, "新手机", "");
+
+    // Simulate erasing just the keys on an old image, then re-pair at the
+    // same address. An orphaned note cannot migrate across bond lifetimes.
+    central[PHONE].our = central[PHONE].peer = (struct ble_store_value_sec){0};
+    reset_and_sync();
+    assert(label_entry(saved_labels, phone_id));
+    begin_pair(PHONE);
+    complete_pair(PHONE);
+    check_labels(phone_id, "", "");
+    assert(xh_ble_set_peer_label(phone_id, true, "平板") == ESP_OK);
+    assert(xh_ble_clear() == ESP_OK && !label_entry(saved_labels, phone_id));
+    disconnect_peer(PHONE);
+    assert(!nvs_opened && !status().bonds);
+    puts("PASS BLE typed peer names and notes, unchanged writes, reboot, persistence errors, unpair and re-pair");
+}
+
+static void test_remove_peer(void)
+{
+    central[PHONE].our = central[PHONE].peer = bond(PHONE);
+    central[MAC].our = central[MAC].peer = bond(MAC);
+    reset_and_sync();
+    xh_ble_status_t s = status();
+    assert(s.peer_count == 2 && !strcmp(s.peers[0].id, phone_id) && !strcmp(s.peers[1].id, mac_id));
+    assert(!s.peers[0].connected && !s.peers[1].connected);
+    const char *invalid[] = {NULL, "", "0", "0-00ab0403020", "0-00ab040302010", "1-03AB04030201",
+                             "1:03ab04030201", "4-03ab04030201", "0-000000000000"};
+    for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
+        assert(xh_ble_remove(invalid[i]) == ESP_ERR_INVALID_ARG);
+    assert(xh_ble_remove("0-03ab04030201") == ESP_ERR_NOT_FOUND);
+    assert(xh_ble_remove("3-0000ffffdddd") == ESP_ERR_NOT_FOUND);
+    operation = XH_UPDATING;
+    assert(xh_ble_remove(mac_id) == ESP_ERR_INVALID_STATE);
+    operation = XH_NORMAL;
+    ota.busy = true;
+    assert(xh_ble_remove(mac_id) == ESP_ERR_INVALID_STATE);
+    ota.busy = false;
+    reject_removal = true;
+    assert(xh_ble_remove(mac_id) == ESP_ERR_INVALID_STATE);
+    reject_removal = false;
+    open_window();
+    assert(xh_ble_remove(mac_id) == ESP_ERR_INVALID_STATE && status().remaining_s == 180);
+    network_pair_cancel();
+    poll(NULL);
+    fail_adv_stop = true;
+    assert(xh_ble_remove(mac_id) == ESP_ERR_INVALID_STATE && broadcasting);
+    fail_adv_stop = false;
+    flash_case = FLASH_IO;
+    assert(xh_ble_remove(mac_id) == ESP_FAIL && !nvs_opened && !removing);
+    flash_case = FLASH_OK;
+    conflicting_mapping = true;
+    assert(xh_ble_remove(mac_id) == ESP_FAIL && broadcasting);
+    conflicting_mapping = false;
+    skip_unpair = true;
+    assert(xh_ble_remove(mac_id) == ESP_FAIL && status().peer_count == 2 && broadcasting);
+    skip_unpair = false;
+    defer_host_update = true;
+    assert(xh_ble_remove(mac_id) == ESP_ERR_TIMEOUT && queued_update && status().busy);
+    assert(xh_ble_set_peer_label(phone_id, true, "busy") == ESP_ERR_INVALID_STATE);
+    assert(xh_ble_remove(phone_id) == ESP_ERR_INVALID_STATE);
+    defer_host_update = false;
+    handlers[queued_update->dummy](queued_update);
+    queued_update = NULL;
+    assert(!status().busy);
+
+    // Link slots and bond table indices are deliberately in opposite order.
+    connect_peer(MAC);
+    assert(!status().peers[1].connected);
+    encrypt(MAC);
+    assert(status().peers[1].connected && !status().peers[0].connected);
+    connect_peer(PHONE);
+    encrypt(PHONE);
+    assert(status().peers[0].connected && status().peers[1].connected);
+    assert(!send_fragment(PHONE, 1, 0, 2, "{}"));
+    uint64_t scope = pending->scope;
+    char token[XH_WEB_SESSION_KEY_LEN + 1] = {0};
+    memset(token, 'c', sizeof(token) - 1);
+    session_issue(&web_sessions, token, now, scope);
+    complete_job(200, "{}");
+    check_reply(PHONE, 1, 200, "{}");
+    assert(!send_fragment(MAC, 1, 0, 2, "{}"));
+    unsigned mac_closes = central[MAC].closes, phone_closes = central[PHONE].closes;
+    assert(xh_ble_remove(mac_id) == ESP_OK && !removing && !nvs_opened);
+    assert(central[MAC].closes == mac_closes + 1 && central[PHONE].closes == phone_closes);
+    assert(!management_attached(pending) && session_accepts(&web_sessions, token, now, scope));
+    complete_job(409, "{}");
+    assert(!central[MAC].our.ltk_present && !central[MAC].peer.ltk_present);
+    assert(central[PHONE].our.ltk_present && central[PHONE].peer.ltk_present);
+    assert(read_state(MAC) == BLE_ATT_ERR_INSUFFICIENT_AUTHOR && !read_state(PHONE));
+    s = status();
+    assert(s.authenticated == 1 && s.bonds == 1 && s.peer_count == 1);
+    assert(s.peers[0].connected && !strcmp(s.peers[0].id, phone_id));
+    assert(xh_ble_remove(mac_id) == ESP_ERR_NOT_FOUND);
+    disconnect_peer(MAC);
+    assert(broadcasting && !read_state(PHONE));
+    disconnect_peer(PHONE);
+    assert(!status().peers[0].connected);
+
+    // A torn, peer-only row can also be removed without affecting another bond.
+    central[MAC].peer = bond(MAC);
+    reset_and_sync();
+    assert(status().incomplete_bonds && status().peer_count == 2);
+    assert(xh_ble_remove(mac_id) == ESP_OK && !status().incomplete_bonds && status().peer_count == 1);
+    assert(xh_ble_remove(phone_id) == ESP_OK && !status().peer_count && !broadcasting);
+    puts("PASS identity list, busy and stale removal, isolated active-link revocation and orphan removal");
+}
+
 static void test_stuck_disconnect(void)
 {
     fail_delete = false;
@@ -996,9 +1244,16 @@ static void test_clear_recovery(void)
     central[TABLET].our = bond(TABLET);
     reset_and_sync();
     assert(status().bonds == 2 && status().incomplete_bonds && broadcasting);
+    assert(xh_ble_set_peer_label(mac_id, true, "侧键清除") == ESP_OK);
     connect_peer(MAC);
     encrypt(MAC);
-    assert(!read_state(MAC));
+    connect_peer(GUEST);
+    pairing_unavailable(GUEST);
+    open_window();
+    pairing_unavailable(GUEST);
+    assert(pairing_state(MAC) == 4 && !read_state(MAC));
+    network_pair_cancel();
+    disconnect_peer(GUEST);
     flash_case = FLASH_IO;
     assert(xh_ble_clear_local() == ESP_FAIL && !read_state(MAC) && !nvs_opened);
     flash_case = FLASH_OK;
@@ -1010,6 +1265,7 @@ static void test_clear_recovery(void)
     queued_update = NULL;
     assert(status().bonds == 2 && status().incomplete_bonds && !read_state(MAC));
     assert(xh_ble_clear_local() == ESP_OK);
+    assert(!label_entry(saved_labels, mac_id));
     disconnect_peer(MAC);
     assert(!status().bonds && !status().incomplete_bonds && !broadcasting);
     assert(!central[PHONE].peer.ltk_present && !central[TABLET].our.ltk_present);
@@ -1039,6 +1295,22 @@ static void test_clear_recovery(void)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "delete")) {
+        central[PHONE].our = central[PHONE].peer = bond(PHONE);
+        central[MAC].our = central[MAC].peer = bond(MAC);
+        xh_ble_start();
+        fail_delete = true;
+        assert(xh_ble_remove(phone_id) == ESP_FAIL && !removing);
+        assert(!status().peer_count && status().incomplete_bonds);
+        connect_peer(MAC);
+        encrypt(MAC);
+        connect_peer(PHONE);
+        pairing_unavailable(PHONE);
+        assert(pairing_state(MAC) == 4 && !read_state(MAC));
+        assert(xh_ble_remove(phone_id) == ESP_FAIL && xh_ble_clear() == ESP_FAIL);
+        puts("PASS unreported Flash failure during single removal blocks further erases");
+        return 0;
+    }
     // Boot is deliberately single-shot. Each preflight runs in a fresh process.
     if (argc > 1) {
         assert(argc == 2 && strlen(argv[1]) == 1);
@@ -1057,6 +1329,7 @@ int main(int argc, char **argv)
     test_window_and_storage();
     test_pair_isolation();
     test_two_centrals();
+    test_live_name();
     test_ota();
     test_subscription_gap();
     test_pairing_slot();
@@ -1066,6 +1339,8 @@ int main(int argc, char **argv)
     test_link_sessions();
     test_early_encryption();
     assert(!web_sessions.slots[0].active); // Forced close during bond removal.
+    test_peer_labels();
+    test_remove_peer();
     test_stuck_disconnect();
     test_clear_recovery();
     puts("PASS BLE pairing window, bond failures, dual subscriptions, readback races, protected version, OTA admission and early encryption");

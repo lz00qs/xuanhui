@@ -69,8 +69,16 @@ enum {
 #define esp_event_handler_register(base, id, handler, ctx) ((void)(handler), ESP_OK)
 #define mdns_init() ESP_OK
 #define mdns_hostname_set(hostname) ESP_OK
-#define mdns_service_add(service, protocol, transport, port, txt, n) ((void)(txt), ESP_OK)
-#define esp_read_mac(mac, iface) (memset((mac), 1, 6), ESP_OK)
+esp_err_t mdns_service_instance_name_set(const char *service, const char *proto, const char *instance);
+esp_err_t test_mdns_start(const char *instance);
+#define mdns_service_add(instance, service, proto, port, txt, n) ((void)(txt), test_mdns_start(instance))
+static inline esp_err_t esp_read_mac(uint8_t *mac, int iface)
+{
+    const uint8_t sta[] = {0x00, 0x11, 0xa2, 0x33, 0xe4, 0xf5};
+    if (iface == ESP_MAC_WIFI_STA) memcpy(mac, sta, sizeof(sta));
+    else memset(mac, 1, sizeof(sta));
+    return ESP_OK;
+}
 esp_err_t esp_wifi_set_mode(int mode);
 esp_err_t esp_wifi_set_config(int iface, const wifi_config_t *cfg);
 esp_err_t esp_wifi_start(void);

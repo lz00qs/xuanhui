@@ -7,6 +7,7 @@
 #include "ble-management.h"
 #include "xuanhui-hub.h"
 #include "identity.h"
+#include "display-name.h"
 #include "power.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -31,7 +32,10 @@ _Static_assert(CONFIG_BT_NIMBLE_MAX_CONNECTIONS == 2 && CONFIG_BT_CTRL_BLE_MAX_A
                "Two connections plus an advertising activity");
 _Static_assert(MYNEWT_VAL(BLE_SM_MAX_PROCS) >= CONFIG_BT_NIMBLE_MAX_CONNECTIONS,
                "Both centrals must be able to restore encryption concurrently");
-_Static_assert(CONFIG_BT_NIMBLE_MAX_BONDS == 5, "Keep the console bond limit in sync");
+_Static_assert(2 * CONFIG_BT_NIMBLE_MAX_BONDS == XH_BLE_PEER_LIMIT, "Keep the console bond limit in sync");
+_Static_assert(XH_BLE_NAME_MAX + 2 <= BLE_HS_ADV_MAX_SZ &&
+               XH_BLE_NAME_MAX <= MYNEWT_VAL(BLE_SVC_GAP_DEVICE_NAME_MAX_LENGTH),
+               "The complete GAP name must fit in one scan response");
 
 #define TAG "xh_ble"
 #define XH_UUID(id) BLE_UUID128_INIT(0x0f, 0x55, 0x11, 0x22, 0x9a, 0x71, 0xc3, 0xb0, \
@@ -67,7 +71,8 @@ static bool approved;
 static struct ble_npl_event update_event, command_event;
 static struct ble_npl_callout timer;
 static portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
-static xh_ble_status_t published;
+// The host builds the full snapshot off-stack. Readers only copy the published view.
+static xh_ble_status_t snapshot, published;
 static ble_store_write_fn *store_write;
 static ble_store_delete_fn *store_delete;
 static bool saving_pair, attempted, saved_our, saved_peer, delete_failed, storage_uncertain;
@@ -75,8 +80,9 @@ static ble_addr_t new_identity;
 static StaticSemaphore_t store_buf;
 static SemaphoreHandle_t store_lock;
 enum { COLD, STARTING, RUNNING, RETRY, UNAVAILABLE };
-enum { CLEAR_IDLE, CLEAR_ADMIN, CLEAR_LOCAL, CLEAR_RUNNING, CLEAR_CANCELLED, CLEAR_DONE };
+enum { CLEAR_IDLE, CLEAR_RESERVED, CLEAR_ADMIN, CLEAR_LOCAL, CLEAR_ONE, CLEAR_RUNNING, CLEAR_CANCELLED, CLEAR_DONE };
 static atomic_int startup, clear_command;
+static char clear_id[XH_BLE_PEER_ID_SIZE];
 static atomic_bool timer_failed;
 static bool empty_before_start;
 static esp_err_t result;
@@ -160,21 +166,59 @@ static bool approval_valid(void)
            network_ble_enabled() && xh_operation() == XH_NORMAL && network_pair_result(request_id) == 1;
 }
 
+static const char hex_digits[] = "0123456789abcdef";
+
+static void peer_id(char id[XH_BLE_PEER_ID_SIZE], const ble_addr_t *addr)
+{
+    id[0] = '0' + addr->type;
+    id[1] = '-';
+    for (unsigned i = 0; i < 6; ++i) {
+        uint8_t byte = addr->val[5 - i];
+        id[2 + 2 * i] = hex_digits[byte >> 4];
+        id[3 + 2 * i] = hex_digits[byte & 15];
+    }
+    id[XH_BLE_PEER_ID_SIZE - 1] = 0;
+}
+
+bool xh_ble_peer_id_valid(const char *id)
+{
+    return id && id[0] >= '0' && id[0] <= '3' && id[1] == '-' &&
+           strspn(id + 2, hex_digits) == 12 && !id[14] && strcmp(id, "0-000000000000");
+}
+
+static int peer_index(const xh_ble_status_t *s, const char *id)
+{
+    for (unsigned i = 0; i < s->peer_count; ++i)
+        if (!strcmp(id, s->peers[i].id)) return (int)i;
+    return -1;
+}
+
+static bool bonds_uncertain(void) { return incomplete_bonds || storage_uncertain; }
+
 static void publish(void)
 {
     int64_t left = network_pair_deadline() - esp_timer_get_time();
-    xh_ble_status_t status = {
-        .available = ready, .bonds = bonds, .incomplete_bonds = incomplete_bonds || storage_uncertain,
-        .remaining_s = left > 0 ? (left + 999999) / 1000000 : 0,
-        .stack_free = uxTaskGetStackHighWaterMark(NULL),
-    };
+    snapshot.available = ready;
+    snapshot.bonds = bonds;
+    snapshot.incomplete_bonds = bonds_uncertain();
+    snapshot.remaining_s = left > 0 ? (left + 999999) / 1000000 : 0;
+    snapshot.stack_free = uxTaskGetStackHighWaterMark(NULL);
+    snapshot.connections = snapshot.authenticated = 0;
+    if (!ready || storage_uncertain) snapshot.peer_count = 0;
+    for (unsigned i = 0; i < snapshot.peer_count; ++i) snapshot.peers[i].connected = false;
     for (unsigned i = 0; i < CONFIG_BT_NIMBLE_MAX_CONNECTIONS; i++) {
         if (!links[i].used || links[i].closing) continue;
-        ++status.connections;
-        status.authenticated += links[i].secure;
+        ++snapshot.connections;
+        snapshot.authenticated += links[i].secure;
+        struct ble_gap_conn_desc desc;
+        if (!snapshot.peer_count || !links[i].secure || ble_gap_conn_find(links[i].handle, &desc)) continue;
+        char id[XH_BLE_PEER_ID_SIZE];
+        peer_id(id, &desc.peer_id_addr);
+        int idx = peer_index(&snapshot, id);
+        if (idx >= 0) snapshot.peers[idx].connected = true;
     }
     portENTER_CRITICAL(&status_lock);
-    published = status;
+    published = snapshot;
     portEXIT_CRITICAL(&status_lock);
 }
 
@@ -193,7 +237,122 @@ void xh_ble_status(xh_ble_status_t *out)
 {
     portENTER_CRITICAL(&status_lock);
     *out = published;
+    out->busy = atomic_load(&clear_command) != CLEAR_IDLE;
     portEXIT_CRITICAL(&status_lock);
+}
+
+// One atomic blob per typed identity. Keep display text off the frequent
+// status and power-task paths. All metadata I/O shares the bond store lock.
+typedef struct {
+    char name[XH_DEVICE_NAME_MAX + 1];
+    char note[XH_DEVICE_NAME_MAX + 1];
+} peer_labels_t;
+
+static bool valid_stored_label(const char *field)
+{
+    if (field[XH_DEVICE_NAME_MAX] || (*field && !valid_device_name(field))) return false;
+    // A short string is always zero-padded, including after a rename.
+    for (size_t i = strlen(field) + 1; i < XH_DEVICE_NAME_MAX; ++i)
+        if (field[i]) return false;
+    return true;
+}
+
+static esp_err_t read_labels(const char *id, peer_labels_t *labels)
+{
+    nvs_handle_t h;
+    size_t size = sizeof(*labels);
+    esp_err_t err = nvs_open(XH_NVS_BLE_PEERS, NVS_READONLY, &h);
+    if (err == ESP_OK) {
+        err = nvs_get_blob(h, id, labels, &size);
+        nvs_close(h);
+    }
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        memset(labels, 0, sizeof(*labels));
+        return ESP_OK;
+    }
+    if (err != ESP_OK) return err;
+    if (size != sizeof(*labels) || !valid_stored_label(labels->name) || !valid_stored_label(labels->note))
+        return ESP_FAIL;
+    return ESP_OK;
+}
+
+// Remove labels before deleting keys. Even a power cut between the two
+// operations cannot pass an old owner's note to a new bond at this address.
+static esp_err_t erase_labels(const char *id)
+{
+    nvs_handle_t h;
+    xSemaphoreTake(store_lock, portMAX_DELAY);
+    esp_err_t err = xh_operation() == XH_NORMAL ? nvs_open(XH_NVS_BLE_PEERS, NVS_READONLY, &h)
+                                                : ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        nvs_close(h);
+        err = nvs_open(XH_NVS_BLE_PEERS, NVS_READWRITE, &h);
+        if (err == ESP_OK) {
+            err = id ? nvs_erase_key(h, id) : nvs_erase_all(h);
+            if (err == ESP_OK) err = nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+    xSemaphoreGive(store_lock);
+    return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
+}
+
+// HTTPD uses the published snapshot, never NimBLE's host-owned tables.
+// A pending removal either blocks this access, or waits for it before erase.
+static esp_err_t label_access(const char *id, bool require_connected)
+{
+    if (xh_operation() != XH_NORMAL || atomic_load(&clear_command) != CLEAR_IDLE)
+        return ESP_ERR_INVALID_STATE;
+    portENTER_CRITICAL(&status_lock);
+    int index = peer_index(&published, id);
+    bool connected = index >= 0 && published.peers[index].connected;
+    bool available = published.available;
+    portEXIT_CRITICAL(&status_lock);
+    if (!available) return ESP_ERR_INVALID_STATE;
+    if (index < 0) return ESP_ERR_NOT_FOUND;
+    return require_connected && !connected ? ESP_ERR_INVALID_STATE : ESP_OK;
+}
+
+esp_err_t xh_ble_peer_labels(const char *id, char *name, char *note)
+{
+    if (!name || !note || !xh_ble_peer_id_valid(id)) return ESP_ERR_INVALID_ARG;
+    *name = *note = 0;
+    if (atomic_load(&startup) != RUNNING) return ESP_ERR_INVALID_STATE;
+    peer_labels_t labels;
+    xSemaphoreTake(store_lock, portMAX_DELAY);
+    esp_err_t err = label_access(id, false);
+    if (err == ESP_OK) err = read_labels(id, &labels);
+    xSemaphoreGive(store_lock);
+    if (err == ESP_OK) {
+        strcpy(name, labels.name);
+        strcpy(note, labels.note);
+    }
+    return err;
+}
+
+esp_err_t xh_ble_set_peer_label(const char *id, bool note, const char *value)
+{
+    if (!xh_ble_peer_id_valid(id) || !value || ((!note || *value) && !valid_device_name(value)))
+        return ESP_ERR_INVALID_ARG;
+    if (atomic_load(&startup) != RUNNING) return ESP_ERR_INVALID_STATE;
+    peer_labels_t labels;
+    xSemaphoreTake(store_lock, portMAX_DELAY);
+    esp_err_t err = label_access(id, !note);
+    if (err == ESP_OK) err = read_labels(id, &labels);
+    char *field = note ? labels.note : labels.name;
+    if (err == ESP_OK && strcmp(field, value)) {
+        memset(field, 0, XH_DEVICE_NAME_MAX + 1);
+        strcpy(field, value);
+        nvs_handle_t h;
+        err = nvs_open(XH_NVS_BLE_PEERS, NVS_READWRITE, &h);
+        if (err == ESP_OK) {
+            err = nvs_set_blob(h, id, &labels, sizeof(labels));
+            if (err == ESP_OK) err = nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+    xSemaphoreGive(store_lock);
+    return err;
 }
 
 // A peer using a private address can disclose its permanent identity late
@@ -219,6 +378,10 @@ static int save(int type, const union ble_store_value *value)
             !value->sec.ltk_present || value->sec.key_size != 16) return BLE_HS_EAUTHEN;
         if (type == BLE_STORE_OBJ_TYPE_OUR_SEC) {
             if (attempted || !unused_identity(&value->sec.peer_addr)) return BLE_HS_EAUTHEN;
+            // An older firmware may have erased keys without knowing labels.
+            char id[XH_BLE_PEER_ID_SIZE];
+            peer_id(id, &value->sec.peer_addr);
+            if (!xh_ble_peer_id_valid(id) || erase_labels(id) != ESP_OK) return BLE_HS_ESTORE_FAIL;
             new_identity = value->sec.peer_addr;
             attempted = true;
         } else if (!saved_our || ble_addr_cmp(&value->sec.peer_addr, &new_identity)) {
@@ -262,10 +425,11 @@ static int no_eviction(struct ble_store_status_event *event, void *arg)
     return BLE_HS_ESTORE_CAP;
 }
 
-static bool valid_bond(uint16_t handle, bool require_encryption)
+static bool valid_bond(uint16_t handle, bool require_encryption, ble_addr_t *identity_addr)
 {
     struct ble_gap_conn_desc desc;
     if (ble_gap_conn_find(handle, &desc)) return false;
+    if (identity_addr) *identity_addr = desc.peer_id_addr;
     if (attempted && pairing && pairing->handle == handle &&
         ble_addr_cmp(&desc.peer_id_addr, &new_identity)) return false;
     if (require_encryption && (!desc.sec_state.encrypted || !desc.sec_state.bonded || desc.sec_state.key_size != 16))
@@ -281,7 +445,7 @@ static bool valid_bond(uint16_t handle, bool require_encryption)
            bond.sc && bond.ltk_present && bond.key_size == 16;
 }
 
-static bool trusted(uint16_t handle) { return valid_bond(handle, true); }
+static bool trusted(uint16_t handle) { return valid_bond(handle, true, NULL); }
 
 static link_t *authorized_link(uint16_t conn)
 {
@@ -357,10 +521,14 @@ static int access_ota(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
 static int access_management(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     link_t *link = lookup(conn);
+    ble_addr_t addr;
     if (!ready || !network_ble_enabled() || !link || !link->scope || link->closing || !link->secure ||
-        !trusted(conn) || xh_operation() == XH_RESETTING)
+        !valid_bond(conn, true, &addr) || xh_operation() == XH_RESETTING)
         return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
     xh_management_t *job = link->management;
+    char id_addr[XH_BLE_PEER_ID_SIZE];
+    peer_id(id_addr, &addr);
+    if (job && strcmp(job->peer_id, id_addr)) return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
     link->management_until = esp_timer_get_time() + 15000000;
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
         if (!job) return BLE_ATT_ERR_UNLIKELY;
@@ -393,6 +561,7 @@ static int access_management(uint16_t conn, uint16_t attr, struct ble_gatt_acces
         job = calloc(1, sizeof(*job) + total + 1);
         if (!job) return BLE_ATT_ERR_INSUFFICIENT_RES;
         job->scope = link->scope;
+        memcpy(job->peer_id, id_addr, sizeof(job->peer_id));
         job->id = id;
         job->total = total;
         atomic_init(&job->refs, 1);
@@ -429,7 +598,10 @@ static int access_pairing(uint16_t conn, uint16_t attr, struct ble_gatt_access_c
     else if (link->known) state = PAIR_RESTORING;
     else if (pairing == link) state = approved ? PAIR_SECURING : PAIR_WAITING;
     else if (pairing || network_pair_state() == XH_PAIR_PENDING) state = PAIR_BUSY;
-    else if (!storage_uncertain && deadline > esp_timer_get_time() && bonds < CONFIG_BT_NIMBLE_MAX_BONDS &&
+    // A reconnecting client treats persistent CLOSED/OPEN as a missing bond.
+    // Do not assert absence or accept a new bond against a partial store.
+    else if (bonds_uncertain()) return PAIR_UNAVAILABLE;
+    else if (deadline > esp_timer_get_time() && bonds < CONFIG_BT_NIMBLE_MAX_BONDS &&
              xh_operation() == XH_NORMAL && !xh_ble_ota_busy()) state = PAIR_OPEN;
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR)
         return os_mbuf_append(ctxt->om, &state, 1) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
@@ -502,19 +674,30 @@ static int on_gap(struct ble_gap_event *event, void *arg);
 static void advertise(bool enable)
 {
     if (!ready || !ble_hs_synced()) return;
-    if (!enable) {
-        if (!ble_gap_adv_active() || !ble_gap_adv_stop()) advertising = false;
-        return;
+    char name[XH_BLE_NAME_MAX + 1];
+    xh_ble_name(name);
+    bool changed = strcmp(name, ble_svc_gap_device_name()) != 0;
+    bool active = ble_gap_adv_active();
+    if (!enable || (changed && active)) {
+        if (active && ble_gap_adv_stop()) return;
+        advertising = false;
+        if (enable) {
+            // NimBLE requires a separate host event to restart after a stop.
+            ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &update_event);
+            return;
+        }
     }
+    // Even with both connection slots occupied, keep the readable GAP name current.
+    if (changed && ble_svc_gap_device_name_set(name)) return; // Retry on the next tick.
     // The controller stops advertising before NimBLE reports CONNECT.
     // Do not race remote feature discovery by filling that slot again.
-    if (advertising || ble_gap_adv_active()) return;
+    if (!enable || advertising || active) return;
     const struct ble_hs_adv_fields adv = {
         .flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP,
         .uuids128 = &service_uuid, .num_uuids128 = 1, .uuids128_is_complete = 1,
     };
     const struct ble_hs_adv_fields response = {
-        .name = (const uint8_t *)xh_instance_name(), .name_len = strlen(xh_instance_name()),
+        .name = (const uint8_t *)name, .name_len = strlen(name),
         .name_is_complete = 1,
     };
     const struct ble_gap_adv_params params = {
@@ -564,6 +747,8 @@ static bool stored_bonds_match(int ours, int theirs, bool preflight)
 
 static bool read_bonds(ble_addr_t peers[2 * BOND_LIMIT], int *count, bool verify)
 {
+    snapshot.peer_count = 0;
+    memset(snapshot.peers, 0, sizeof(snapshot.peers));
     int ours = 0, theirs = 0, matched = 0;
     int rc = ble_store_util_bonded_peers(peers, &ours, BOND_LIMIT);
     if (rc) goto failed;
@@ -587,6 +772,15 @@ static bool read_bonds(ble_addr_t peers[2 * BOND_LIMIT], int *count, bool verify
         return false;
     }
     incomplete_bonds = matched != ours || matched != theirs;
+    for (int i = 0; i < *count; ++i) {
+        // BLE_ADDR_ANY is the store wildcard and must never reach unpair.
+        if (peers[i].type > BLE_ADDR_RANDOM_ID || !ble_addr_cmp(&peers[i], BLE_ADDR_ANY)) {
+            incomplete_bonds = true;
+            return false;
+        }
+        peer_id(snapshot.peers[i].id, &peers[i]);
+    }
+    snapshot.peer_count = *count;
     return true;
 failed:
     ESP_LOGW(TAG, "Bond scan rc=%d", rc);
@@ -603,7 +797,7 @@ static bool refresh_bonds(bool verify)
 
 static bool can_enroll(int64_t now)
 {
-    return !storage_uncertain && bonds < CONFIG_BT_NIMBLE_MAX_BONDS && network_pair_deadline() > now;
+    return !bonds_uncertain() && bonds < CONFIG_BT_NIMBLE_MAX_BONDS && network_pair_deadline() > now;
 }
 
 // Two existing peers at window entry: keep the newer one. A scope is
@@ -720,7 +914,7 @@ static link_t *register_link(uint16_t handle)
     if (link) {
         // A private address can resolve after the first public ATT read.
         // Never reclassify the candidate while its fresh keys are being saved.
-        if (!link->closing && !link->known && link != pairing && valid_bond(handle, false)) {
+        if (!link->closing && !link->known && link != pairing && valid_bond(handle, false, NULL)) {
             link->known = true;
             if (can_enroll(esp_timer_get_time())) reserve_pairing_slot(link);
         }
@@ -730,7 +924,7 @@ static link_t *register_link(uint16_t handle)
         for (unsigned i = 0; i < CONFIG_BT_NIMBLE_MAX_CONNECTIONS; ++i) {
             if (links[i].used) continue;
             if (last_scope == UINT64_MAX) break;
-            bool known = valid_bond(handle, false);
+            bool known = valid_bond(handle, false, NULL);
             if (approved) break;
             links[i] = (link_t){.used = true, .handle = handle, .scope = ++last_scope, .known = known,
                                 .deadline = esp_timer_get_time() + 15000000};
@@ -837,12 +1031,55 @@ static int on_gap(struct ble_gap_event *event, void *arg)
     return 0;
 }
 
+static bool unpair_targets_identity(const ble_addr_t *addr)
+{
+    // IDF's ble_gap_unpair also accepts a private address and resolves it
+    // through this table. Reject a stale mapping to any other identity.
+    union ble_store_key key = {.rpa_rec.peer_rpa_addr = *addr};
+    union ble_store_value value;
+    int rc = ble_store_read(BLE_STORE_OBJ_TYPE_PEER_ADDR, &key, &value);
+    return rc == BLE_HS_ENOENT || (!rc && !ble_addr_cmp(addr, &value.rpa_rec.peer_addr));
+}
+
+static esp_err_t forget_peer(void)
+{
+    ble_addr_t peers[2 * BOND_LIMIT];
+    int count;
+    if (storage_uncertain || !read_bonds(peers, &count, true)) return ESP_FAIL;
+    // Resolve again on the host. A stale row or an address with the same
+    // bytes but another type must never remove a different bond.
+    int target = peer_index(&snapshot, clear_id);
+    if (target < 0) return ESP_ERR_NOT_FOUND;
+    if (!unpair_targets_identity(&peers[target])) return ESP_FAIL;
+    bool retiring[CONFIG_BT_NIMBLE_MAX_CONNECTIONS] = {false};
+    for (unsigned i = 0; i < CONFIG_BT_NIMBLE_MAX_CONNECTIONS; ++i) {
+        if (!links[i].used || links[i].closing) continue;
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(links[i].handle, &desc)) return ESP_ERR_INVALID_STATE;
+        retiring[i] = !ble_addr_cmp(&desc.peer_id_addr, &peers[target]);
+    }
+    // The controller cannot update its resolving list while advertising.
+    advertise(false);
+    if (ble_gap_adv_active() || atomic_load(&clear_command) == CLEAR_CANCELLED ||
+        xh_operation() != XH_NORMAL || xh_ble_ota_busy()) return ESP_ERR_INVALID_STATE;
+    if (erase_labels(clear_id) != ESP_OK) return ESP_FAIL;
+    for (unsigned i = 0; i < CONFIG_BT_NIMBLE_MAX_CONNECTIONS; ++i)
+        if (retiring[i]) close_link(&links[i]);
+    delete_failed = false;
+    int rc = ble_gap_unpair(&peers[target]);
+    if (!refresh_bonds(true)) storage_uncertain = true;
+    if (storage_uncertain || rc || delete_failed || snapshot.peer_count + 1 != (unsigned)count ||
+        peer_index(&snapshot, clear_id) >= 0) return ESP_FAIL;
+    return ESP_OK;
+}
+
 static esp_err_t forget_bonds(bool local)
 {
     ble_addr_t peers[2 * BOND_LIMIT];
     int count;
     if (storage_uncertain || !read_bonds(peers, &count, true)) return ESP_FAIL;
     if (local && bonds < BOND_LIMIT && !incomplete_bonds) return ESP_ERR_INVALID_STATE;
+    if (erase_labels(NULL) != ESP_OK) return ESP_FAIL;
     cancel_pair();
     network_pair_cancel();
     advertise(false);
@@ -862,14 +1099,20 @@ static esp_err_t forget_bonds(bool local)
 static void apply_command(struct ble_npl_event *event)
 {
     int kind = atomic_exchange(&clear_command, CLEAR_RUNNING);
-    if (kind != CLEAR_ADMIN && kind != CLEAR_LOCAL) {
+    if (kind != CLEAR_ADMIN && kind != CLEAR_LOCAL && kind != CLEAR_ONE) {
         atomic_store(&clear_command, CLEAR_IDLE);
         return;
     }
     result = ESP_ERR_INVALID_STATE;
     if (ready && !xh_ble_ota_busy() && xh_operation() == XH_NORMAL) {
-        result = forget_bonds(kind == CLEAR_LOCAL);
-        update(NULL);
+        if (kind != CLEAR_ONE) {
+            result = forget_bonds(kind == CLEAR_LOCAL);
+            update(NULL);
+        } else if (!pairing && network_ble_removal_begin()) {
+            result = forget_peer();
+            update(NULL);
+            network_ble_removal_end();
+        }
     }
     if (atomic_exchange(&clear_command, CLEAR_DONE) == CLEAR_CANCELLED)
         atomic_store(&clear_command, CLEAR_IDLE);
@@ -878,11 +1121,14 @@ static void apply_command(struct ble_npl_event *event)
 // The HTTP and Wi-Fi tasks share a single host command. Withdraw a request
 // still queued after 3 s. An in-progress erase gets up to 3 s more, and a
 // late completion must retire its own command before another can start.
-static esp_err_t clear_bonds(int kind)
+static esp_err_t clear_bonds(int kind, const char *id)
 {
     int idle = CLEAR_IDLE;
     if (atomic_load(&startup) != RUNNING ||
-        !atomic_compare_exchange_strong(&clear_command, &idle, kind)) return ESP_ERR_INVALID_STATE;
+        !atomic_compare_exchange_strong(&clear_command, &idle, CLEAR_RESERVED)) return ESP_ERR_INVALID_STATE;
+    // A timed-out caller may release its own buffer before the host runs.
+    if (kind == CLEAR_ONE) memcpy(clear_id, id, sizeof(clear_id));
+    atomic_store(&clear_command, kind);
     ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &command_event);
     for (unsigned phase = 0; phase < 2; ++phase) {
         int64_t deadline = esp_timer_get_time() + 3000000;
@@ -896,8 +1142,14 @@ static esp_err_t clear_bonds(int kind)
     return err;
 }
 
-esp_err_t xh_ble_clear(void) { return clear_bonds(CLEAR_ADMIN); }
-esp_err_t xh_ble_clear_local(void) { return clear_bonds(CLEAR_LOCAL); }
+esp_err_t xh_ble_remove(const char *id)
+{
+    if (!xh_ble_peer_id_valid(id)) return ESP_ERR_INVALID_ARG;
+    return clear_bonds(CLEAR_ONE, id);
+}
+
+esp_err_t xh_ble_clear(void) { return clear_bonds(CLEAR_ADMIN, NULL); }
+esp_err_t xh_ble_clear_local(void) { return clear_bonds(CLEAR_LOCAL, NULL); }
 
 static void on_reset(int reason)
 {
@@ -967,7 +1219,9 @@ static int start_once(void)
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ID;
     ble_svc_gap_init();
     ble_svc_gatt_init();
-    int rc = ble_svc_gap_device_name_set(xh_instance_name());
+    char name[XH_BLE_NAME_MAX + 1];
+    xh_ble_name(name);
+    int rc = ble_svc_gap_device_name_set(name);
     if (!rc) rc = ble_gatts_count_cfg(services);
     if (!rc) rc = ble_gatts_add_svcs(services);
     if (!rc) rc = ble_npl_callout_init(&timer, nimble_port_get_dflt_eventq(), tick, NULL);

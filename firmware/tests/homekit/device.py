@@ -102,10 +102,19 @@ class Hub:
         info = self.api("homekit")
         self.language = info["language"]
         check(self.language in XH_NAMES, "invalid accessory language")
-        self.name = XH_NAMES[self.language]
-        self.instance = f"{self.name} {suffix}"
+        if current.get("name_sync"):
+            base = current["device_name"]
+            self.name = self.instance = f"{base} {suffix.upper()}"
+            prefix = base.encode("utf-8")[:24].decode("utf-8", errors="ignore")
+            broadcast = f"{prefix} {suffix.upper()}"
+            check(current["instance_name"] == self.instance and
+                  current["ble_name"] == self.api("ble")["name"] == broadcast,
+                  "advertised names do not match the configured device name")
+        else:
+            self.name = XH_NAMES[self.language]
+            self.instance = f"{self.name} {suffix}"
         check(info["name"] == self.name and info["instance"] == self.instance,
-              "accessory name or instance does not match language")
+              "accessory name or instance mismatch")
         print("XuanHui", status["version"], status["slot"], "valid", status["valid"], "lamp", self.lamp)
 
     def reconnect(self):

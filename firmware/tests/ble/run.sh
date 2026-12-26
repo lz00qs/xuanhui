@@ -29,4 +29,5 @@ fi
     ../../main/ble-control.c ../../main/ble-protocol.c ../../main/light.c test-control.c -lm -o "$bin"
 for scenario in 0 1 2 3 4 5 6; do "$bin" "$scenario"; done
 echo "PASS BLE host startup failure allows Wi-Fi setup only after verified empty preflight"
+"$bin" delete
 "$bin"

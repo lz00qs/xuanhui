@@ -14,6 +14,7 @@
 #include "power.h"
 #include "host/ble_hs.h"
 #include "nimble/nimble_port.h"
+#include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
 enum { PHONE = 0, TABLET = 1, GUEST = 2, MAC = 3, FIFTH = 4, MAX_HANDLE, STATE_HANDLE = 12 };
@@ -29,17 +30,48 @@ static int64_t now = 100;
 static xh_operation_t operation;
 static light_view_t light = {.target = XH_LIGHT_DEFAULT_TARGET, .version = 1};
 static bool broadcasting;
+static const char *desired_name = "玄晖 B9F8";
+static char gap_name[XH_BLE_NAME_MAX + 1], scan_name[XH_BLE_NAME_MAX + 1];
+static bool fail_gap_name, fail_scan_name;
+static unsigned scan_writes;
 enum { FAIL_BOTH = -1 };
 static int fail_write;
-static bool fail_delete;
+static bool fail_delete, skip_unpair, conflicting_mapping;
 static unsigned port_starts, port_stops, fail_init, fail_services, fail_callout, fail_arm;
 static unsigned fail_address, fail_enumerate, reset_requests;
 static int reset_reason;
 enum { FLASH_OK, FLASH_NEW, FLASH_CLOSED, FLASH_IO, FLASH_BAD_SIZE, FLASH_OUR_ONLY, FLASH_PEER_ONLY };
 static unsigned flash_case;
 static bool nvs_opened;
+enum { LABELS = 43 };
+typedef struct {
+    char key[XH_BLE_PEER_ID_SIZE];
+    uint8_t data[2 * (XH_DEVICE_NAME_MAX + 1)];
+    size_t len;
+} label_entry_t;
+static label_entry_t saved_labels[MAX_HANDLE], staged_labels[MAX_HANDLE];
+static bool label_space, label_writable, fail_label_write, fail_label_commit, fail_label_erase;
+static unsigned label_writes;
+
+static label_entry_t *label_entry(label_entry_t *table, const char *key)
+{
+    assert(xh_ble_peer_id_valid(key));
+    for (unsigned i = 0; i < MAX_HANDLE; ++i)
+        if (!strcmp(table[i].key, key)) return &table[i];
+    return NULL;
+}
+
 esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *handle)
 {
+    if (!strcmp(name, "xh_ble_peers")) {
+        assert(!nvs_opened);
+        if (!label_space && mode == NVS_READONLY) return ESP_ERR_NVS_NOT_FOUND;
+        label_writable = mode == NVS_READWRITE;
+        nvs_opened = label_space = true;
+        *handle = LABELS;
+        memcpy(staged_labels, saved_labels, sizeof(saved_labels));
+        return ESP_OK;
+    }
     assert(!nvs_opened && !strcmp(name, "nimble_bond") && mode == NVS_READONLY);
     if (flash_case == FLASH_NEW) return ESP_ERR_NVS_NOT_FOUND;
     if (flash_case == FLASH_CLOSED) return ESP_FAIL;
@@ -49,11 +81,59 @@ esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *handle)
 }
 void nvs_close(nvs_handle_t handle)
 {
-    assert(nvs_opened && handle == 42);
+    assert(nvs_opened && (handle == 42 || handle == LABELS));
     nvs_opened = false;
+}
+esp_err_t nvs_commit(nvs_handle_t handle)
+{
+    assert(nvs_opened && handle == LABELS && label_writable);
+    if (fail_label_commit) return ESP_FAIL;
+    memcpy(saved_labels, staged_labels, sizeof(saved_labels));
+    return ESP_OK;
+}
+esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key)
+{
+    assert(nvs_opened && handle == LABELS && label_writable);
+    label_entry_t *entry = label_entry(staged_labels, key);
+    if (!entry) return ESP_ERR_NVS_NOT_FOUND;
+    if (fail_label_erase) return ESP_FAIL;
+    memset(entry, 0, sizeof(*entry));
+    return ESP_OK;
+}
+esp_err_t nvs_erase_all(nvs_handle_t handle)
+{
+    assert(nvs_opened && handle == LABELS && label_writable);
+    if (fail_label_erase) return ESP_FAIL;
+    memset(staged_labels, 0, sizeof(staged_labels));
+    return ESP_OK;
+}
+esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *data, size_t length)
+{
+    assert(nvs_opened && handle == LABELS && label_writable);
+    if (fail_label_write) return ESP_FAIL;
+    label_entry_t *entry = label_entry(staged_labels, key);
+    for (unsigned i = 0; !entry && i < MAX_HANDLE; ++i)
+        if (!staged_labels[i].len) entry = &staged_labels[i];
+    assert(entry && data && length == sizeof(entry->data));
+    strcpy(entry->key, key);
+    memcpy(entry->data, data, length);
+    entry->len = length;
+    ++label_writes;
+    return ESP_OK;
 }
 esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *data, size_t *length)
 {
+    if (handle == LABELS) {
+        assert(nvs_opened && length);
+        label_entry_t *entry = label_entry(staged_labels, key);
+        if (!entry) return ESP_ERR_NVS_NOT_FOUND;
+        if (data) {
+            assert(*length >= entry->len);
+            memcpy(data, entry->data, entry->len);
+        }
+        *length = entry->len;
+        return ESP_OK;
+    }
     assert(nvs_opened && handle == 42 && !data && length);
     bool ours = !strncmp(key, "our_sec_", 8);
     assert(ours || !strncmp(key, "peer_sec_", 9));
@@ -126,6 +206,20 @@ void network_pair_finish(uint32_t id, bool success)
 }
 void network_pair_cancel(void) { decision = -1; until = 0; }
 
+static bool removing, reject_removal;
+bool network_ble_removal_begin(void)
+{
+    assert(!removing);
+    if (reject_removal || until > now) return false;
+    removing = true;
+    return true;
+}
+void network_ble_removal_end(void)
+{
+    assert(removing);
+    removing = false;
+}
+
 uint16_t ble_att_mtu(uint16_t h) { return h == PHONE ? 23 : 247; }
 bool web_manage_async(xh_management_t *job)
 {
@@ -174,7 +268,11 @@ int xh_ble_ota_write(uint16_t conn, bool is_data, const uint8_t *bytes, unsigned
 void capture_log(const char *format, ...) {}
 int64_t esp_timer_get_time(void) { return now; }
 void vTaskDelay(unsigned ms) { now += ms * 1000; }
-const char *xh_instance_name(void) { return "XuanHui"; }
+void xh_ble_name(char out[XH_BLE_NAME_MAX + 1])
+{
+    assert(strlen(desired_name) <= XH_BLE_NAME_MAX);
+    strcpy(out, desired_name);
+}
 xh_operation_t xh_operation(void) { return operation; }
 bool power_light_view(const light_patch_t *patch, light_view_t *out)
 {
@@ -237,7 +335,14 @@ void ble_svc_gatt_changed(uint16_t first, uint16_t last)
     assert(first == 1 && last == 0xffff);
     ++service_changes;
 }
-int ble_svc_gap_device_name_set(const char *name) { return 0; }
+const char *ble_svc_gap_device_name(void) { return gap_name; }
+int ble_svc_gap_device_name_set(const char *name)
+{
+    if (fail_gap_name) return BLE_HS_ENOMEM;
+    assert(strlen(name) < sizeof(gap_name));
+    strcpy(gap_name, name);
+    return 0;
+}
 int ble_gatts_count_cfg(const struct ble_gatt_svc_def *s)
 {
     if (fail_services) { --fail_services; return BLE_HS_ENOMEM; }
@@ -279,7 +384,16 @@ int ble_gap_adv_stop(void)
     return 0;
 }
 int ble_gap_adv_set_fields(const struct ble_hs_adv_fields *f) { return 0; }
-int ble_gap_adv_rsp_set_fields(const struct ble_hs_adv_fields *f) { return 0; }
+int ble_gap_adv_rsp_set_fields(const struct ble_hs_adv_fields *f)
+{
+    assert(!broadcasting && f->name_is_complete && f->name_len + 2 <= BLE_HS_ADV_MAX_SZ);
+    assert(f->name_len == strlen(gap_name) && !memcmp(f->name, gap_name, f->name_len));
+    if (fail_scan_name) return BLE_HS_EBUSY;
+    memcpy(scan_name, f->name, f->name_len);
+    scan_name[f->name_len] = 0;
+    ++scan_writes;
+    return 0;
+}
 int ble_gap_adv_start(uint8_t own, const ble_addr_t *addr, int32_t ms,
                       const struct ble_gap_adv_params *params, ble_gap_event_fn *cb, void *arg)
 { broadcasting = true; gap = cb; return 0; }
@@ -287,7 +401,10 @@ int ble_gap_security_initiate(uint16_t h) { ++central[h].requests; return 0; }
 int ble_gap_terminate(uint16_t h, uint8_t reason) { ++central[h].closes; return 0; }
 
 // Use the last address byte as a stable peer ID, independent of the link table slots.
-static ble_addr_t address(unsigned h) { return (ble_addr_t){.val = {1, 2, 3, 4, 5, h}}; }
+static ble_addr_t address(unsigned h)
+{
+    return (ble_addr_t){.type = h == MAC ? BLE_ADDR_RANDOM : BLE_ADDR_PUBLIC, .val = {1, 2, 3, 4, 0xab, h}};
+}
 int ble_gap_conn_find(uint16_t h, struct ble_gap_conn_desc *d)
 {
     *d = (struct ble_gap_conn_desc){.peer_id_addr = address(h), .sec_state = central[h].security};
@@ -322,6 +439,13 @@ void ble_store_config_init(void)
 }
 int ble_store_read_our_sec(const struct ble_store_key_sec *k, struct ble_store_value_sec *v)
 { *v = *record(BLE_STORE_OBJ_TYPE_OUR_SEC, k->peer_addr); return v->ltk_present ? 0 : BLE_HS_ENOENT; }
+int ble_store_read(int type, const union ble_store_key *key, union ble_store_value *value)
+{
+    assert(type == BLE_STORE_OBJ_TYPE_PEER_ADDR);
+    if (key->rpa_rec.peer_rpa_addr.type != BLE_ADDR_RANDOM) return BLE_HS_ENOENT;
+    value->rpa_rec.peer_addr = conflicting_mapping ? address(PHONE) : key->rpa_rec.peer_rpa_addr;
+    return 0;
+}
 int ble_store_read_peer_sec(const struct ble_store_key_sec *k, struct ble_store_value_sec *v)
 {
     if (!ble_addr_cmp(&k->peer_addr, BLE_ADDR_ANY)) {
@@ -363,6 +487,9 @@ int ble_store_util_delete_peer(const ble_addr_t *addr)
 int ble_gap_unpair(const ble_addr_t *addr)
 {
     assert(!broadcasting);
+    ble_addr_t expected = address(addr->val[5]);
+    assert(!ble_addr_cmp(addr, &expected));
+    if (skip_unpair) return 0;
     ble_store_util_delete_peer(addr);
     return 0; // The SDK may swallow an underlying NVS failure.
 }

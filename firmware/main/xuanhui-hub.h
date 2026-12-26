@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include "esp_err.h"
 #include "esp_http_server.h"
+#include "identity.h"
 #include "wifi-scan.h"
 
 typedef struct {
@@ -31,6 +32,9 @@ typedef struct {
     char ssid[33];
     char ip[16];
     network_error_t error;
+#ifdef XH_BLE_CONTROL
+    char device_name[XH_DEVICE_NAME_MAX + 1];
+#endif
 } network_status_t;
 
 typedef struct {
@@ -43,6 +47,10 @@ esp_err_t network_start(void);
 typedef enum { XH_PAIR_IDLE, XH_PAIR_OPEN, XH_PAIR_PENDING } xh_pair_state_t;
 xh_pair_state_t network_pair_state(void);
 bool network_pair_granted(void);
+// Authenticated management only. SW2 approval is still required to bond.
+bool network_pair_start_ble(void);
+bool network_ble_removal_begin(void);
+void network_ble_removal_end(void);
 bool network_pair_clear_bonds(void);
 void network_pair_decide(bool accept);
 int64_t network_pair_deadline(void);
@@ -56,6 +64,7 @@ bool network_ble_enabled(void);
 bool network_lan_enabled(void);
 bool network_admin_set(void);
 bool network_set_admin(const admin_key_t *admin);
+esp_err_t network_set_device_name(const char *name);
 bool network_set_lan(bool enabled);
 bool network_set_ble(bool enabled);
 bool xh_developer_enabled(void);

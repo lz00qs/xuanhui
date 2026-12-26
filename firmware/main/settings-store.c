@@ -39,13 +39,15 @@ static esp_err_t finish_reset(void)
 {
     // Keep this allowlist independent of board calibration and OTA metadata.
     // Keep clearing the reserved application key as well as the NimBLE store.
-    const char *const keys[] = {"xh_network", "xh_lighting", "xh_ble_bonds", "xh_lamp_input", "xh_maintenance", "xh_access"};
+    const char *const keys[] = {"xh_network", "xh_lighting", "xh_ble_bonds", "xh_lamp_input",
+                                "xh_maintenance", "xh_access", XH_NVS_DEVICE_NAME};
     for (unsigned i = 0; i < sizeof(keys)/sizeof(keys[0]); ++i) {
         esp_err_t err = remove_key(keys[i]);
         if (err != ESP_OK) return err;
     }
     esp_err_t err = nvs_commit(storage);
     // All variants must finish an interrupted reset, including after rollback.
+    if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_BLE_PEERS);
     if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_BLE);
     if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_HAP_CTRL);
     if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_HAP_MAIN);

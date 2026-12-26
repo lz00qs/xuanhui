@@ -11,7 +11,8 @@ typedef struct {
     uint8_t marker;
     uint64_t lamp_input;
     bool maintenance, access;
-    bool spaces[4];
+    bool spaces[5];
+    bool device_name;
 } flash_t;
 
 static flash_t flash, durable;
@@ -23,8 +24,8 @@ static void changed(void) { if (eager) durable = flash; }
 
 esp_err_t nvs_open(const char *space, int mode, nvs_handle_t *handle)
 {
-    const char *names[] = {"xh_hap_ctrl","xh_hap_main","xh_homekit","nimble_bond"};
-    for (int i = 0; i < 4; i++) {
+    const char *names[] = {"xh_hap_ctrl","xh_hap_main","xh_homekit","nimble_bond","xh_ble_peers"};
+    for (int i = 0; i < 5; i++) {
         if (strcmp(space,names[i])) continue;
         if (mode == NVS_READONLY && !flash.spaces[i]) return ESP_ERR_NVS_NOT_FOUND;
         *handle = i;
@@ -35,11 +36,11 @@ esp_err_t nvs_open(const char *space, int mode, nvs_handle_t *handle)
     *handle = 7;
     return ESP_OK;
 }
-void nvs_close(nvs_handle_t h) { assert(h >= 0 && h < 4); }
+void nvs_close(nvs_handle_t h) { assert(h >= 0 && h < 5); }
 
 esp_err_t nvs_erase_all(nvs_handle_t h)
 {
-    assert(durable.marker && h >= 0 && h < 4);
+    assert(durable.marker && h >= 0 && h < 5);
     if (fail()) return ESP_FAIL;
     flash.spaces[h] = false;
     changed();
@@ -93,7 +94,9 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
     if (fail()) return ESP_FAIL;
     bool existed = false;
     if (!strcmp(key,"xh_reset")) {
-        assert(!durable.network && !durable.lighting && !durable.ble && !durable.lamp_input && !durable.maintenance && !durable.access);
+        assert(!durable.network && !durable.lighting && !durable.ble && !durable.lamp_input &&
+               !durable.maintenance && !durable.access && !durable.device_name);
+        for (int i = 0; i < 5; ++i) assert(!durable.spaces[i]);
         existed = flash.marker;
         flash.marker = 0;
     } else if (!strcmp(key,"xh_network")) {
@@ -119,13 +122,17 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
         assert(durable.marker);
         existed = flash.maintenance;
         flash.maintenance = false;
+    } else if (!strcmp(key,"xh_device_name")) {
+        assert(durable.marker);
+        existed = flash.device_name;
+        flash.device_name = false;
     } else assert(0);
     changed();
     return existed ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
 esp_err_t nvs_commit(nvs_handle_t h)
 {
-    assert(h == 7 || (h >= 0 && h < 4));
+    assert(h == 7 || (h >= 0 && h < 5));
     if (fail()) return ESP_FAIL;
     durable = flash;
     return ESP_OK;
@@ -378,11 +385,12 @@ static void recovery(void)
     const uint64_t custom = durable.lamp_input;
     for (int immediate = 0; immediate <= 1; ++immediate) {
         eager = immediate;
-        for (unsigned f = 1; f <= 20; ++f) {
-            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,custom,true,true,{true,true,true,true}};
+        for (unsigned f = 1; f <= 23; ++f) {
+            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,custom,
+                                        true,true,{true,true,true,true,true},true};
             cut = f;
             step = 0;
-            assert((settings_erase() == ESP_OK) == (f == 20));
+            assert((settings_erase() == ESP_OK) == (f == 23));
             flash = durable;
             bool started = flash.marker || !flash.network;
             cut = 0;
@@ -391,12 +399,13 @@ static void recovery(void)
             assert(settings_open(&p,&src) == ESP_OK);
             if (started) {
                 assert(!flash.network && !flash.lighting && !flash.ble && !flash.marker &&
-                       !flash.lamp_input && !flash.maintenance && !flash.access);
-                assert(!flash.spaces[0] && !flash.spaces[1] && !flash.spaces[2] && !flash.spaces[3]);
+                       !flash.lamp_input && !flash.maintenance && !flash.access && !flash.device_name);
+                for (int i = 0; i < 5; ++i) assert(!flash.spaces[i]);
                 assert(src == PREF_MISSING && pref_encode(p) == pref_encode(def));
                 expect_lamp(0, 0, 1, 100);
             } else {
-                assert(flash.network && flash.lighting && flash.ble);
+                assert(flash.network && flash.lighting && flash.ble && flash.device_name);
+                assert(flash.spaces[4]);
                 expect_lamp(48000, 2000, 7, 75);
             }
             assert(flash.calibration && flash.other);
@@ -422,7 +431,7 @@ static void recovery(void)
             assert(!flash.lighting && flash.network && !flash.marker);
         }
     }
-    puts("PASS 40 NVS cut points, BLE, HomeKit, maintenance and lamp-input erase, setup and reboot");
+    puts("PASS 46 NVS cut points, name, BLE bonds and labels, HomeKit, maintenance and lamp-input erase, setup and reboot");
     assert(xh_claim(XH_SWITCHING) && !xh_claim(XH_UPDATING) && !xh_claim(XH_RESETTING));
     assert(settings_write_lamp_input(range) == ESP_ERR_INVALID_STATE);
     xh_ota_failed();

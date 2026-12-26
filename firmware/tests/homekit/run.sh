@@ -20,7 +20,7 @@ set -- ../../build/hap-"$patch_id"/esp-homekit-sdk-*/components/homekit/esp_hap_
 sdk=$1
 shift
 if [ ! -f "$sdk/esp_hap_pairings.c" ]; then
-    echo 'SKIP SDK pairing tests until idf.py build has prepared the current patch'
+    echo 'SKIP SDK pairing and rename tests until idf.py build has prepared the current patch'
     exit 0
 fi
 headers=$(mktemp -d "${TMPDIR:-/tmp}/xh-hap.XXXXXX")
@@ -30,4 +30,15 @@ for name in hap esp_hap_database esp_hap_main esp_mfi_debug esp_hap_pair_setup; 
 done
 "${CC:-cc}" "$@" -std=gnu11 -Wno-pedantic -Wno-unused-parameter -Wno-deprecated-declarations \
     -I"$headers" -I"$sdk" -I"$sdk/priv_includes" test-pairings.c -o "$bin"
+"$bin"
+
+# Isolate the patched database and publisher from unrelated HTTP/crypto code.
+{
+    sed -n '/^int hap_xh_save_name(/,/^}/p' "$sdk/esp_hap_database.c"
+    sed -n '/^static bool first_announce_done;/,/^static bool hap_ip_services_started;/p' \
+        "$sdk/esp_hap_ip_services.c" | sed '$d'
+} > "$headers/xh-rename.h"
+json=../../managed_components/espressif__json_generator
+"${CC:-cc}" "$@" -std=gnu11 -Wno-pedantic -I"$headers" -I"$json/include" \
+    test-rename.c "$json/src/json_generator.c" -o "$bin"
 "$bin"

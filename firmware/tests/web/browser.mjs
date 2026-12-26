@@ -273,7 +273,7 @@ async function mockAPI(h, req, route, reply) {
             return reply(200, {restarting:true});
         }
         if (post) h.disabled = !body.enabled;
-        const name = h.language === "en" ? "XuanHui" : "玄晖";
+        const name = h.status.instance_name ?? (h.language === "en" ? "XuanHui" : "玄晖");
         return reply(200, {enabled: !h.disabled, name, instance:name, language:h.language || "zh",
             manufacturer:"XuanHui", model:"XH-HUB-01",
             online: !h.disabled, paired: !!h.paired, sessions: h.paired ? 1 : 0,
@@ -1243,6 +1243,18 @@ async function languages() {
     await click("#language");
     await expectText(/管理密码/);
     assert.equal(await page(() => localStorage.getItem("xh-language")), "zh");
+    const instance = '书房 "<b>灯</b>" & 1A2B';
+    await openFresh({paired:true, status:{...newHub().status, name_sync:true, instance_name:instance}});
+    await login();
+    await management();
+    await click("#homekit");
+    await expectText(/HomeKit 已配对/);
+    assert.equal(await page(() => document.querySelector("#hk .panel .name").textContent), instance);
+    assert(!await page(() => !!document.querySelector("#hk-language,#hk .panel b")));
+    hub.status.instance_name = "卧室 1A2B";
+    await expectText(/卧室 1A2B/);
+    assert(hub.session && hub.paired);
+    pass("live accessory name is escaped and refreshed without restarting or unpairing");
     await openFresh({configured:false}, "#en");
     await expectText(/Nearby networks not scanned/);
     await expectText(/Network name \(SSID\)/);

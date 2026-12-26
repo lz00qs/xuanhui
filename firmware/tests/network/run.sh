@@ -19,6 +19,7 @@ fi
 "${CC:-cc}" "$@" -DXH_BLE_CONTROL=1 -DCONFIG_BT_NIMBLE_MAX_BONDS=5 \
     ../../main/network.c ../../main/settings-policy.c test-network.c -o "$work/test"
 for case in network-type network-long network-short network-string access-type access-conflict \
-            maintenance-type maintenance-short radio pairing first-wifi clear restore reset; do
+            maintenance-type maintenance-short radio pairing first-wifi clear restore reset \
+            device-name invalid-name rename remote-pair remote-offline remote-conflicts; do
     "$work/test" "$case"
 done

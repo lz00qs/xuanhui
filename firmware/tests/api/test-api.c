@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "light-api.h"
+#include "web-json.h"
 #include "web-session.h"
 
 static void sessions(void)
@@ -92,6 +93,23 @@ static void sessions(void)
 
 static void requests(void)
 {
+    const char request[] = "{\"body\":{\"device_name\":\"\\u706f\\ud83d\\udca1\\\\u0000\"}}";
+    assert(bounded_json(request, sizeof(request) - 1));
+    cJSON *msg = cJSON_ParseWithOpts(request, NULL, true);
+    cJSON *settings = cJSON_GetObjectItemCaseSensitive(msg, "body");
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(settings, "device_name"));
+    assert(name && !strcmp(name, "灯💡\\u0000"));
+    cJSON_Delete(msg);
+    const char *truncated[] = {
+        "{\"device_name\":\"A\\u0000B\"}", "{\"device_name\\u0000x\":\"A\"}",
+        "{\"body\":{\"device_name\":\"A\\u12x4B\"}}", "\"\\u", "\"\\u123", "[[[[[0]]]]]",
+    };
+    for (size_t i = 0; i < sizeof(truncated)/sizeof(truncated[0]); ++i)
+        assert(!bounded_json(truncated[i], strlen(truncated[i])));
+    const char raw_nul[] = "{\"device_name\":\"A\0B\"}";
+    assert(!bounded_json(raw_nul, sizeof(raw_nul) - 1));
+    puts("PASS management JSON depth, embedded NUL, malformed and literal escapes");
+
     const char *bad[] = {
         "", "{}", "true", "[]", "{\"on\":1}", "{\"on\":null}", "{\"on\":\"true\"}",
         "{\"on\":false,\"on\":true}", "{\"brightness\":1,\"brightness\":20}",
@@ -213,9 +231,77 @@ static void supplies(void)
     puts("PASS stale feedback, stale supply and pending intent");
 }
 
+static void bluetooth_requests(void)
+{
+    const char *peers[] = {NULL, "0-112233445566", "1-112233445566"};
+    for (unsigned i = 0; i < sizeof(peers) / sizeof(*peers); ++i) {
+        cJSON *o = cJSON_CreateObject();
+        assert(o && status_identity(o, "aabbccddeeff", peers[i]));
+        assert(!strcmp(cJSON_GetStringValue(XH_FIELD(o, "device_id")), "aabbccddeeff"));
+        if (peers[i]) {
+            assert(!strcmp(cJSON_GetStringValue(XH_FIELD(o, "ble_peer_id")), peers[i]));
+            assert(cJSON_IsTrue(XH_FIELD(o, "ble_client_name")));
+        } else {
+            assert(!XH_FIELD(o, "ble_peer_id") && !XH_FIELD(o, "ble_client_name"));
+        }
+        cJSON_Delete(o);
+    }
+    puts("PASS LAN status excludes BLE identity, bonded status preserves peer address type");
+
+    const struct { const char *json; xh_ble_action_t action; } cases[] = {
+        {"{\"pair\":true}", XH_BLE_START},
+        {"{\"pair\":false}", XH_BLE_STOP},
+        {"{\"remove\":\"1-112233445566\",\"confirm\":true}", XH_BLE_REMOVE},
+        {"{\"confirm\":true,\"clear\":true}", XH_BLE_CLEAR},
+        {"{\"id\":\"1-112233445566\",\"note\":\"书房 [Mac] {1}\"}", XH_BLE_NOTE},
+        {"{\"note\":\"\",\"id\":\"1-112233445566\"}", XH_BLE_NOTE},
+        {"{\"id\":\"1-112233445566\",\"note\":\"\\n\"}", XH_BLE_INVALID},
+        {"{\"id\":\"1-112233445566\",\"note\":null}", XH_BLE_INVALID},
+        {"{\"id\":\"1-112233445566\",\"note\":\" \"}", XH_BLE_INVALID},
+        {"{\"id\":\"1-112233445566\",\"note\":\"a\",\"note\":\"b\"}", XH_BLE_INVALID},
+        {"{\"id\":\"1-112233445566\",\"name\":\"other\"}", XH_BLE_INVALID},
+        {"{\"remove\":\"1-112233445566\",\"note\":\"注\"}", XH_BLE_INVALID},
+        {"{\"clear\":true,\"note\":\"注\"}", XH_BLE_INVALID},
+        {"{\"remove\":\"1-112233445566\"}", XH_BLE_INVALID},
+        {"{\"remove\":true,\"confirm\":true}", XH_BLE_INVALID},
+        {"{\"remove\":\"\",\"confirm\":true}", XH_BLE_INVALID},
+        {"{\"clear\":true,\"confirm\":1}", XH_BLE_INVALID},
+        {"{\"pair\":false,\"pair\":true}", XH_BLE_INVALID},
+        {"{\"pair\":true,\"confirm\":true}", XH_BLE_INVALID},
+        {"{\"remove\":\"1-112233445566\",\"clear\":true,\"confirm\":true}", XH_BLE_INVALID},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const char *id = NULL, *note = NULL;
+        cJSON *body = cJSON_ParseWithOpts(cases[i].json, NULL, true);
+        assert(body && ble_action(body, &id, &note) == cases[i].action);
+        if (cases[i].action == XH_BLE_REMOVE || cases[i].action == XH_BLE_NOTE)
+            assert(!strcmp(id, "1-112233445566"));
+        if (cases[i].action == XH_BLE_NOTE) assert(note && (!*note || !strcmp(note, "书房 [Mac] {1}")));
+        assert(!ble_client_name(body));
+        cJSON_Delete(body);
+    }
+    const char *names[] = {
+        "{\"name\":\"书房电脑 💻\"}", "{\"name\":\"\"}", "{\"name\":\"   \"}",
+        "{\"name\":\"a\",\"id\":\"1-112233445566\"}", "{\"name\":\"a\",\"note\":\"b\"}",
+        "{\"name\":\"a\",\"name\":\"b\"}", "{\"name\":true}", "{\"name\":\"a\\rb\"}",
+        "{\"name\":\"1234567890123456789012345678901234567890123456789\"}",
+    };
+    for (unsigned i = 0; i < sizeof(names)/sizeof(*names); ++i) {
+        cJSON *body = cJSON_ParseWithOpts(names[i], NULL, true);
+        assert(body);
+        const char *name = ble_client_name(body);
+        if (!i) assert(name && !strcmp(name, "书房电脑 💻"));
+        else assert(!name);
+        cJSON_Delete(body);
+    }
+    puts("PASS BLE self-report accepts only a name, administrator note is independent and clearable");
+    puts("PASS Bluetooth management command shape and explicit deletion confirmation");
+}
+
 int main(void)
 {
     sessions();
     requests();
+    bluetooth_requests();
     supplies();
 }

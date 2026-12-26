@@ -74,39 +74,52 @@ index 9f480a7..404ecac 100644
 @@ -134,0 +137 @@ void hap_controller_remove(hap_ctrl_data_t *ctrl_data)
 +    return HAP_SUCCESS;
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_database.c b/components/homekit/esp_hap_core/src/esp_hap_database.c
-index b0662fb..d366326 100644
+index b0662fb..00e170d 100644
 --- a/components/homekit/esp_hap_core/src/esp_hap_database.c
 +++ b/components/homekit/esp_hap_core/src/esp_hap_database.c
-@@ -231,2 +230,0 @@ int hap_acc_setup_init()
--    } else {
--        ESP_MFI_DEBUG(ESP_MFI_DEBUG_INFO, "Setup ID: %s", hap_priv.setup_id);
-@@ -260,0 +259,13 @@ int hap_acc_setup_init()
-+    /* Renaming an already paired accessory invalidates controller metadata,
-+     * even if the firmware revision and the pairing identity are unchanged. */
+@@ -225,0 +226,22 @@ static void hap_check_fw_version()
++/* Reuse the boot marker when a live rename succeeds. Store c# first: an
++ * interrupted write must never leave a new name with a stale configuration.
++ * Keep the old RAM value until both writes succeed so retries are idempotent. */
++int hap_xh_save_name(const char *name)
++{
 +    uint8_t previous[65];
 +    size_t size = sizeof(previous);
-+    const uint8_t *name = (const uint8_t *)hap_priv.primary_acc.name;
-+    size_t length = strlen(hap_priv.primary_acc.name);
-+    bool known = hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, "xh_name",
-+                                  previous, &size) == HAP_SUCCESS;
-+    if (!known || size != length || memcmp(previous, name, length)) {
-+        if (known) hap_increment_and_save_config_num();
-+        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, "xh_name", name, length))
-+            return HAP_FAIL;
++    size_t length = strlen(name);
++    uint32_t next = hap_priv.config_num;
++    if (hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, "xh_name",
++                         previous, &size) == HAP_SUCCESS) {
++        if (size == length && !memcmp(previous, name, length)) return HAP_SUCCESS;
++        next = next >= 65535 ? 1 : next + 1;
++        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_CONFIG_NUM,
++                             (const uint8_t *)&next, sizeof(next))) return HAP_FAIL;
 +    }
-@@ -269,0 +281 @@ int hap_database_init(void)
++    if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, "xh_name",
++                         (const uint8_t *)name, length)) return HAP_FAIL;
++    hap_priv.config_num = next;
++    return HAP_SUCCESS;
++}
++
+@@ -231,2 +252,0 @@ int hap_acc_setup_init()
+-    } else {
+-        ESP_MFI_DEBUG(ESP_MFI_DEBUG_INFO, "Setup ID: %s", hap_priv.setup_id);
+@@ -261,2 +281 @@ int hap_acc_setup_init()
+-
+-    return HAP_SUCCESS;
++    return hap_xh_save_name(hap_priv.primary_acc.name);
+@@ -269,0 +289 @@ int hap_database_init(void)
 +        if (val_size != sizeof(id)) return HAP_FAIL;
-@@ -271 +283,2 @@ int hap_database_init(void)
+@@ -271 +291,2 @@ int hap_database_init(void)
 -        hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA, hap_priv.ltska, &val_size);
 +        if (hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA,
 +                hap_priv.ltska, &val_size) || val_size != sizeof(hap_priv.ltska)) return HAP_FAIL;
-@@ -273 +286,2 @@ int hap_database_init(void)
+@@ -273 +294,2 @@ int hap_database_init(void)
 -        hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA, hap_priv.ltpka, &val_size);
 +        if (hap_keystore_get(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA,
 +                hap_priv.ltpka, &val_size) || val_size != sizeof(hap_priv.ltpka)) return HAP_FAIL;
-@@ -277 +290,0 @@ int hap_database_init(void)
+@@ -277 +298,0 @@ int hap_database_init(void)
 -        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_ACC_ID, id, sizeof(id));
-@@ -281,2 +294,6 @@ int hap_database_init(void)
+@@ -281,2 +302,6 @@ int hap_database_init(void)
 -        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA, hap_priv.ltska, sizeof(hap_priv.ltska));
 -        hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTPKA, hap_priv.ltpka, sizeof(hap_priv.ltpka));
 +        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_LTSKA,
@@ -116,10 +129,14 @@ index b0662fb..d366326 100644
 +        /* Publish the identity only after both keys are committed. */
 +        if (hap_keystore_set(HAP_KEYSTORE_NAMESPACE_HAPMAIN, HAP_KEY_ACC_ID, id, sizeof(id))) return HAP_FAIL;
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_ip_services.c b/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
-index d87c1e8..b60917e 100644
+index d87c1e8..2e1aabb 100644
 --- a/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
 +++ b/components/homekit/esp_hap_core/src/esp_hap_ip_services.c
-@@ -657,2 +657,7 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
+@@ -49,0 +50,3 @@
++#include <freertos/semphr.h>
++#include <hap_apple_chars.h>
++#include <hap_apple_servs.h>
+@@ -657,2 +660,7 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
 -	if (!write_arr || !status_arr)
 -		goto set_char_end;
 +    /* Subscription-only PUTs jump directly to cleanup. */
@@ -129,14 +146,14 @@ index d87c1e8..b60917e 100644
 +        ret = HAP_FAIL;
 +        goto set_char_end;
 +    }
-@@ -869,0 +875,6 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
+@@ -869,0 +878,6 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
 +    /* A malformed sibling must not partially switch on this light. */
 +    bool invalid_request = include_status;
 +    for (i = 1; i < char_cnt; ++i) {
 +        if (hap_char_get_parent(write_arr[i].hc) != hap_char_get_parent(write_arr[0].hc))
 +            invalid_request = true; /* Do not split a light write around Identify. */
 +    }
-@@ -896 +907,7 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
+@@ -896 +910,7 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
 -			if (hs->write_cb(&write_arr[hs_index], i - hs_index,
 +			if (invalid_request) {
 +                write_err = true;
@@ -145,9 +162,9 @@ index d87c1e8..b60917e 100644
 +                    ((__hap_char_t *)write_arr[j].hc)->owner_ctrl = 0;
 +                }
 +            } else if (hs->write_cb(&write_arr[hs_index], i - hs_index,
-@@ -920 +936,0 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
+@@ -920 +939,0 @@ static int hap_http_handle_set_char(jparse_ctx_t *jctx, char *outbuf, int buf_si
 -	int ret = HAP_SUCCESS;
-@@ -1526,8 +1542,8 @@ int hap_register_http_handlers()
+@@ -1526,8 +1545,8 @@ int hap_register_http_handlers()
 -        httpd_register_uri_handler(hap_priv.server, &hap_pair_setup);
 -        httpd_register_uri_handler(hap_priv.server, &hap_pair_verify);
 -        httpd_register_uri_handler(hap_priv.server, &hap_pairings);
@@ -164,14 +181,63 @@ index d87c1e8..b60917e 100644
 +        if (httpd_register_uri_handler(hap_priv.server, &hap_characteristics_put) != ESP_OK) return HAP_FAIL;
 +        if (httpd_register_uri_handler(hap_priv.server, &hap_identify) != ESP_OK) return HAP_FAIL;
 +        if (httpd_register_uri_handler(hap_priv.server, &hap_prepare) != ESP_OK) return HAP_FAIL;
-@@ -1581,0 +1598,16 @@ static bool first_announce_done;
-+#include <stdatomic.h>
-+static atomic_bool published = true;
+@@ -1581,0 +1601,65 @@ static bool first_announce_done;
++/* HAP loop events and HTTP work share the mDNS handle, TXT buffers and c#. */
++static SemaphoreHandle_t mdns_lock;
++static bool published = true, name_pending, txt_pending;
++static int announce_locked(bool first);
++static int deannounce_locked(void);
 +
 +int hap_xh_publish(bool enable)
 +{
++    xSemaphoreTake(mdns_lock, portMAX_DELAY);
 +    published = enable;
-+    return enable ? hap_mdns_announce(false) : hap_mdns_deannounce();
++    int ret = enable ? announce_locked(false) : deannounce_locked();
++    xSemaphoreGive(mdns_lock);
++    return ret;
++}
++
++void hap_xh_config_changed(void)
++{
++    xSemaphoreTake(mdns_lock, portMAX_DELAY);
++    hap_increment_and_save_config_num();
++    announce_locked(false);
++    xSemaphoreGive(mdns_lock);
++}
++
++/* Run on the HAP HTTP task, serial with /accessories and /characteristics.
++ * The read-only Name characteristic owns the string aliased by primary_acc. */
++static int rename_locked(const char *name)
++{
++    if (strcmp(name, hap_priv.primary_acc.name)) {
++        if (!*name || strlen(name) > 63 ||
++                json_gen_escape_string(name, strlen(name), NULL, 0) < 0) return HAP_FAIL;
++        hap_serv_t *info = hap_acc_get_serv_by_uuid(hap_get_first_acc(),
++                                                     HAP_SERV_UUID_ACCESSORY_INFORMATION);
++        if (!info) return HAP_FAIL;
++        __hap_char_t *hc = (__hap_char_t *)hap_serv_get_char_by_uuid(info, HAP_CHAR_UUID_NAME);
++        if (!hc || hc->val.s != hap_priv.primary_acc.name) return HAP_FAIL;
++        char *copy = strdup(name);
++        if (!copy) return HAP_FAIL;
++        if (hap_xh_save_name(copy) != HAP_SUCCESS) {
++            hap_platform_memory_free(copy);
++            return HAP_FAIL;
++        }
++        char *old = hc->val.s;
++        hc->val.s = hap_priv.primary_acc.name = copy;
++        hap_platform_memory_free(old);
++        name_pending = first_announce_done;
++    }
++    return name_pending || txt_pending ? announce_locked(false) : HAP_SUCCESS;
++}
++
++int hap_xh_rename(const char *name)
++{
++    if (!name || !mdns_lock) return HAP_FAIL;
++    xSemaphoreTake(mdns_lock, portMAX_DELAY);
++    int ret = rename_locked(name);
++    xSemaphoreGive(mdns_lock);
++    return ret;
 +}
 +
 +int hap_xh_sessions(void)
@@ -181,29 +247,62 @@ index d87c1e8..b60917e 100644
 +        if (hap_priv.sessions[i]) ++n;
 +    return n;
 +}
-@@ -1590,2 +1621,0 @@ int hap_mdns_deannounce(void)
+@@ -1583,0 +1668,8 @@ int hap_mdns_deannounce(void)
++{
++    xSemaphoreTake(mdns_lock, portMAX_DELAY);
++    int ret = deannounce_locked();
++    xSemaphoreGive(mdns_lock);
++    return ret;
++}
++
++static int deannounce_locked(void)
+@@ -1590,2 +1681,0 @@ int hap_mdns_deannounce(void)
 -            /* Wait for some time for the packets to go out on network */
 -            vTaskDelay(2000 / hap_platform_os_get_msec_per_tick());
-@@ -1599,0 +1630 @@ int hap_mdns_announce(bool first)
+@@ -1592,0 +1683 @@ int hap_mdns_deannounce(void)
++            name_pending = txt_pending = false;
+@@ -1599,0 +1691,16 @@ int hap_mdns_announce(bool first)
++    xSemaphoreTake(mdns_lock, portMAX_DELAY);
++    int ret = announce_locked(first);
++    xSemaphoreGive(mdns_lock);
++    return ret;
++}
++
++static int announce_locked(bool first)
++{
 +    if (!published) return HAP_SUCCESS;
-@@ -1683,0 +1715 @@ int hap_mdns_announce(bool first)
-+        extern const char *xh_instance_name(void);
-@@ -1685,2 +1717,2 @@ int hap_mdns_announce(bool first)
--            hap_priv.primary_acc.name, "_hap", "_tcp", hap_platform_httpd_get_port(), txt, i);
++    /* Retry just the unfinished step. A transient TXT failure must not
++     * repeatedly rename the service or write a new s# on every poll. */
++    if (name_pending && first_announce_done) {
++        if (hap_mdns_serv_name_change(&hap_priv.hap_mdns_handle,
++                                      hap_priv.primary_acc.name)) return HAP_FAIL;
++        name_pending = false;
++    }
+@@ -1647 +1754 @@ int hap_mdns_announce(bool first)
+-        if (is_accessory_paired()) {
++        if (!txt_pending && is_accessory_paired()) {
+@@ -1686 +1793,2 @@ int hap_mdns_announce(bool first)
 -        first_announce_done = true;
-+            xh_instance_name(), "_hap", "_tcp", hap_platform_httpd_get_port(), txt, i);
 +        first_announce_done = ret == HAP_SUCCESS;
-@@ -1705 +1737 @@ int hap_ip_services_start()
++        name_pending = txt_pending = false;
+@@ -1690,0 +1799 @@ int hap_mdns_announce(bool first)
++        txt_pending = ret != HAP_SUCCESS;
+@@ -1705 +1814,2 @@ int hap_ip_services_start()
 -    hap_register_http_handlers();
-+    if (hap_register_http_handlers() != HAP_SUCCESS) return HAP_FAIL;
++    if (!mdns_lock) mdns_lock = xSemaphoreCreateMutex();
++    if (!mdns_lock || hap_register_http_handlers() != HAP_SUCCESS) return HAP_FAIL;
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_main.c b/components/homekit/esp_hap_core/src/esp_hap_main.c
-index a06f662..8102d88 100644
+index a06f662..031efb4 100644
 --- a/components/homekit/esp_hap_core/src/esp_hap_main.c
 +++ b/components/homekit/esp_hap_core/src/esp_hap_main.c
-@@ -180 +180 @@ static void hap_loop_task(void *param)
+@@ -62,2 +62 @@ static void hap_nw_configured_sm(hap_internal_event_t event, hap_state_t *state)
+-            hap_increment_and_save_config_num();
+-            hap_mdns_announce(false);
++            hap_xh_config_changed();
+@@ -180 +179 @@ static void hap_loop_task(void *param)
 -    xQueue = xQueueCreate( 10, sizeof(hap_event_ctx_t) );
 +
-@@ -204,0 +205,8 @@ int hap_loop_start()
+@@ -204,0 +204,8 @@ int hap_loop_start()
 +        xQueue = xQueueCreate(10, sizeof(hap_event_ctx_t));
 +        if (!xQueue) return HAP_FAIL;
 +        if (xTaskCreate(hap_loop_task, "hap-loop", hap_priv.cfg.task_stack_size, NULL,
@@ -212,15 +311,15 @@ index a06f662..8102d88 100644
 +            xQueue = NULL;
 +            return HAP_FAIL;
 +        }
-@@ -206,2 +213,0 @@ int hap_loop_start()
+@@ -206,2 +212,0 @@ int hap_loop_start()
 -        xTaskCreate(hap_loop_task, "hap-loop", hap_priv.cfg.task_stack_size, NULL,
 -                        hap_priv.cfg.task_priority, NULL);
-@@ -367,0 +374 @@ int hap_start(void)
+@@ -367,0 +373 @@ int hap_start(void)
 +        hap_httpd_stop();
-@@ -373,0 +381,2 @@ int hap_start(void)
+@@ -373,0 +380,2 @@ int hap_start(void)
 +        hap_event_queue_deinit();
 +        hap_httpd_stop();
-@@ -384,0 +394,2 @@ int hap_start(void)
+@@ -384,0 +393,2 @@ int hap_start(void)
 +        hap_event_queue_deinit();
 +        hap_httpd_stop();
 diff --git a/components/homekit/esp_hap_core/src/esp_hap_mdns.c b/components/homekit/esp_hap_core/src/esp_hap_mdns.c
@@ -371,6 +470,18 @@ index 1a341dd..eca3b54 100644
 @@ -57 +57 @@ int hap_controller_save(hap_ctrl_data_t *ctrl_data);
 -void hap_controller_remove(hap_ctrl_data_t *ctrl_data);
 +int hap_controller_remove(hap_ctrl_data_t *ctrl_data);
+diff --git a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_database.h b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_database.h
+index 6994a89..4e44053 100644
+--- a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_database.h
++++ b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_database.h
+@@ -91,0 +92 @@ int hap_acc_setup_init();
++int hap_xh_save_name(const char *name);
+diff --git a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_ip_services.h b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_ip_services.h
+index b03303b..c23bdcc 100644
+--- a/components/homekit/esp_hap_core/src/priv_includes/esp_hap_ip_services.h
++++ b/components/homekit/esp_hap_core/src/priv_includes/esp_hap_ip_services.h
+@@ -34,0 +35 @@ int hap_mdns_announce(bool first);
++void hap_xh_config_changed(void);
 diff --git a/components/homekit/esp_hap_platform/CMakeLists.txt b/components/homekit/esp_hap_platform/CMakeLists.txt
 index a265723..820edfe 100644
 --- a/components/homekit/esp_hap_platform/CMakeLists.txt

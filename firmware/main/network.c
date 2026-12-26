@@ -21,9 +21,49 @@
 #include "nvs.h"
 #ifdef XH_BLE_CONTROL
 #include "ble-control.h"
+#include "display-name.h"
 #include "pair-mode.h"
 #include <stdatomic.h>
 #endif
+
+// NimBLE must never wait on the network mutex (held during flash writes).
+// Publish a complete name in one short critical section. The suffix is
+// initialized from the station MAC before any services are started.
+static portMUX_TYPE name_lock = portMUX_INITIALIZER_UNLOCKED;
+static char suffix[sizeof(" FFFF")];
+static char instance[XH_INSTANCE_NAME_MAX + 1];
+
+static void set_instance_name(const char *base)
+{
+    char name[sizeof(instance)] = {0};
+    snprintf(name, sizeof(name), "%s%s", base, suffix);
+    portENTER_CRITICAL(&name_lock);
+    memcpy(instance, name, sizeof(instance));
+    portEXIT_CRITICAL(&name_lock);
+}
+
+void xh_instance_name(char out[XH_INSTANCE_NAME_MAX + 1])
+{
+    portENTER_CRITICAL(&name_lock);
+    memcpy(out, instance, sizeof(instance));
+    portEXIT_CRITICAL(&name_lock);
+}
+
+void xh_ble_name(char out[XH_BLE_NAME_MAX + 1])
+{
+    char name[sizeof(instance)];
+    xh_instance_name(name);
+    size_t n = strlen(name);
+    if (n <= XH_BLE_NAME_MAX) {
+        memcpy(out, name, n + 1);
+        return;
+    }
+    // Reserve space for the complete suffix. Never split a UTF-8 sequence.
+    n = XH_BLE_NAME_MAX - (sizeof(suffix) - 1);
+    while (((uint8_t)name[n] & 0xc0) == 0x80) --n;
+    memcpy(out, name, n);
+    memcpy(out + n, suffix, sizeof(suffix));
+}
 
 static SemaphoreHandle_t lock;
 static QueueHandle_t requests;
@@ -35,11 +75,14 @@ static network_status_t status;
 static maintenance_ap_t maintenance;
 static bool radio_busy;
 #ifdef XH_BLE_CONTROL
+static atomic_bool http_name_changed;
 static atomic_bool ap_active;
 // Owned by network_start, then exclusively by the Wi-Fi worker. Changing
 // mode/configuration does not restart a stopped ESP-IDF radio.
 static bool stopped = true;
-static atomic_bool setup_preloaded, clear_bonds;
+static atomic_bool setup_preloaded;
+enum { BONDS_IDLE, BONDS_CLEAR_LOCAL, BONDS_REMOVE };
+static atomic_int bond_update;
 // The station and BLE policy survives a reboot independently of Wi-Fi credentials.
 enum { NO_LAN = 1, NO_BLE = 2, ALLOW_BIN = 4 };
 static atomic_uint policy;
@@ -61,19 +104,63 @@ static xh_pair_mode_t pair_snapshot(void)
 xh_pair_state_t network_pair_state(void) { return pair_snapshot().state; }
 bool network_pair_granted(void) { return pair_snapshot().granted; }
 
+static void cancel_developer_request(void)
+{
+    developer_since = 0;
+    confirmed = false;
+}
+
+bool network_pair_start_ble(void)
+{
+    xh_ble_status_t ble;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    xh_ble_status(&ble);
+    portENTER_CRITICAL(&button_lock);
+    int64_t now = esp_timer_get_time();
+    pair_expire(&pairing, now);
+    // Never reuse a physical window or an AP that is still shutting down.
+    bool ok = ble.available && !ble.busy && !ble.incomplete_bonds &&
+              ble.bonds < CONFIG_BT_NIMBLE_MAX_BONDS && network_admin_set() &&
+              !radio_busy && !ap_active && !bond_update && xh_operation() == XH_NORMAL &&
+              pair_open(&pairing, now, false);
+    if (ok) cancel_developer_request();
+    portEXIT_CRITICAL(&button_lock);
+    xSemaphoreGive(lock);
+    return ok;
+}
+
+bool network_ble_removal_begin(void)
+{
+    // Reserve the operation without holding a lock across NimBLE callbacks.
+    xSemaphoreTake(lock, portMAX_DELAY);
+    portENTER_CRITICAL(&button_lock);
+    pair_expire(&pairing, esp_timer_get_time());
+    bool ok = network_admin_set() && network_lan_enabled() && !pairing.deadline_us &&
+              !bond_update && xh_operation() == XH_NORMAL;
+    if (ok) bond_update = BONDS_REMOVE;
+    portEXIT_CRITICAL(&button_lock);
+    xSemaphoreGive(lock);
+    return ok;
+}
+
+void network_ble_removal_end(void)
+{
+    bond_update = BONDS_IDLE;
+}
+
 bool network_pair_clear_bonds(void)
 {
     // Called from the power loop. Never wait there for Wi-Fi or the host.
     xh_ble_status_t ble;
     xh_ble_status(&ble);
-    if (!ble.available || (ble.bonds < CONFIG_BT_NIMBLE_MAX_BONDS && !ble.incomplete_bonds))
+    if (!ble.available || ble.busy || (ble.bonds < CONFIG_BT_NIMBLE_MAX_BONDS && !ble.incomplete_bonds))
         return false;
     portENTER_CRITICAL(&button_lock);
     pair_expire(&pairing, esp_timer_get_time());
     bool ok = xh_operation() == XH_NORMAL && pairing.state == XH_PAIR_OPEN &&
-              !pairing.granted && !clear_bonds;
+              pairing.with_ap && !bond_update;
     if (ok) {
-        clear_bonds = true;
+        bond_update = BONDS_CLEAR_LOCAL;
         pair_end(&pairing);
     }
     portEXIT_CRITICAL(&button_lock);
@@ -88,7 +175,7 @@ int64_t network_pair_deadline(void)
 
 bool network_pair_ap(void)
 {
-    return atomic_load(&ap_active) && network_pair_state() != XH_PAIR_IDLE;
+    return atomic_load(&ap_active) && pair_snapshot().with_ap;
 }
 
 void network_pair_cancel(void)
@@ -160,10 +247,11 @@ static bool store_flag(unsigned bit, bool set)
 bool network_set_lan(bool enabled)
 {
     xh_ble_status_t ble;
-    xh_ble_status(&ble);
     xSemaphoreTake(lock, portMAX_DELAY);
-    bool ok = !radio_busy && !pair_snapshot().deadline_us && !clear_bonds &&
-              (enabled || (ble.available && ble.bonds && ble.authenticated && network_ble_enabled())) &&
+    xh_ble_status(&ble);
+    bool ok = !radio_busy && !pair_snapshot().deadline_us && !bond_update &&
+              (enabled || (ble.available && !ble.busy && ble.bonds &&
+                           ble.authenticated && network_ble_enabled())) &&
               store_flag(NO_LAN, !enabled);
     xSemaphoreGive(lock);
     return ok;
@@ -172,7 +260,7 @@ bool network_set_lan(bool enabled)
 bool network_set_ble(bool enabled)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    bool ok = !pair_snapshot().deadline_us && !clear_bonds &&
+    bool ok = !pair_snapshot().deadline_us && !bond_update &&
               (enabled || (network_lan_enabled() && status.configured)) && store_flag(NO_BLE, !enabled);
     xSemaphoreGive(lock);
     return ok;
@@ -184,7 +272,7 @@ bool network_set_admin(const admin_key_t *admin)
     portENTER_CRITICAL(&button_lock);
     pair_expire(&pairing, esp_timer_get_time());
     bool ok = !network_admin_set() && !radio_busy && !pairing.deadline_us &&
-              !clear_bonds && xh_claim(XH_SWITCHING);
+              !bond_update && xh_claim(XH_SWITCHING);
     portEXIT_CRITICAL(&button_lock);
     if (ok) {
         xh_config_t initial = {.admin = *admin};
@@ -197,6 +285,37 @@ bool network_set_admin(const admin_key_t *admin)
     }
     xSemaphoreGive(lock);
     return ok;
+}
+
+static bool read_device_name(char *out)
+{
+    size_t n = XH_DEVICE_NAME_MAX + 1;
+    return nvs_get_str(storage, XH_NVS_DEVICE_NAME, out, &n) == ESP_OK &&
+           n && n <= XH_DEVICE_NAME_MAX + 1 && out[n - 1] == 0 &&
+           strlen(out) == n - 1 && valid_device_name(out);
+}
+
+esp_err_t network_set_device_name(const char *name)
+{
+    if (!valid_device_name(name)) return ESP_ERR_INVALID_ARG;
+    // This lock also serializes OTA admission, Wi-Fi changes and network_forget().
+    xSemaphoreTake(lock, portMAX_DELAY);
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (xh_operation() == XH_NORMAL) {
+        char saved_name[sizeof(status.device_name)];
+        err = ESP_FAIL;
+        if (nvs_set_str(storage, XH_NVS_DEVICE_NAME, name) == ESP_OK &&
+            nvs_commit(storage) == ESP_OK && read_device_name(saved_name) && !strcmp(saved_name, name)) {
+            if (strcmp(status.device_name, saved_name)) {
+                strcpy(status.device_name, saved_name);
+                set_instance_name(saved_name);
+                http_name_changed = true;
+            }
+            err = ESP_OK;
+        }
+    }
+    xSemaphoreGive(lock);
+    return err;
 }
 
 static bool pending_at(int64_t ms)
@@ -219,7 +338,7 @@ bool network_developer_request(bool enabled)
     if (ok) {
         portENTER_CRITICAL(&button_lock);
         pair_expire(&pairing, esp_timer_get_time());
-        if (enabled && (pairing.deadline_us || clear_bonds)) ok = false;
+        if (enabled && (pairing.deadline_us || bond_update)) ok = false;
         developer_since = ok && enabled && !xh_developer_enabled() ? esp_timer_get_time() / 1000 : 0;
         confirmed = false;
         portEXIT_CRITICAL(&button_lock);
@@ -238,9 +357,8 @@ void network_button_release(int64_t pressed_ms, unsigned held_ms)
     if (held_ms >= 30 && held_ms < 1000) {
         if (pairing.deadline_us) pair_end(&pairing);
         else if (pending_at(ms) && pressed_ms > developer_since) confirmed = true;
-    } else if (xh_operation() == XH_NORMAL && !clear_bonds && pair_begin(&pairing, pressed_ms, held_ms)) {
-        developer_since = 0;
-        confirmed = false;
+    } else if (xh_operation() == XH_NORMAL && !bond_update && pair_begin(&pairing, pressed_ms, held_ms)) {
+        cancel_developer_request();
     }
     portEXIT_CRITICAL(&button_lock);
 }
@@ -254,10 +372,7 @@ static void commit_confirmation(void)
     bool idle = xh_operation() == XH_NORMAL;
     bool grant = confirmed && idle;
     bool restore = enable_ble && idle;
-    if (grant) {
-        developer_since = 0;
-        confirmed = false;
-    }
+    if (grant) cancel_developer_request();
     portEXIT_CRITICAL(&button_lock);
     if (restore && store_flag(NO_BLE, false)) {
         portENTER_CRITICAL(&button_lock);
@@ -280,7 +395,8 @@ static bool unclaimed(void)
 
 bool network_setup_allowed(void)
 {
-    return ap_active && setup_preloaded && network_pair_state() == XH_PAIR_OPEN && unclaimed();
+    xh_pair_mode_t view = pair_snapshot();
+    return ap_active && setup_preloaded && view.with_ap && view.state == XH_PAIR_OPEN && unclaimed();
 }
 #else
 static bool ap_active;
@@ -308,13 +424,13 @@ static const EventBits_t GOT_IP = BIT0, DISCONNECTED = BIT1;
 static const int64_t MAINTENANCE_DELAY_US = 15000000;
 #endif
 static char hostname[sizeof(XH_HOSTNAME "-ffff")] = XH_HOSTNAME;
-static const char *device_name = XH_NAME;
-static char instance[sizeof(XH_NAME_EN " ffff")];
+static char device_id[13];
+static const char *accessory_name = XH_NAME;
 static char local_address[sizeof(XH_HOSTNAME "-ffff.local")];
 
-void xh_set_language(bool english) { device_name = english ? XH_NAME_EN : XH_NAME; }
-const char *xh_name(void) { return device_name; }
-const char *xh_instance_name(void) { return instance; }
+void xh_set_language(bool english) { accessory_name = english ? XH_NAME_EN : XH_NAME; }
+const char *xh_device_id(void) { return device_id; }
+const char *xh_name(void) { return accessory_name; }
 const char *xh_local_address(void) { return local_address; }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -371,9 +487,10 @@ static bool connect_station(const xh_config_t *config, esp_netif_ip_info_t *info
     EventBits_t result;
     do {
 #ifdef XH_BLE_CONTROL
-        if (ap_active && network_pair_state() == XH_PAIR_IDLE) close_ap();
-        if (stopped || clear_bonds || xh_operation() == XH_RESETTING ||
-            (!ap_active && network_pair_deadline() && xh_operation() == XH_NORMAL)) return false;
+        bool want_ap = pair_snapshot().with_ap;
+        if (ap_active && !want_ap) close_ap();
+        if (stopped || bond_update == BONDS_CLEAR_LOCAL || xh_operation() == XH_RESETTING ||
+            (!ap_active && want_ap && xh_operation() == XH_NORMAL)) return false;
 #endif
         result = xEventGroupWaitBits(events, GOT_IP | DISCONNECTED, pdTRUE, pdFALSE, pdMS_TO_TICKS(100));
     } while (!result && esp_timer_get_time() < end);
@@ -451,19 +568,20 @@ static bool stop_radio(void)
 
 static bool open_pair_ap(void)
 {
+    if (!pair_snapshot().with_ap) return false;
     bool setup = unclaimed();
     bool reprogram = setup_preloaded != setup;
     if (reprogram && !stop_radio()) return false;
-    if (!network_pair_deadline() || esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) return false;
+    if (!pair_snapshot().with_ap || esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) return false;
     if (reprogram) {
         if (!program_ap(setup)) return false;
         setup_preloaded = setup;
     }
     // Retry from the actual stop/start state. If the window ends while
     // stopped the next worker iteration restores STA, when enabled.
-    if (stopped && (!network_pair_deadline() || !start_radio())) return false;
+    if (stopped && (!pair_snapshot().with_ap || !start_radio())) return false;
     ap_active = true;
-    if (!network_pair_deadline() || setup != unclaimed()) {
+    if (!pair_snapshot().with_ap || setup != unclaimed()) {
         close_ap();
         return false;
     }
@@ -539,26 +657,34 @@ static void network_worker(void *arg)
             }
             continue;
         }
+        // Do not hold the network mutex while mDNS sends its goodbye/probe.
+        // A newer rename during this call leaves the flag set for the next tick.
+        if (atomic_exchange(&http_name_changed, false)) {
+            char name[sizeof(instance)];
+            xh_instance_name(name);
+            if (mdns_service_instance_name_set("_http", "_tcp", name) != ESP_OK)
+                http_name_changed = true;
+        }
         commit_confirmation();
-        if (!requested && clear_bonds) {
+        if (!requested && bond_update == BONDS_CLEAR_LOCAL) {
             if (!begin_radio(XH_NORMAL, false)) continue;
             if (ap_active) close_ap();
             esp_err_t err = xh_ble_clear_local();
             if (err != ESP_OK) ESP_LOGW("xh_network", "Local bond clear: %s", esp_err_to_name(err));
             finish_radio(false);
-            clear_bonds = false;
+            bond_update = BONDS_IDLE;
             continue;
         }
-        bool window = network_pair_deadline() != 0;
-        if (window) xh_ble_retry();
-        if (!requested && (window != ap_active || (ap_active && setup_preloaded != unclaimed())) &&
+        bool want_ap = pair_snapshot().with_ap;
+        if (want_ap) xh_ble_retry();
+        if (!requested && (want_ap != ap_active || (ap_active && setup_preloaded != unclaimed())) &&
             begin_radio(XH_NORMAL, false)) {
             if (ap_active) close_ap();
             else if (open_pair_ap()) next_retry = 0;
             finish_radio(false);
             continue;
         }
-        if (!requested && !window && stopped == network_lan_enabled() && begin_radio(XH_NORMAL, false)) {
+        if (!requested && !want_ap && stopped == network_lan_enabled() && begin_radio(XH_NORMAL, false)) {
             if (stopped) {
                 if (esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK && start_radio()) next_retry = 0;
             } else stop_radio();
@@ -736,8 +862,8 @@ bool network_submit(const xh_config_t *candidate, bool was_configured)
     // would make the BLE host cancel a pending or approved pairing.
     portENTER_CRITICAL(&button_lock);
     pair_expire(&pairing, esp_timer_get_time());
-    bool claimed = allowed && !radio_busy && !clear_bonds && !pairing.granted &&
-                   pairing.state != XH_PAIR_PENDING && xh_claim(XH_SWITCHING);
+    bool can_switch = !pairing.deadline_us || (pairing.with_ap && pairing.state == XH_PAIR_OPEN);
+    bool claimed = allowed && !radio_busy && !bond_update && can_switch && xh_claim(XH_SWITCHING);
     portEXIT_CRITICAL(&button_lock);
 #else
     bool claimed = status.configured == was_configured && !radio_busy && xh_claim(XH_SWITCHING);
@@ -760,13 +886,18 @@ bool network_claim_ota(void)
     portENTER_CRITICAL(&button_lock);
     pair_expire(&pairing, esp_timer_get_time());
     // A cancelled/expired ticket may precede the actual AP shutdown.
-    bool claimed = !pairing.deadline_us && !ap_active && !radio_busy && !clear_bonds &&
+    bool claimed = !pairing.deadline_us && !ap_active && !radio_busy && !bond_update &&
                    xh_claim(XH_UPDATING);
     portEXIT_CRITICAL(&button_lock);
 #else
     bool claimed = !radio_busy && xh_claim(XH_UPDATING);
 #endif
     xSemaphoreGive(lock);
+#ifdef XH_BLE_CONTROL
+    // No new peer label writes can start. Let any outstanding NVS commit
+    // finish before preparing the update, outside the network lock.
+    if (claimed) xh_ble_drain();
+#endif
     return claimed;
 }
 
@@ -794,6 +925,7 @@ static esp_err_t read_access(void)
         (!exists && flags) || ((flags & NO_BLE) && !config.ssid[0])) return ESP_ERR_INVALID_STATE;
     atomic_store(&admin_set, exists);
     atomic_store(&policy, flags);
+    if (!read_device_name(status.device_name)) strcpy(status.device_name, xh_name());
 #endif
     saved = config;
     status.configured = exists && config.ssid[0];
@@ -837,8 +969,14 @@ esp_err_t network_start(void)
     XH_NETWORK_TRY(sta ? ESP_OK : ESP_FAIL);
     uint8_t sta_mac[6];
     XH_NETWORK_TRY(esp_read_mac(sta_mac, ESP_MAC_WIFI_STA));
+    hex_encode(sta_mac, sizeof(sta_mac), device_id);
     snprintf(hostname, sizeof(hostname), XH_HOSTNAME "-%02x%02x", sta_mac[4], sta_mac[5]);
-    snprintf(instance, sizeof(instance), "%s %02x%02x", device_name, sta_mac[4], sta_mac[5]);
+    snprintf(suffix, sizeof(suffix), " %02X%02X", sta_mac[4], sta_mac[5]);
+#ifdef XH_BLE_CONTROL
+    set_instance_name(status.device_name);
+#else
+    set_instance_name(xh_name());
+#endif
     snprintf(local_address, sizeof(local_address), "%s.local", hostname);
     XH_NETWORK_TRY(esp_netif_set_hostname(sta, hostname));
     XH_NETWORK_TRY(esp_netif_create_default_wifi_ap() ? ESP_OK : ESP_FAIL);

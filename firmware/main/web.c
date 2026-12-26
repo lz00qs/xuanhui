@@ -16,6 +16,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "web-session.h"
+#include "web-json.h"
 #include "psa/crypto.h"
 #include "web-assets.h"
 #ifdef XH_BLE_CONTROL
@@ -77,6 +78,17 @@ static bool request_scope(httpd_req_t *r, uint64_t *scope)
 #endif
     return false;
 }
+
+#ifdef XH_BLE_CONTROL
+// The GATT handler pins this identity from the encrypted bond when it
+// receives the first frame. No administrator token or JSON field selects it.
+static const char *request_peer_id(void)
+{
+    uint64_t scope;
+    if (!request_scope(NULL, &scope) || !xh_ble_peer_id_valid(management->peer_id)) return NULL;
+    return management->peer_id;
+}
+#endif
 
 static bool request_english(httpd_req_t *r)
 {
@@ -209,6 +221,13 @@ static const char *network_error_message(network_error_t error, bool english)
 
 static esp_err_t status_get(httpd_req_t *r)
 {
+    const char *peer_id = NULL;
+#ifdef XH_BLE_CONTROL
+    if (!r) {
+        peer_id = request_peer_id();
+        if (!peer_id) return web_error(NULL, "403 Forbidden", "蓝牙绑定不可用", "");
+    }
+#endif
     network_status_t net;
     network_status(&net);
     const esp_partition_t *target = esp_ota_get_next_update_partition(NULL);
@@ -216,6 +235,10 @@ static esp_err_t status_get(httpd_req_t *r)
     char hash[65];
     hex_encode(app->app_elf_sha256, sizeof(app->app_elf_sha256), hash);
     cJSON *o = cJSON_CreateObject();
+    if (!o || !status_identity(o, xh_device_id(), peer_id)) {
+        cJSON_Delete(o);
+        return json_reply(r, NULL);
+    }
     cJSON_AddBoolToObject(o, "configured", net.configured);
     bool authenticated = authorized(r);
     cJSON_AddBoolToObject(o, "authenticated", authenticated);
@@ -231,6 +254,16 @@ static esp_err_t status_get(httpd_req_t *r)
     cJSON_AddBoolToObject(o, "dev_board", false);
 #endif
     if (authenticated) {
+        char instance[XH_INSTANCE_NAME_MAX + 1], ble_name[XH_BLE_NAME_MAX + 1];
+        xh_instance_name(instance);
+        xh_ble_name(ble_name);
+        if (!cJSON_AddStringToObject(o, "device_name", net.device_name) ||
+            !cJSON_AddBoolToObject(o, "name_sync", true) ||
+            !cJSON_AddStringToObject(o, "instance_name", instance) ||
+            !cJSON_AddStringToObject(o, "ble_name", ble_name)) {
+            cJSON_Delete(o);
+            return json_reply(r, NULL);
+        }
         xh_ble_status_t ble;
         xh_ble_status(&ble);
         cJSON_AddBoolToObject(o, "developer", xh_developer_enabled());
@@ -827,27 +860,51 @@ static esp_err_t lamp_power_post(httpd_req_t *r, cJSON *body)
 #endif
 
 #ifdef XH_BLE_CONTROL
+static esp_err_t ble_client_name_post(const cJSON *body)
+{
+    const char *peer_id = request_peer_id();
+    if (!peer_id) return web_error(NULL, "403 Forbidden", "请通过已绑定的蓝牙连接上报名称", "");
+    const char *name = ble_client_name(body);
+    if (!name) return web_error(NULL, "400 Bad Request", "请检查蓝牙客户端名称", "");
+    esp_err_t err = xh_ble_set_peer_label(peer_id, false, name);
+    if (err == ESP_ERR_INVALID_STATE || err == ESP_ERR_NOT_FOUND)
+        return web_error(NULL, "409 Conflict", "当前蓝牙绑定不可用", "");
+    if (err != ESP_OK) return web_error(NULL, "503 Service Unavailable", "未能保存蓝牙客户端名称", "");
+    cJSON *reply = cJSON_CreateObject();
+    if (reply && !cJSON_AddBoolToObject(reply, "saved", true)) {
+        cJSON_Delete(reply);
+        reply = NULL;
+    }
+    return json_reply(NULL, reply);
+}
+
 static esp_err_t ble_request(httpd_req_t *r, const cJSON *body)
 {
     if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
     if (xh_operation() != XH_NORMAL)
         return web_error(r, "409 Conflict", "设备正忙，请稍后重试", "The device is busy. Try again later.");
     if (body) {
-        const cJSON *pair = cJSON_GetObjectItemCaseSensitive(body, "pair");
-        const cJSON *clear = cJSON_GetObjectItemCaseSensitive(body, "clear");
-        const cJSON *confirm = cJSON_GetObjectItemCaseSensitive(body, "confirm");
-        int fields = cJSON_IsObject(body) ? cJSON_GetArraySize(body) : 0;
-        esp_err_t err;
-        if (clear && (!r || !network_lan_enabled()))
-            return web_error(r, "409 Conflict", "请通过已启用的局域网清除配对", "Clear pairings via LAN.");
-        if (fields == 1 && cJSON_IsBool(pair)) {
-            if (cJSON_IsTrue(pair))
-                return web_error(r, "409 Conflict", "请在设备上长按 SW1 3–5 秒后松开",
-                                 "Hold SW1 on the device for 3–5 seconds, then release.");
+        const char *id = NULL, *note = NULL;
+        xh_ble_action_t action = ble_action(body, &id, &note);
+        esp_err_t err = ESP_OK;
+        if ((action == XH_BLE_CLEAR || action == XH_BLE_REMOVE) && (!r || !network_lan_enabled()))
+            return web_error(r, "409 Conflict", "请通过已启用的局域网解除配对", "Remove pairings via LAN.");
+        if (action == XH_BLE_START) {
+            if (power_wait_idle(0) != ESP_OK)
+                return web_error(r, "409 Conflict", "请先关灯再启动配对", "Turn the light off before pairing.");
+            if (!network_pair_start_ble())
+                return web_error(r, "409 Conflict", "无法启动配对，请检查绑定名额和设备状态",
+                                 "Cannot start pairing. Check bond capacity and device status.");
+        } else if (action == XH_BLE_STOP) {
             network_pair_cancel();
-            err = ESP_OK;
-        } else if (fields == 2 && cJSON_IsTrue(clear) && cJSON_IsTrue(confirm)) err = xh_ble_clear();
-        else return web_error(r, "400 Bad Request", "请确认蓝牙配对操作", "Check the Bluetooth pairing request.");
+        } else if (action == XH_BLE_CLEAR) err = xh_ble_clear();
+        else if (action == XH_BLE_REMOVE) err = xh_ble_remove(id);
+        else if (action == XH_BLE_NOTE) err = xh_ble_set_peer_label(id, true, note);
+        else err = ESP_ERR_INVALID_ARG;
+        if (err == ESP_ERR_INVALID_ARG)
+            return web_error(r, "400 Bad Request", "请确认蓝牙配对操作", "Check the Bluetooth pairing request.");
+        if (err == ESP_ERR_NOT_FOUND)
+            return web_error(r, "404 Not Found", "未找到已配对设备，请刷新列表", "Pairing not found. Refresh the list.");
         if (err == ESP_ERR_INVALID_STATE)
             return web_error(r, "409 Conflict", "当前无法更改配对，请检查蓝牙状态",
                              "Cannot change pairings now. Check Bluetooth status.");
@@ -859,13 +916,19 @@ static esp_err_t ble_request(httpd_req_t *r, const cJSON *body)
     xh_ble_status(&s);
     xh_pair_state_t state = network_pair_state();
     int64_t left = network_pair_deadline() - esp_timer_get_time();
+    char ble_name[XH_BLE_NAME_MAX + 1];
+    xh_ble_name(ble_name);
     cJSON *o = cJSON_CreateObject();
     if (!o || !cJSON_AddBoolToObject(o, "available", s.available) ||
-        !cJSON_AddStringToObject(o, "name", xh_instance_name()) ||
+        !cJSON_AddStringToObject(o, "name", ble_name) ||
         !cJSON_AddNumberToObject(o, "connections", s.connections) ||
         !cJSON_AddNumberToObject(o, "bonds", s.bonds) ||
         !cJSON_AddNumberToObject(o, "stack_free", s.stack_free) ||
         !cJSON_AddBoolToObject(o, "physical_pairing", true) ||
+        !cJSON_AddBoolToObject(o, "remote_pairing", true) ||
+        !cJSON_AddBoolToObject(o, "peer_labels", true) ||
+        !cJSON_AddBoolToObject(o, "ble_enabled", network_ble_enabled()) ||
+        !cJSON_AddBoolToObject(o, "pair_ap", network_pair_ap()) ||
         !cJSON_AddBoolToObject(o, "pairing_slot", true) ||
         !cJSON_AddBoolToObject(o, "local_bond_clear", true) ||
         !cJSON_AddBoolToObject(o, "incomplete_bonds", s.incomplete_bonds) ||
@@ -874,7 +937,29 @@ static esp_err_t ble_request(httpd_req_t *r, const cJSON *body)
         !cJSON_AddBoolToObject(o, "pending", state == XH_PAIR_PENDING) ||
         !cJSON_AddNumberToObject(o, "remaining_s", left > 0 ? (left + 999999) / 1000000 : 0)) {
         cJSON_Delete(o);
-        o = NULL;
+        return json_reply(r, NULL);
+    }
+    cJSON *devices = cJSON_AddArrayToObject(o, "devices");
+    if (!devices) {
+        cJSON_Delete(o);
+        return json_reply(r, NULL);
+    }
+    for (unsigned i = 0; i < s.peer_count; i++) {
+        char name[XH_DEVICE_NAME_MAX + 1] = {0}, note[XH_DEVICE_NAME_MAX + 1] = {0};
+        esp_err_t err = xh_ble_peer_labels(s.peers[i].id, name, note);
+        // A broken label must not prevent an administrator from unpairing
+        // this client or managing the other, unaffected identities.
+        cJSON *peer = cJSON_CreateObject();
+        if (!peer || !cJSON_AddStringToObject(peer, "id", s.peers[i].id) ||
+            (err != ESP_OK && !cJSON_AddBoolToObject(peer, "labels_error", true)) ||
+            !cJSON_AddStringToObject(peer, "name", name) ||
+            !cJSON_AddStringToObject(peer, "note", note) ||
+            !cJSON_AddBoolToObject(peer, "connected", s.peers[i].connected) ||
+            !cJSON_AddItemToArray(devices, peer)) {
+            cJSON_Delete(peer);
+            cJSON_Delete(o);
+            return json_reply(r, NULL);
+        }
     }
     return json_reply(r, o);
 }
@@ -913,6 +998,18 @@ static esp_err_t manage(httpd_req_t *r, cJSON *body)
         return status_get(r);
     }
     if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
+    if (!strcmp(value->string, "device_name")) {
+        esp_err_t err = network_set_device_name(cJSON_GetStringValue(value));
+        if (err == ESP_ERR_INVALID_ARG)
+            return web_error(r, "400 Bad Request", "设备名称需为 1–48 字节，不能全为空白或包含控制字符",
+                             "Use 1–48 UTF-8 bytes, with a non-space character and no control characters.");
+        if (err == ESP_ERR_INVALID_STATE)
+            return web_error(r, "409 Conflict", "设备忙，请稍后重试", "The device is busy. Try again later.");
+        if (err != ESP_OK)
+            return web_error(r, "503 Service Unavailable", "无法确认设备名称已保存，请重试",
+                             "Could not confirm the device name was saved. Try again.");
+        return status_get(r);
+    }
     if (!cJSON_IsBool(value))
         return web_error(r, "400 Bad Request", "需要布尔值", "Expected a boolean.");
     bool enable = cJSON_IsTrue(value), ok = false;
@@ -933,25 +1030,6 @@ static esp_err_t manage(httpd_req_t *r, cJSON *body)
 #endif
 
 #ifdef XH_BLE_CONTROL
-// Restrict parser stack usage before cJSON descends into untrusted input.
-// The outer envelope contains at most a body and a small nested setting.
-static bool bounded_json(const char *s)
-{
-    bool quoted = false;
-    unsigned depth = 0;
-    for (; *s; s++) {
-        if (quoted && *s == '\\' && s[1]) s++;
-        else if (*s == '"') quoted = !quoted;
-        else if (!quoted && (*s == '{' || *s == '[')) {
-            if (++depth > 4) return false;
-        } else if (!quoted && (*s == '}' || *s == ']')) {
-            if (!depth) return false;
-            depth--;
-        }
-    }
-    return !depth && !quoted;
-}
-
 // Run management on HTTPD's existing task. The BLE host never blocks on
 // password derivation, flash, Wi-Fi or a synchronous NimBLE command.
 // This is an explicit allowlist, independent of HTTP routing and headers.
@@ -964,7 +1042,7 @@ static void run_management(void *opaque)
     }
     management = job;
     cJSON *msg = NULL;
-    if (bounded_json(job->request) && !memchr(job->request, 0, job->total) && !strstr(job->request, "\\u0000"))
+    if (bounded_json(job->request, job->total))
         msg = cJSON_ParseWithOpts(job->request, NULL, true);
     const char *endpoint = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(msg, "endpoint"));
     cJSON *body = cJSON_GetObjectItemCaseSensitive(msg, "body");
@@ -975,6 +1053,7 @@ static void run_management(void *opaque)
              (body && xh_operation() != XH_NORMAL))
         web_error(NULL, "409 Conflict", "设备忙，请稍后重试", "");
     else if (!body && !strcmp(endpoint, "status")) status_get(NULL);
+    else if (body && !strcmp(endpoint, "client-name")) ble_client_name_post(body);
     else if (body && !strcmp(endpoint, "login"))
         login(NULL, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
     else if (body && !strcmp(endpoint, "manage")) manage(NULL, body);
@@ -1030,15 +1109,10 @@ static __attribute__((noinline)) esp_err_t post_body(httpd_req_t *r, bool light)
     buf[off] = 0;
     if (light) return light_request(r, buf);
 #ifdef XH_BLE_CONTROL
-    if (!bounded_json(buf) || memchr(buf, 0, off) || strstr(buf, "\\u0000"))
+    if (!bounded_json(buf, off))
         return web_error(r, "400 Bad Request", "请求内容无效", "Invalid request body.");
-    // Pairing management accepts only a flat object. Reject truncated keys and bodies.
-    if (!strcmp(r->uri, "/api/ble")) {
-        const char *object = strchr(buf, '{');
-        if (!object || strchr(object + 1, '{') || strchr(buf, '[') ||
-            memchr(buf, 0, off) || strstr(buf, "\\u0000"))
-            return web_error(r, "400 Bad Request", "请求内容无效", "Invalid request body.");
-    }
+    // ble_action checks field count and scalar types after parsing. Brackets
+    // inside a quoted client note are ordinary text.
 #endif
     cJSON *body = cJSON_ParseWithOpts(buf, NULL, true);
     if (!body) return web_error(r, "400 Bad Request", "请求内容无效", "Invalid request body.");
