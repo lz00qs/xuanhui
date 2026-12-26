@@ -36,7 +36,7 @@ class FlutterWindow : public Win32Window {
 
   NOTIFYICONDATAW tray_icon_{};
   UINT taskbar_created_ = 0;
-  int panel_height_ = 238;
+  int panel_height_ = 186;
   bool tray_registered_ = false;
   bool managing_ = false;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> panel_channel_;

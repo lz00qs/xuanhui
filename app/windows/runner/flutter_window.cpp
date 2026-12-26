@@ -18,7 +18,7 @@ constexpr UINT kTrayEvent = WM_APP + 1;
 constexpr int kSettings = 1;
 constexpr int kQuit = 2;
 constexpr int kManagement = 3;
-constexpr int kPanelWidth = 360;
+constexpr int kPanelWidth = 320;
 
 std::wstring Utf16FromUtf8(const std::string& utf8) {
   if (utf8.empty()) return {};
@@ -89,7 +89,7 @@ bool FlutterWindow::OnCreate() {
       HidePanel();
     } else if (call.method_name() == "setHeight") {
       if (const auto* height = std::get_if<int32_t>(call.arguments())) {
-        panel_height_ = std::clamp(*height, 172, 530);
+        panel_height_ = std::clamp(*height, 140, 460);
         if (!managing_) PositionPanel();
       }
     } else if (call.method_name() == "showManagement") {
@@ -273,8 +273,8 @@ void FlutterWindow::ShowManagement() {
   if (!GetMonitorInfoW(monitor, &info)) return;
   const auto work = info.rcWork;
   const int dpi = static_cast<int>(FlutterDesktopGetDpiForMonitor(monitor));
-  const LONG width = std::min<LONG>(MulDiv(1080, dpi, 96), work.right - work.left);
-  const LONG height = std::min<LONG>(MulDiv(720, dpi, 96), work.bottom - work.top);
+  const LONG width = std::min<LONG>(MulDiv(960, dpi, 96), work.right - work.left);
+  const LONG height = std::min<LONG>(MulDiv(640, dpi, 96), work.bottom - work.top);
   ShowWindow(window, SW_HIDE);
   SetWindowLongPtr(window, GWL_STYLE, WS_POPUP | WS_CLIPCHILDREN |
       WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
@@ -368,8 +368,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == WM_GETMINMAXINFO && managing_) {
     auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
     const UINT dpi = GetDpiForWindow(hwnd);
-    info->ptMinTrackSize.x = MulDiv(760, dpi, 96);
-    info->ptMinTrackSize.y = MulDiv(480, dpi, 96);
+    info->ptMinTrackSize.x = MulDiv(680, dpi, 96);
+    info->ptMinTrackSize.y = MulDiv(440, dpi, 96);
     return 0;
   }
 
