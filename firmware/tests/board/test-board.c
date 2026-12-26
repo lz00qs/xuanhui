@@ -13,6 +13,9 @@
 #include "soc/interrupts.h"
 #include "soc/ledc_struct.h"
 #include "soc/gpio_struct.h"
+// Access the register storage directly in the fixture. The driver sees hooks.
+#undef GPIO
+#undef LEDC
 gpio_dev_t GPIO;
 ledc_dev_t LEDC;
 static unsigned dim_inputs;
@@ -242,6 +245,43 @@ static void check_buttons(void)
 }
 
 #ifndef XH_LOAD_BENCH
+static struct {
+    bool active, task, high, unstable;
+    unsigned registers, pins;
+} sample;
+
+// A skipped warm pulse followed by the minimum pulse, at 3% and 4655 K.
+static void latch_warm(void)
+{
+    for (int i = 0; i < 2; ++i) {
+        duty[i] = LEDC.channel_group[0].channel[i].duty.val >> 4;
+        LEDC.channel_group[0].channel[i].duty_rd.duty_read = duty[i] << 4;
+    }
+    assert(duty[0] == 82 && duty[1] == 311);
+    LEDC.timer_group[0].timer[0].value.timer_cnt = sample.high ? 200 : 40;
+    GPIO.in.data = 1U << XH_BOARD_WARM_DIM;
+}
+
+ledc_dev_t *board_test_ledc(void)
+{
+    // The old task read timer, W, C, timer and only then started a second
+    // timer bracket for the pads. Cross the boundary in that gap, if present.
+    if (sample.active && sample.task && !sample.pins && ++sample.registers == 5)
+        latch_warm();
+    return &LEDC;
+}
+
+gpio_dev_t *board_test_gpio(void)
+{
+    if (sample.active) {
+        assert(++sample.pins <= 2);
+        // In a combined snapshot the first GPIO read now straddles the latch.
+        if (sample.pins == 1) latch_warm();
+        else if (sample.unstable) LEDC.timer_group[0].timer[0].value.timer_cnt = 20;
+    }
+    return &GPIO;
+}
+
 static void period(bool corrupt)
 {
     assert(LEDC.int_ena.lstimer0_ovf);
@@ -259,6 +299,73 @@ static void period(bool corrupt)
         duty[i] = raw >> 4;
     }
     carrier(NULL);
+}
+
+static void check_muted(void)
+{
+    assert(!LEDC.int_ena.lstimer0_ovf);
+    for (int i = 0; i < 2; ++i)
+        assert(!LEDC.channel_group[0].channel[i].conf0.sig_out_en);
+}
+
+static void check_snapshot(void)
+{
+    const pdm_plan_t plan = {.total = 393, .density = 7, .weak_warm = true};
+    board_feedback_t f = {0};
+    allow_release = true;
+    assert(board_release_en() == ESP_OK && board_set_pdm(plan) == ESP_OK);
+    LEDC.timer_group[0].timer[0].value.timer_cnt = 500;
+    period(false);
+    assert(!duty[0] && duty[1] == 393);
+    if (!strncmp(fault, "mute_", 5)) {
+        GPIO.in.data = 1U << XH_BOARD_WARM_DIM;
+        period(false);
+        check_muted();
+        // Neither a fresh plan nor a handoff to regular PWM can bypass a trip.
+        if (!strcmp(fault, "mute_restart"))
+            assert(board_set_pdm((pdm_plan_t){.total = 393, .density = 8, .weak_warm = true})
+                   == ESP_ERR_INVALID_STATE);
+        else
+            assert(board_set_pwm(82, 311) == ESP_ERR_INVALID_STATE && !writes);
+        check_muted();
+        check_safe_gpio();
+        assert(board_feedback(&f) == ESP_ERR_INVALID_STATE);
+        return;
+    }
+    sample.task = !strncmp(fault, "task_", 5);
+    sample.high = strstr(fault, "_high") != NULL;
+    sample.unstable = strstr(fault, "_unstable") != NULL;
+    if (sample.task) LEDC.timer_group[0].timer[0].value.timer_cnt = 8190;
+    sample.active = true;
+    esp_err_t status;
+    if (sample.task) {
+        status = board_feedback(&f);
+        sample.active = false;
+    } else {
+        carrier(NULL);
+        sample.active = false;
+        if (sample.high || sample.unstable) check_muted();
+        status = board_feedback(&f);
+    }
+    if (sample.high || sample.unstable) {
+        assert(status == ESP_ERR_INVALID_STATE);
+        check_muted();
+        check_safe_gpio();
+        assert(board_feedback(&f) == ESP_ERR_INVALID_STATE);
+        if (sample.high) {
+            assert(f.pdm.pad_faults == 1 && f.pdm.fault_mask == (1U << XH_BOARD_WARM_DIM));
+            assert(f.pdm.fault_isr == !sample.task);
+            assert(f.pdm.fault_first == 200 && f.pdm.fault_last == 200);
+            assert(f.pdm.fault_warm == 82 && f.pdm.fault_cool == 311);
+        } else {
+            assert(!f.pdm.pad_faults && !f.pdm.fault_mask);
+        }
+    } else {
+        assert(status == ESP_OK && f.en && f.warm == 82 && f.cool == 311);
+        assert(!f.pdm.pad_faults && !f.pdm.fault_mask && !f.pdm.mismatches && !f.pdm.late);
+        assert(LEDC.int_ena.lstimer0_ovf && board_off() == ESP_OK);
+    }
+    assert(sample.pins == 2 && f.pdm.sample_retries == (sample.unstable ? 2U : 1U));
 }
 
 static void check_density(void)
@@ -349,6 +456,10 @@ int main(int argc, char **argv)
     assert(board_set_pwm(BENCH_MIN_COUNTS, 0) == ESP_ERR_INVALID_STATE);
     check_buttons();
 #ifndef XH_LOAD_BENCH
+    if (!strncmp(fault, "task_", 5) || !strncmp(fault, "isr_", 4) || !strncmp(fault, "mute_", 5)) {
+        check_snapshot();
+        return 0;
+    }
     if (!strcmp(fault, "density") || !strcmp(fault, "stalled") || !strcmp(fault, "mismatch") ||
         !strcmp(fault, "pad_cool") || !strcmp(fault, "pad_warm")) {
         check_density();

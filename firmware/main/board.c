@@ -19,10 +19,11 @@ _Static_assert(XH_BOARD_PWM_PERIOD == (1U << LEDC_TIMER_13_BIT), "PWM count rang
 #include "pdm-ledc.h"
 static pdm_plan_t modulation;
 
-static void end_modulation(void)
+static bool end_modulation(void)
 {
-    if (modulation.density) pdm_ledc_stop();
+    bool ok = !modulation.density || pdm_ledc_stop();
     modulation = (pdm_plan_t){0};
+    return ok;
 }
 
 static unsigned previous_peak(bool warm)
@@ -199,7 +200,7 @@ static esp_err_t write_pwm(uint32_t warm, uint32_t cool)
 {
     if (output != OFF && output != EN_RELEASED) return ESP_ERR_INVALID_STATE;
 #ifndef XH_LOAD_BENCH
-    end_modulation();
+    if (!end_modulation()) return fail_closed(ESP_ERR_INVALID_STATE);
 #endif
     esp_err_t err = ledc_set_duty(XH_PWM_MODE, XH_WARM_CHANNEL, warm);
     // Warm starts at zero. Anchor cool at the far end of the same period.
@@ -234,7 +235,7 @@ esp_err_t board_set_pdm(pdm_plan_t plan)
     if (pdm_peak(plan, true) + previous_peak(false) > BENCH_MAX_TOTAL ||
         pdm_peak(plan, false) + previous_peak(true) > BENCH_MAX_TOTAL)
         return ESP_ERR_INVALID_STATE;
-    pdm_ledc_start(plan);
+    if (!pdm_ledc_start(plan)) return fail_closed(ESP_ERR_INVALID_STATE);
     modulation = plan;
     return ESP_OK;
 }

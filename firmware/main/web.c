@@ -306,6 +306,14 @@ static void power_fields(cJSON *root)
     cJSON_AddNumberToObject(o, "dim_checks", d->pad_checks);
     cJSON_AddNumberToObject(o, "dim_faults", d->pad_faults);
     cJSON_AddNumberToObject(o, "dim_fault_mask", d->fault_mask);
+    cJSON_AddNumberToObject(o, "dim_retries", d->sample_retries);
+    if (d->pad_faults) {
+        cJSON_AddStringToObject(o, "dim_fault_source", d->fault_isr ? "isr" : "task");
+        cJSON_AddNumberToObject(o, "dim_fault_first", d->fault_first);
+        cJSON_AddNumberToObject(o, "dim_fault_last", d->fault_last);
+        cJSON_AddNumberToObject(o, "dim_fault_warm", d->fault_warm);
+        cJSON_AddNumberToObject(o, "dim_fault_cool", d->fault_cool);
+    }
 #endif
     if (l->model.verified || !(p.warm || p.cool))
         cJSON_AddNumberToObject(o, "commanded_mw", p.commanded_mw);

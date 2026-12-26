@@ -26,6 +26,9 @@ typedef struct {
     pdm_plan_t plan;
     uint32_t cycles, pulses, late, mismatches;
     uint32_t pad_checks, pad_faults, fault_mask;
+    uint32_t sample_retries;
+    uint16_t fault_first, fault_last, fault_warm, fault_cool;
+    bool fault_isr;
 } pdm_report_t;
 esp_err_t board_set_pdm(pdm_plan_t plan);
 #endif
