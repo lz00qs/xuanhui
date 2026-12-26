@@ -1,4 +1,4 @@
-package com.xuanhui.app;
+package top.hylcreative.xuanhui;
 
 import android.content.Context;
 import android.net.nsd.NsdManager;

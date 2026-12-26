@@ -1,4 +1,4 @@
-package com.xuanhui.app;
+package top.hylcreative.xuanhui;
 
 import android.content.Context;
 import android.security.keystore.KeyGenParameterSpec;
@@ -28,7 +28,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Flutter dispatches this channel on one serial background queue. */
 final class Credentials implements MethodChannel.MethodCallHandler {
     private static final String STORE = "AndroidKeyStore";
-    private static final String ALIAS = "com.xuanhui.app.credentials.v1";
+    private static final String ALIAS = "top.hylcreative.xuanhui.credentials.v1";
     private static final int IV_SIZE = 12;
     private static final int TAG_BITS = 128;
     private final Context context;

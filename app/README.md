@@ -14,6 +14,8 @@ flutter run -d macos  # Windows 改为 windows，Android 改为上一步列出�
 
 Android 本地调试包可用 `flutter build apk --debug` 生成。当前 Android 工程的 release 构建也使用调试签名，分发前需另配应用签名密钥。
 
+**从旧包名迁移**　Android 包名和 macOS Bundle ID 统一为 `top.hylcreative.xuanhui`。Android 会将新版作为独立应用安装。两端均不会自动迁移旧版的本机设置、灯具列表和登录凭据。首次使用新版时，请重新添加灯具并按需登录，无需恢复灯具出厂设置。
+
 ## 连接灯具
 
 Android 首次启动可直接添加实灯，选中局域网（LAN）或蓝牙（BLE）记录即可切换连接。桌面端默认使用模拟设备，请先在「本机设置」关闭「模拟设备」。

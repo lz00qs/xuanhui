@@ -81,7 +81,7 @@ bool FlutterWindow::OnCreate() {
   taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
 
   panel_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-      flutter_controller_->engine()->messenger(), "com.xuanhui.app/panel",
+      flutter_controller_->engine()->messenger(), "top.hylcreative.xuanhui/panel",
       &flutter::StandardMethodCodec::GetInstance());
   panel_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     if (call.method_name() == "ready") {
@@ -131,7 +131,7 @@ bool FlutterWindow::OnCreate() {
   credentials_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(),
-          "com.xuanhui.app/credentials",
+          "top.hylcreative.xuanhui/credentials",
           &flutter::StandardMethodCodec::GetInstance());
   credentials_channel_->SetMethodCallHandler([](const auto& call, auto result) {
     const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());

@@ -1,4 +1,4 @@
-package com.xuanhui.app;
+package top.hylcreative.xuanhui;
 
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
@@ -35,10 +35,10 @@ public final class MainActivity extends FlutterActivity {
     @Override public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
         BinaryMessenger messenger = engine.getDartExecutor().getBinaryMessenger();
-        credentials = new MethodChannel(messenger, "com.xuanhui.app/credentials",
+        credentials = new MethodChannel(messenger, "top.hylcreative.xuanhui/credentials",
                 StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue());
         credentials.setMethodCallHandler(new Credentials(getApplicationContext()));
-        panel = new MethodChannel(messenger, "com.xuanhui.app/panel");
+        panel = new MethodChannel(messenger, "top.hylcreative.xuanhui/panel");
         panel.setMethodCallHandler(this::handlePanel);
         ConnectivityManager manager = getSystemService(ConnectivityManager.class);
         if (manager != null && networkCallbacks.isEmpty()) {

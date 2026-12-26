@@ -87,7 +87,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
 
     let channel = FlutterMethodChannel(
-      name: "com.xuanhui.app/panel", binaryMessenger: viewController.engine.binaryMessenger
+      name: "top.hylcreative.xuanhui/panel", binaryMessenger: viewController.engine.binaryMessenger
     )
     panelChannel = channel
     channel.setMethodCallHandler { [weak self] call, result in
@@ -166,7 +166,7 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate {
     }
 
     let credChannel = FlutterMethodChannel(
-      name: "com.xuanhui.app/credentials", binaryMessenger: viewController.engine.binaryMessenger
+      name: "top.hylcreative.xuanhui/credentials", binaryMessenger: viewController.engine.binaryMessenger
     )
     credentialsChannel = credChannel
     credChannel.setMethodCallHandler { [weak self] call, result in
@@ -511,8 +511,8 @@ private final class BonjourLanDiscovery: NSObject, NetServiceBrowserDelegate, Ne
 }
 
 private final class DeviceCredentialStore {
-  private let service = "com.xuanhui.app.device-credentials"
-  private let queue = DispatchQueue(label: "com.xuanhui.app.credentials", qos: .userInitiated)
+  private let service = "top.hylcreative.xuanhui.device-credentials"
+  private let queue = DispatchQueue(label: "top.hylcreative.xuanhui.credentials", qos: .userInitiated)
 
   func read(account: String, completion: @escaping (String?, OSStatus) -> Void) {
     queue.async { [service] in

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-const credentialsChannel = MethodChannel('com.xuanhui.app/credentials');
+const credentialsChannel = MethodChannel('top.hylcreative.xuanhui/credentials');
 
 String credentialStorageLabel() {
   if (Platform.isMacOS) return '系统钥匙串';

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.xuanhui.app"
+    namespace = "top.hylcreative.xuanhui"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -14,7 +14,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.xuanhui.app"
+        applicationId = "top.hylcreative.xuanhui"
         minSdk = 31
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
