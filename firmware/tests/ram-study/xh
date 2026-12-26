@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+python=${XH_PYTHON:-"$HOME/.espressif/tools/python/v6.1/venv/bin/python"}
+if [ ! -x "$python" ]; then
+    printf '%s\n' '找不到套件 Python。参见 README，或用 XH_PYTHON 指定 Python 的完整路径。' >&2
+    exit 1
+fi
+case ${1:-} in
+    heap|ble)
+        script=$1
+        shift
+        exec "$python" -B "$root/$script.py" "$@"
+        ;;
+    *) exec "$python" -B "$root/usb.py" "$@" ;;
+esac
