@@ -13,7 +13,7 @@ async function submit(statuses, {before = old, target = next.ssid, acknowledged 
     function querySelector(key) {
         if (!elements.has(key)) elements.set(key, {
             querySelector, querySelectorAll: () => [], isConnected: true,
-            replaceChildren() {}, append() {}, setAttribute() {}, value: ""
+            append() {}, setAttribute() {}, value: ""
         });
         return elements.get(key);
     }
@@ -25,11 +25,11 @@ async function submit(statuses, {before = old, target = next.ssid, acknowledged 
         setTimeout: run => run()
     };
     vm.runInNewContext(source, context);
-    let posted, polls = 0;
+    let posted, polls = 0, scans = 0;
     context.api = async (route, data) => {
-        if (route === "scan") return [{ssid: target, locked: false}];
+        if (route === "scan") { scans++; return [{ssid: target, locked: false}]; }
         if (route === "setup") {
-            posted = data.ssid;
+            posted = data;
             if (!acknowledged) throw new TypeError("setup response lost");
             return {};
         }
@@ -39,8 +39,15 @@ async function submit(statuses, {before = old, target = next.ssid, acknowledged 
         return reply;
     };
     await vm.runInNewContext("state = before; showSetup()", context);
+    const manual = !before.configured || before.recovery_ap || before.pair_ap;
+    if (manual) querySelector("#ssid").value = target;
+    querySelector("#admin").value = "new-admin-password";
     await querySelector("form").onsubmit({preventDefault() {}});
-    assert.equal(posted, target);
+    assert.equal(posted.ssid, target);
+    assert.equal(posted.wifi, ""); // Manual entry works for open networks too.
+    if (before.admin_set ?? before.configured) assert(!Object.hasOwn(posted, "admin"));
+    else assert.equal(posted.admin, "new-admin-password");
+    assert.equal(scans, manual ? 0 : 1);
     assert.ok(polls > 0);
     return querySelector("#card").innerHTML;
 }
@@ -58,12 +65,48 @@ test("an unchanged SSID alone does not confirm a password change", async () => {
     assert.match(await submit([{...old, connecting: true}, old], opts), /Wi-Fi 配网成功/);
 });
 
-test("a lost reply still permits a verified handoff or first setup", async () => {
+test("a lost reply still permits a verified LAN handoff", async () => {
     const html = await submit([old, null, {...old, connecting: true}, next]);
     assert.match(html, /Wi-Fi 配网成功/);
     assert.match(html, /http:\/\/192\.0\.2\.11/);
-    const fresh = {...old, configured: false, ssid: "", ip: ""};
-    assert.match(await submit([next], {before: fresh}), /Wi-Fi 配网成功/);
+});
+
+test("first setup and recovery can submit an exact SSID without scanning, even if the reply is lost", async () => {
+    const target = "  客厅 Wi-Fi ";
+    for (const before of [{...old, configured: false, ssid: "", ip: ""},
+        {...old, recovery_ap: true, ip: ""}]) {
+        assert.match(await submit([{...next, ssid: target}], {before, target}), /Wi-Fi 配网成功/);
+    }
+});
+
+test("existing BLE administrator is preserved when adding Wi-Fi through a temporary hotspot", async () => {
+    for (const configured of [false, true]) {
+        const before = {...old, admin_set: true, configured, pair_ap: true, pair_mode: true};
+        assert.match(await submit([next], {before}), /Wi-Fi 配网成功/);
+    }
+});
+
+test("startup selects login, physical setup or Bluetooth handoff independently of saved Wi-Fi", async () => {
+    async function route(status) {
+        const context = {
+            sessionStorage: {getItem: () => null, removeItem() {}},
+            document: {querySelector: () => ({})},
+            fetch: () => new Promise(() => {})
+        };
+        vm.runInNewContext(source, context);
+        context.loadIcons = async () => {};
+        context.api = async () => status;
+        for (const view of ["showSetup", "showSetupBlocked", "showLogin", "showLights"])
+            context[view] = () => view;
+        return vm.runInNewContext("start()", context);
+    }
+    const bare = {configured: false, admin_set: false, pair_ap: true, pair_mode: true, setup_allowed: false};
+    assert.equal(await route(bare), "showSetupBlocked");
+    assert.equal(await route({...bare, setup_allowed: true}), "showSetup");
+    assert.equal(await route({...bare, admin_set: true}), "showLogin");
+    assert.equal(await route({...bare, admin_set: true, authenticated: true}), "showLights");
+    assert.equal(await route(old), "showLogin");
+    assert.equal(await route({...old, configured: false}), "showSetup");
 });
 
 test("wrong network, changed boot, missing address and reported failure cannot pass", async () => {

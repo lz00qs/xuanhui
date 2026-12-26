@@ -213,39 +213,39 @@ static void hints_test(void)
     arm(BENCH_HINTS);
     wait_ms(120, WHEEL_MIDDLE); wait_ms(100, KEYS_UP);
     assert(!pins.en && b.report.state == BENCH_ARMED && b.report.reset_inhibited);
-    wait_ms(9100, BOARD_BOOT);
+    wait_ms(12300, BOARD_BOOT);
     assert(pins.en && !pins.warm && !pins.cool);
-    assert(p.reset.rehearsal && p.reset.single == 1 && p.reset.twice == 1);
+    assert(p.reset.rehearsal && p.reset.result == RESET_FIVE);
     wait_ms(300, KEYS_UP);
     assert(p.reset.simulated == 1 && p.reset.result == RESET_SIMULATED);
-    assert(!pins.en && !guard && b.report.zero_tail && b.report.changes == 6);
+    assert(!pins.en && !guard && b.report.zero_tail && b.report.changes == 10);
     assert(b.report.peak_total <= 819 && !strcmp(b.report.result, "completed"));
     wait_ms(5100, KEYS_UP);
     arm(BENCH_HINTS);
-    wait_ms(10000, BOARD_BOOT);
+    wait_ms(14000, BOARD_BOOT);
     assert(!pins.en && !guard && b.report.state == BENCH_IDLE);
     wait_ms(300, KEYS_UP);
     assert(p.reset.simulated == 2 && p.reset.result == RESET_SIMULATED);
     wait_ms(5100, KEYS_UP);
     arm(BENCH_HINTS); wait_ms(1000, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && !guard && b.report.state == BENCH_IDLE && p.reset.result == RESET_EARLY);
-    wait_ms(9100, BOARD_BOOT); wait_ms(300, KEYS_UP);
+    wait_ms(12300, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && p.reset.result == RESET_SIMULATED && b.report.reset_inhibited);
     init(); ready(); run(BENCH_BOOST, 5000, 0, 0); arm(BENCH_HINTS);
     tick(BENCH_NONE, BOARD_BOOT | WHEEL_MIDDLE);
     assert(b.report.state == BENCH_IDLE && !pins.en && b.report.reset_inhibited);
     assert(b.report.cancel_keys == (BOARD_BOOT | WHEEL_MIDDLE));
-    wait_ms(9100, BOARD_BOOT); wait_ms(300, KEYS_UP);
+    wait_ms(12300, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && p.reset.result == RESET_SIMULATED);
     init(); ready(); run(BENCH_BOOST, 5000, 0, 0); arm(BENCH_HINTS);
     tick(BENCH_STOP, KEYS_UP);
-    wait_ms(9200, BOARD_BOOT); wait_ms(300, KEYS_UP);
+    wait_ms(12300, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && b.report.reset_inhibited && p.reset.result == RESET_SIMULATED);
     puts("PASS inhibit stays latched after wheel conflict, early release and disconnected rehearsal");
     init(); ready(); arm(BENCH_BOOST);
-    wait_ms(9100, BOARD_BOOT); wait_ms(300, KEYS_UP);
+    wait_ms(12300, BOARD_BOOT); wait_ms(300, KEYS_UP);
     assert(!pins.en && !p.reset.single && !p.reset.twice && p.reset.phase == RESET_READY);
-    puts("PASS SW1 rehearsal: three pulses, early cancel, held past window and emergency-stop isolation");
+    puts("PASS SW1 rehearsal: five pulses, early cancel, held past window and emergency-stop isolation");
 }
 
 static void lit(void)

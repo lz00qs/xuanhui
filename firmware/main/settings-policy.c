@@ -78,9 +78,8 @@ bool pref_due(pref_tracker_t *s, preference_t p, bool adjusting, int64_t now)
 
 bool reset_flash(unsigned ms)
 {
-    return (ms >= SW1_WARN_MS && ms < SW1_WARN_MS + SW1_FLASH_MS) ||
-           (ms >= SW1_CONFIRM_MS && ms < SW1_CONFIRM_MS + SW1_FLASH_MS) ||
-           (ms >= SW1_CONFIRM_MS + SW1_FLASH_PERIOD_MS && ms < SW1_HINT_END_MS);
+    return ms >= SW1_CONFIRM_MS && ms < SW1_HINT_END_MS &&
+           (ms - SW1_CONFIRM_MS) % SW1_FLASH_PERIOD_MS < SW1_FLASH_MS;
 }
 
 static reset_event_t cancel(reset_button_t *s, reset_event_t why)
@@ -112,46 +111,45 @@ reset_event_t reset_scan(reset_button_t *s, bool down, bool allowed, bool rehear
     int64_t stable = now - s->edge;
     switch (r->phase) {
     case RESET_WAIT:
-        if (!down && stable >= SW1_RELEASE_MS) r->phase = RESET_READY;
+        if (!down && stable >= SW1_RELEASE_MS) {
+            s->pair_only = false;
+            r->phase = RESET_READY;
+        }
         break;
     case RESET_READY:
+        // Do not lose the emergency-stop latch to a bouncing down edge.
+        if (!down && stable >= SW1_RELEASE_MS) s->pair_only = false;
         if (!down || stable < SW1_DOWN_MS) break;
         s->pressed = s->edge;
-        s->hints = 0;
         r->held_ms = stable;
         r->rehearsal = rehearsal;
         r->phase = RESET_HELD;
         r->result = RESET_NONE;
         break;
     case RESET_HELD:
-        // Freeze the window on the first up sample. Debounce never adds
-        // time to a short press or pushes a valid release past 13 seconds.
-        r->held_ms = now - s->pressed;
-        if (r->held_ms >= SW1_CANCEL_MS) return cancel(s, RESET_TIMEOUT);
+        // Freeze duration at the first up sample. A press starting during
+        // boot or used to stop the lamp can never become a factory reset.
+        r->held_ms = now - s->pressed > UINT32_MAX ? UINT32_MAX : now - s->pressed;
+        if ((s->pressed < SW1_BOOT_GUARD_MS && r->held_ms >= SW1_PAIR_MIN_MS) ||
+            (s->pair_only && r->held_ms > SW1_PAIR_MAX_MS)) return cancel(s, RESET_BLOCKED);
         if (!down) {
             s->released = now;
             r->phase = RESET_RELEASE;
         }
-        if (r->held_ms >= SW1_CONFIRM_MS && s->hints < 2) {
-            s->hints = 2;
-            ++r->twice;
-            return r->result = RESET_TWO;
-        }
-        if (r->held_ms >= SW1_WARN_MS && !s->hints) {
-            s->hints = 1;
-            ++r->single;
-            return r->result = RESET_ONE;
-        }
+        if (r->held_ms >= SW1_CONFIRM_MS && r->result != RESET_FIVE)
+            return r->result = RESET_FIVE;
         break;
     case RESET_RELEASE:
         if (down && stable >= SW1_DOWN_MS) return cancel(s, RESET_BOUNCE);
         if (down || stable < SW1_RELEASE_MS) break;
-        r->phase = RESET_READY;
         if (s->released - s->pressed < SW1_CONFIRM_MS) {
+            r->phase = RESET_READY;
             ++r->cancelled;
             return r->result = RESET_EARLY;
         }
+        if (now - s->pressed < SW1_HINT_END_MS) break;
         if (r->rehearsal) {
+            r->phase = RESET_READY;
             ++r->simulated;
             return r->result = RESET_SIMULATED;
         }
@@ -165,7 +163,7 @@ reset_event_t reset_scan(reset_button_t *s, bool down, bool allowed, bool rehear
 
 const char *reset_event_name(reset_event_t e)
 {
-    static const char *const names[] = {"none", "single", "double", "early", "timeout",
-                                        "bounce", "rehearsal", "execute", "blocked"};
+    static const char *const names[] = {"none", "five", "early", "bounce", "rehearsal",
+                                        "execute", "blocked"};
     return (unsigned)e < sizeof(names)/sizeof(names[0]) ? names[e] : "unknown";
 }

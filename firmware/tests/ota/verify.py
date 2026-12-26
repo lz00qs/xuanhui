@@ -30,8 +30,9 @@ def post(ip, image, token, expected, *, header=True, length=None):
         if header:
             conn.putheader("X-XH-Request", "1")
         conn.endheaders(image)
-        if length is not None:
-            # End the write half early and still read the device's response.
+        if length is not None and expected == 408:
+            # Only the interrupted upload needs EOF. For an early rejection
+            # keep the socket open until the server sends its status.
             conn.sock.shutdown(socket.SHUT_WR)
         reply = conn.getresponse()
         require(reply.status == expected, f"expected HTTP {expected}, received {reply.status}")
@@ -59,7 +60,7 @@ def verify_light(ip, token, before):
     raise RuntimeError("lighting target or output did not recover")
 
 
-def contract(ip, boot, token, image, *, interrupted_only=False):
+def contract(ip, boot, token, package, *, interrupted_only=False):
     before = ota.api(ip, "light", token=token)
     if interrupted_only:
         require(before["on"] and before["output"]["active"] and not before["fading"],
@@ -67,26 +68,28 @@ def contract(ip, boot, token, image, *, interrupted_only=False):
     else:
         require(not before["on"] and not before["output"]["active"],
                 "run the full contract with the lamp off")
-        post(ip, image[:288], "", 401)
-        post(ip, image[:288], token, 403, header=False)
-        wrong_chip = bytearray(image[:288])
-        wrong_chip[12] ^= 1
-        post(ip, wrong_chip, token, 400)
-        wrong_project = bytearray(image[:288])
-        wrong_project[80] ^= 1
-        post(ip, wrong_project, token, 400)
-        wrong_version = bytearray(image[:288])
-        wrong_version[48] = ord("/")
-        post(ip, wrong_version, token, 400)
-        post(ip, image[:288], token, 413, length=boot["capacity"] + 1)
-        corrupt = image[:-1] + bytes([image[-1] ^ 1])
+        header = package[:101 + 288]
+        # The hub closes a rejected OTA request without draining the body.
+        # Send only the bytes needed for each decision. Unread TCP data can
+        # otherwise reset the connection before the client reads the status.
+        # ESP HTTPD dispatches non-empty messages on the first body byte.
+        post(ip, header[:1], "", 401, length=len(header))
+        post(ip, header[:1], token, 403, header=False, length=len(header))
+        if not boot["developer"]:
+            post(ip, header[101:102], token, 403, length=len(header) - 101)
+        for offset in (37, 101 + 12, 101 + 80, 101 + 48):
+            invalid = bytearray(header)
+            invalid[offset] ^= 1 if offset != 101 + 48 else 0x80
+            post(ip, invalid[:101] if offset == 37 else invalid, token, 400, length=len(package))
+        post(ip, header[:1], token, 413, length=boot["capacity"] + 101 + 1)
+        corrupt = package[:-1] + bytes([package[-1] ^ 1])
         post(ip, corrupt, token, 400)
         verify_same_boot(ip, boot, token)
-        print("PASS anonymous, missing request header, chip, project, version, capacity and image integrity")
+        print("PASS authentication, request header, signature, chip, project, version, capacity and digest")
 
     # Send enough to reach esp_ota_begin/write, then intentionally withhold the rest.
     for _ in range(1 if interrupted_only else 2):
-        post(ip, image[:8192], token, 408, length=len(image))
+        post(ip, package[:8192], token, 408, length=len(package))
         verify_same_boot(ip, boot, token)
         verify_light(ip, token, before)
     print("PASS interrupted upload, lock release, boot and lighting state")
@@ -114,7 +117,7 @@ def lit_interrupt(ip, boot, token, image):
 def rollback(ip, mac, before, token, image):
     require(not ota.api(ip, "light", token=token)["on"], "run rollback with the lamp off")
     require(json.loads(post(ip, image, token, 200))["accepted"], "fault image was not accepted")
-    post(ip, image[:288], token, 409)
+    post(ip, image[:1], token, 409, length=len(image))
     print("PASS duplicate upload during pending restart")
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -140,11 +143,11 @@ def dark_lamp_preferences(ip, token):
     return state["brightness"], state["cct_k"]
 
 
-def no_lamp(ip, mac, boot, token, password, image):
+def no_lamp(ip, mac, boot, token, password, package):
     preferences = dark_lamp_preferences(ip, token)
     lamp_power = ota.api(ip, "status", token=token)["lamp_power"]
-    require(json.loads(post(ip, image, token, 200))["accepted"], "update was not accepted")
-    ota.verify_boot(ip, mac, boot, image)
+    require(json.loads(post(ip, package, token, 200))["accepted"], "update was not accepted")
+    ota.verify_boot(ip, mac, boot, ota.signed_image(package))
     token = ota.api(ip, "login", {"password": password}, timeout=15)["token"]
     try:
         require(ota.api(ip, "status", token=token)["lamp_power"] == lamp_power,
@@ -161,9 +164,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=("contract", "lit-interrupt", "rollback", "no-lamp"),
                         help="no-lamp requires the operator to physically disconnect the lamp board before running")
-    parser.add_argument("image", type=Path, help="built application image; for rollback use an isolated failing build")
+    parser.add_argument("image", type=Path, help="signed .xhota or built app .bin with its matching signed package")
     args = parser.parse_args()
-    image = args.image.read_bytes()
+    source = args.image.read_bytes()
+    package = source if source[:1] == b"\x01" else ota.signed_package(args.image, source)
+    image = ota.signed_image(package)
     require(len(image) > 8192 and ota.image_version(image), "invalid XuanHui image")
     bound = json.loads(ota.DEVICE.read_text())
     ip = bound["ip"]
@@ -173,15 +178,21 @@ def main():
     password = ota.keychain(bound["mac"], False)
     token = ota.api(ip, "login", {"password": password}, timeout=15)["token"]
     try:
+        current = ota.api(ip, "status", token=token)
+        require(current.get("authenticated") and current["boot"] == boot["boot"]
+                and current.get("signed_ota") is True
+                and current.get("dev_board") is ota.board_type(ota.image_version(image)),
+                "device changed, board mismatch or signed OTA unavailable")
+        boot = current
         if args.case == "rollback":
             require(boot["image"] != image[176:208].hex(), "fault image must differ from the running image")
-            rollback(ip, bound["mac"], boot, token, image)
+            rollback(ip, bound["mac"], boot, token, package)
         elif args.case == "lit-interrupt":
-            lit_interrupt(ip, boot, token, image)
+            lit_interrupt(ip, boot, token, package)
         elif args.case == "no-lamp":
-            no_lamp(ip, bound["mac"], boot, token, password, image)
+            no_lamp(ip, bound["mac"], boot, token, password, package)
         else:
-            contract(ip, boot, token, image)
+            contract(ip, boot, token, package)
     finally:
         try:
             ota.api(ip, "logout", {}, token, timeout=3)

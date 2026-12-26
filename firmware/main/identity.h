@@ -8,6 +8,8 @@
 #define XH_HOSTNAME "xuanhui-hub"
 
 #define XH_NVS "xuanhui"
+// ESP-IDF NimBLE's persistent store. Keep in sync with ble_store_nvs.c.
+#define XH_NVS_BLE "nimble_bond"
 #define XH_NVS_HOMEKIT "xh_homekit"
 #define XH_NVS_HAP_MAIN "xh_hap_main"
 #define XH_NVS_HAP_CTRL "xh_hap_ctrl"

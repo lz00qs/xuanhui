@@ -1,0 +1,4 @@
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=@ble_connections@
+CONFIG_BT_CTRL_BLE_MAX_ACT=@ble_activities@
+CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=@ble_flash_only@
+@ble_lab_mtu@

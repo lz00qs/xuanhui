@@ -7,7 +7,8 @@
 #define XH_LAMP_CURVE_BASE_COUNTS 318U
 
 typedef struct {
-    bool tracking, ota_paused;
+    bool tracking, ota_paused, indicating, hint_failed;
+    float hint_pct;
     int64_t stable_since, enabled_at, guard_ms, resume_until;
     pd_sample_t source;
     uint16_t requested_mv;
@@ -15,7 +16,9 @@ typedef struct {
     lamp_input_t lamp_input;
 } lamp_control_t;
 
-typedef enum { SAMPLE_NORMAL, SAMPLE_STOP, SAMPLE_OTA_PAUSE, SAMPLE_WEB_START } lamp_control_mode_t;
+typedef enum {
+    SAMPLE_NORMAL, SAMPLE_STOP, SAMPLE_OTA_PAUSE, SAMPLE_WEB_START, SAMPLE_HINT
+} lamp_control_mode_t;
 
 // Admission uses the last complete control tick. A new Web start must also
 // pass the next tick's live checks before the controller releases EN.

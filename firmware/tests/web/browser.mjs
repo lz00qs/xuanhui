@@ -1,8 +1,9 @@
-// node tests/web/browser.mjs [--mobile-only | --desktop-only] [--skip-ota]
+// node tests/web/browser.mjs [--mobile-only | --desktop-only] [--skip-ota | --pairing-only]
 // Node 22.4+ and Chrome/Chromium (override CHROME_BIN). No hardware or credentials.
 // Each run retains screenshots and report.json in a new temporary output directory.
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
+import {createHash} from "node:crypto";
 import {mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {tmpdir} from "node:os";
@@ -71,11 +72,21 @@ dummy.writeUInt32LE(0xabcd5432, 32);
 dummy.write("mock-v9.1", 48);
 dummy.write("xuanhui-hub", 80);
 dummy.fill(0xcd, 176, 208);
+const production = Buffer.from(dummy);
+production.fill(0, 48, 80).write("1.2.3", 48);
+const signed = Buffer.concat([Buffer.alloc(101, 0x5a), production]);
+signed[0] = 1;
+signed.writeUInt32LE(production.length, 1);
+createHash("sha256").update(production).digest().copy(signed, 5);
+const accessFields = {signed_ota: true, developer: false, developer_pending: false, dev_board: false,
+    ble_enabled: true, lan_enabled: true};
 const assets = await readAssets();
 const out = await mkdtemp(join(tmpdir(), "xuanhui-web-"));
 const profile = await mkdtemp(join(tmpdir(), "xuanhui-chrome-"));
 const dummyFile = join(profile, "xuanhui-hub-vmock-v9.1.bin");
 const otherFile = join(profile, "other-device.bin");
+const signedFile = join(profile, "mock.xhota"), productionFile = join(profile, "mock.bin");
+const corruptFile = join(profile, "corrupt.xhota");
 const password = "simulated-password", token = "0123456789abcdef".repeat(2);
 const wifi = "Mock 2.4 GHz";
 
@@ -85,6 +96,8 @@ function newHub() {
         writing: 0, peak: 0, patches: [], failedReads: 0, remoteOn: false,
         ota: "ok", otaCount: 0, settings: {full_mw: 36000, idle_mw: 1000, min_pct: 1, max_pct: 100},
         light: {on: false, brightness: 53, cct_k: 3286, version: 1},
+        ble: {available: true, name: "XuanHui 1a2b", bonds: 0, connections: 0, remaining_s: 0,
+            physical_pairing: true, pairing_slot: true, pending: false, pair_mode: false, stack_free: 1024},
         status: {
             project: "xuanhui-hub", model: "XH-HUB-01", hostname: "xuanhui-hub-1a2b.local",
             connecting: false, recovery_ap: false, ssid: wifi, ip: "192.0.2.48", error: "",
@@ -162,14 +175,14 @@ async function patchLight(h, patch, reply) {
 }
 
 async function upload(h, data, reply) {
-    if (!data.equals(dummy)) return reply(400, "错误的模拟文件");
+    if (!data.equals(h.expectedFile ?? dummy)) return reply(400, "错误的模拟文件");
     h.otaCount++;
     await delay(100);
     if (h.ota === "error") return reply(409, "模拟 OTA 写入失败");
     h.status.boot = "aaaabbbbccccdddd";
     h.session = false;
     if (h.ota !== "rollback") {
-        Object.assign(h.status, {image: "cd".repeat(32), version: "mock-v9.1", slot: "ota_1", target: "ota_0"});
+        Object.assign(h.status, {image: "cd".repeat(32), version: h.access ? "1.2.3" : "mock-v9.1", slot: "ota_1", target: "ota_0"});
         if (["project", "model", "version"].includes(h.ota)) h.status[h.ota]="wrong";
     }
     reply(200, {accepted: true});
@@ -192,32 +205,65 @@ async function mockAPI(h, req, route, reply) {
         h.failedReads++;
         return req.socket.destroy();
     }
-    if (route === "status") {
-        return reply(200, {...h.status, configured: h.configured, authenticated: auth,
-            homekit: auth, lamp_power: auth ? h.settings : undefined});
-    }
+    const admin = h.status.admin_set ?? h.configured;
+    const allowed = h.status.setup_allowed ?? (!admin && !h.ble?.bonds && !h.ble?.pending);
+    const status = () => reply(200, {...h.status, configured: h.configured, authenticated: auth,
+        admin_set: admin, setup_allowed: allowed, pair_ap: h.status.pair_ap ?? !h.configured,
+        pair_mode: h.status.pair_mode ?? (!h.configured || !!h.ble?.pair_mode),
+        homekit: auth, ble: auth && h.ble ? true : undefined, lamp_power: auth ? h.settings : undefined,
+        ...(auth && h.access ? {...h.access, ble_bonds: h.ble.bonds} : {})});
+    if (route === "status") return status();
     if (route === "login" && post) {
         if (body.password !== password) return reply(401, lang === "en" ? "Incorrect admin password." : "密码不正确");
         h.session = true;
         return reply(200, {token});
     }
-    if (!auth && (h.configured || !["scan", "setup"].includes(route))) return reply(401, "请登录");
+    if (!auth && (!allowed || !["scan", "setup"].includes(route))) return reply(401, "请登录");
+    if (route === "manage" && post && h.access) {
+        const [key] = Object.keys(body);
+        assert(["ble_enabled", "lan_enabled", "developer"].includes(key));
+        assert.deepEqual(body, {[key]: !!body[key]});
+        if (body.lan_enabled === false && !h.ble.connections) return reply(409, "请连接蓝牙客户端");
+        if (key === "developer") {
+            h.access.developer_pending = body.developer;
+            h.access.developer = false;
+        } else Object.assign(h.access, body);
+        if (body.lan_enabled === false && h.dropReply) return req.socket.destroy();
+        return status();
+    }
     if (route === "logout" && post) {
         h.session = false;
         return reply(200, {});
     }
-    if (route === "scan") return reply(200, [
-        {ssid: wifi, rssi: -45, locked: true}, {ssid: wifi, rssi: -60, locked: true},
-        {ssid: "Test <Open> & Wi-Fi", locked: false, rssi: -80}
-    ]);
+    if (route === "scan") {
+        if (h.scanGate) await h.scanGate;
+        if (h.scanFails) return reply(503, "模拟 Wi-Fi 扫描故障");
+        return reply(200, h.scanResults ?? [
+            {ssid: wifi, rssi: -45, locked: true}, {ssid: wifi, rssi: -60, locked: true},
+            {ssid: "Test <Open> & Wi-Fi", locked: false, rssi: -80}
+        ]);
+    }
     if (route === "setup" && post) {
-        const valid = h.configured ? body.ssid === "Mock Next" && !body.admin
+        const valid = admin ? body.ssid === "Mock Next" && !Object.hasOwn(body,"admin")
             : body.ssid === wifi && body.admin === password;
         if (!valid || body.wifi !== "mock-wifi") return reply(400, "配网参数有误");
         h.status.ssid = body.ssid;
+        Object.assign(h.status, {admin_set:true, setup_allowed:false, pair_ap:false, pair_mode:false, ip:"192.0.2.48"});
         h.configured = true;
         h.setupOk = true;
         return reply(200, {});
+    }
+    if (route === "ble" && h.ble) {
+        if (post) {
+            if (typeof body.pair === "boolean") {
+                assert.deepEqual(body, {pair: false});
+            } else {
+                assert.deepEqual(body, {clear: true, confirm: true});
+                Object.assign(h.ble, {bonds: 0, connections: 0});
+            }
+            Object.assign(h.ble, {remaining_s: 0, pending: false, pair_mode: false});
+        }
+        return reply(200, h.ble);
     }
     if (route === "homekit") {
         if (post && body.language) {
@@ -330,6 +376,8 @@ function onMessage(event) {
 
 async function launch() {
     await writeFile(dummyFile, dummy);
+    await writeFile(signedFile, signed);
+    await writeFile(productionFile, production);
     const other = Buffer.from(dummy);
     other.write("other-board", 80);
     await writeFile(otherFile, other);
@@ -431,7 +479,8 @@ async function openFresh(options = {}, locale = "#zh") {
     hub.settings = {min_pct: 1, max_pct: 100, ...hub.settings};
     await viewport(view);
     await send("Page.navigate", {url: origin + "/" + locale});
-    await seen(hub.configured ? "#admin" : "#networks");
+    await seen((hub.status.admin_set ?? hub.configured) ? ".login #admin" :
+        hub.status.setup_allowed === false ? "#retry" : "#networks");
 }
 
 async function login(testWrong = false) {
@@ -826,6 +875,123 @@ async function brightnessRange() {
     pass("range reset requires save and retains in-range preset");
 }
 
+async function bluetooth() {
+    await openFresh({ble: null});
+    await login();
+    await management();
+    assert(!await page(() => !!document.querySelector("#ble")));
+    assert(!await page(() => !!document.querySelector("#access")));
+    await openFresh({access: {...accessFields, lan_enabled:false},
+        status: {...newHub().status, pair_ap:true, pair_mode:true},
+        ble: {...newHub().ble, bonds:1, pair_mode:true, remaining_s:100}});
+    await login();
+    await management();
+    await click("#maintenance");
+    await expectText(/SW1.*3–5.*WPA2/s);
+    await click("#back");
+    await click("#ble");
+    await expectText(/请先启用局域网/);
+    assert(await page(() => document.querySelector("#ble-clear").disabled));
+    await enabled("#ble-cancel");
+    await click("#back");
+    pass("temporary recovery access cannot clear bonds with LAN disabled");
+    await openFresh({}, view.mobile ? "#zh" : "#en");
+    await login();
+    await management();
+    await click("#ble");
+    await expectText(/XuanHui 1a2b/);
+    await expectText(/SW1.*3–5/);
+    assert(!await page(() => !!document.querySelector("#ble-code,#ble-pair")));
+    assert(await page(() => document.querySelector("#ble-cancel").hidden));
+    Object.assign(hub.ble, {pair_mode:true, remaining_s:178});
+    await enabled("#ble-cancel");
+    await expectText(/178.*SW2/s);
+    Object.assign(hub.ble, {pending:true, remaining_s:155, connections:2});
+    await expectText(/SW2.*(USB-C|Type-C).*30/s);
+    await shot("bluetooth-pairing");
+    assert.doesNotMatch(await pageText(), /配对码|passkey|允许配对|Allow pairing/i);
+    await click("#ble-cancel");
+    await until(() => !hub.ble.remaining_s, "stop pairing");
+    await expectText(/SW1.*(较早连接|earlier connection)/s);
+    assert.doesNotMatch(await pageText(), /先断开其中一台|Disconnect one to pair another/i);
+    assert(await page(() => document.querySelector("#ble-window").hidden));
+    Object.assign(hub.ble, {securing:true});
+    await expectText(/加密绑定|Finish system pairing/);
+    assert(await page(() => document.querySelector("#ble-clear").disabled));
+    Object.assign(hub.ble, {securing:false,bonds:0,local_bond_clear:true,incomplete_bonds:true});
+    await expectText(/记录不完整|Incomplete Bluetooth/);
+    await enabled("#ble-clear");
+    Object.assign(hub.ble, {bonds:5,incomplete_bonds:false});
+    await expectText(/远离 Type-C|away from USB-C/);
+    Object.assign(hub.ble, {bonds: 2});
+    await expectText(/SW1.*(较早连接|earlier connection)/s);
+    await expectText(/2 \/ 2/);
+    await enabled("#ble-clear");
+    await page(() => { window.confirm = () => false; });
+    await click("#ble-clear");
+    assert.equal(hub.ble.bonds, 2);
+    await page(() => { window.confirm = () => true; });
+    await click("#ble-clear");
+    await expectText(/0 \/ 5/);
+    assert.equal(hub.ble.connections, 0);
+    Object.assign(hub.ble, {remaining_s: 152, pair_mode:true, pending:true});
+    await enabled("#ble-cancel");
+    hub.session = false;
+    await seen("#admin");
+    assert.doesNotMatch(await pageText(), /SW2/);
+    pass("BLE physical pairing, pending authorization, cancellation, two connections, confirmed removal and expiry");
+}
+
+async function access() {
+    await openFresh({access: {...accessFields}, dropReply: view.mobile}, view.mobile ? "#zh" : "#en");
+    await login();
+    await management();
+    await click("#access");
+    await enabled("#ble_enabled");
+    assert(await page(() => document.querySelector("#lan_enabled").disabled));
+    const checked = (key, on) => seen(`#${key}[aria-checked=${on}]`);
+    await click("#ble_enabled");
+    await checked("ble_enabled", false);
+    await click("#back");
+    assert(!await page(() => !!document.querySelector("#ble")));
+    hub.ble.bonds = 1;
+    await click("#access");
+    await click("#ble_enabled");
+    await checked("ble_enabled", true);
+    await page(() => { window.confirm = () => false; });
+    await click("#developer");
+    await click("#lan_enabled");
+    assert.equal(report.traffic.filter(r => r.view === view.id && r.route === "manage").length, 2);
+    await page(() => { window.confirm = () => true; });
+    await click("#developer");
+    await seen("#cancel-dev");
+    await checked("developer", false);
+    await expectText(/SW1/);
+    await shot("developer-pending");
+    await click("#cancel-dev");
+    await enabled("#developer");
+    assert(!hub.access.developer_pending);
+    await click("#developer");
+    await seen("#cancel-dev");
+    hub.access.developer_pending = false;
+    await expectText(/未确认开启|not confirmed/);
+    await click("#developer");
+    await seen("#cancel-dev");
+    Object.assign(hub.access, {developer: true, developer_pending: false});
+    await checked("developer", true);
+    await click("#developer");
+    await checked("developer", false);
+    await click("#lan_enabled");
+    await expectText(/请连接蓝牙客户端/);
+    assert(hub.access.lan_enabled);
+    hub.ble.connections = 1;
+    await click("#lan_enabled");
+    await expectText(view.mobile ? /局域网可能已停用/ : /LAN disabled/);
+    assert(!hub.access.lan_enabled);
+    assert(!await page(() => sessionStorage.getItem("xh-session")));
+    pass("authenticated access, connected BLE guard, LAN disconnect and developer confirmation lifecycle");
+}
+
 async function settings() {
     await openFresh();
     await login();
@@ -897,6 +1063,8 @@ async function settings() {
     pass("HomeKit local QR, HTTP copy fallback, toggle and paired redaction");
     await click("#maintenance");
     await expectText(/XuanHui-Recovery-ABCD/);
+    await expectText(/SW1.*3–5.*WPA2/s);
+    assert.doesNotMatch(await pageText(), /自动开启/);
     await shot("maintenance");
     const secretType = () => page(() => document.querySelector("#secret").type);
     assert.equal(await secretType(), "password");
@@ -927,24 +1095,107 @@ async function connect(expected, label) {
 }
 
 async function setup() {
+    const scanCount = () => report.traffic.filter(r => r.route === "scan").length;
+    let scans = scanCount();
+    await openFresh({configured:false, status:{...newHub().status, ssid:"", ip:"", recovery_ap:true,
+        pair_ap:true, pair_mode:true, admin_set:false, setup_allowed:false}}, view.mobile?"#zh":"#en");
+    await expectText(/已配对的蓝牙客户端|paired Bluetooth client/);
+    assert(!await page(() => !!document.querySelector("#wifi,#admin,#rescan")));
+    await shot("setup-ble-first");
+    hub.status.admin_set=true;
+    await click("#retry");
+    await seen(".login #admin");
+    if (!view.mobile) await click("#language");
+    await login();
+    await management();
+    await click("#edit");
+    await expectText(/尚未扫描附近网络/);
+    assert(!await page(() => !!document.querySelector("#admin")));
+    await fill("#ssid", "Mock Next");
+    await connect("Mock Next", "setup-existing-admin");
+    assert.equal(scanCount(), scans);
+    pass("BLE ownership requires Bluetooth admin creation, then login for first Wi-Fi setup");
+
     await openFresh({configured: false});
+    await expectText(/尚未扫描附近网络/);
+    assert(await page(() => !document.querySelector("#manual").hidden && document.querySelector("#ssid").required));
+    assert(!await page(() => document.querySelector(".network") !== null));
+    await shot("setup");
+    await fill("#ssid", wifi);
+    await fill("#admin", password);
+    await connect(wifi, "configured-manual");
+    assert.equal(scanCount(), scans);
+    pass("first setup by SSID without a scan");
+
+    await openFresh({configured: false, scanFails: true});
+    await click("#rescan");
+    await expectText(/模拟 Wi-Fi 扫描故障/);
+    await enabled("#rescan");
+    assert.doesNotMatch(await pageText(), /暂未找到 2.4 GHz 网络/);
+    hub.scanFails = false;
+    hub.scanResults = [];
+    await click("#rescan");
+    await expectText(/暂未找到 2.4 GHz 网络/);
+    await enabled("#rescan");
+
+    let releaseScan;
+    hub.scanGate = new Promise(resolve => { releaseScan = resolve; });
+    hub.scanResults = undefined;
+    try {
+        await click("#rescan");
+        await expectText(/正在扫描/);
+        assert(await page(() => document.querySelector("#rescan").disabled));
+        await fill("#ssid", "Manually typed");
+        await fill("#wifi", "draft-password");
+    } finally {
+        releaseScan();
+    }
     await seen(".network");
     assert.equal(await page(() => document.querySelectorAll(".network").length), 2);
     await expectText(/Test <Open> & Wi-Fi/);
-    await shot("setup");
+    assert(await page(() => !document.querySelector("#manual").hidden &&
+        document.querySelector("#ssid").value === "Manually typed" &&
+        document.querySelector("#wifi").value === "draft-password" &&
+        !document.querySelector('.network[aria-pressed="true"]')));
+    await click(".network");
+    assert(await page(() => document.querySelector("#manual").hidden &&
+        document.querySelector("#wifi").required && document.querySelector("#wifi").value === ""));
+    await shot("setup-scan");
     await fill("#admin", password);
     await connect(wifi, "configured");
-    pass("first setup, duplicate SSID, escaped SSID");
+    assert.equal(scanCount() - scans, 3);
+    pass("explicit scan: failure, empty result, retry, deduplication, escaping and input preservation");
 
+    scans = scanCount();
     await openFresh();
     await login();
     await management();
     await click("#edit");
     await seen(".network");
+    assert.equal(scanCount() - scans, 1);
+    await click("#hidden");
+    await fill("#wifi", "draft-password");
+    await click("#hidden");
+    assert(await page(() => document.querySelector("#manual").hidden && document.querySelector("#wifi").value === ""));
     await click("#hidden");
     await fill("#ssid", "Mock Next");
     await connect("Mock Next", "switched");
-    pass("hidden SSID Wi-Fi change");
+    pass("LAN Wi-Fi change still auto-scans and allows manual entry");
+
+    scans = scanCount();
+    await openFresh({status: {...newHub().status, recovery_ap: true, ip: ""}});
+    await login();
+    await management();
+    await click("#edit");
+    await expectText(/尚未扫描附近网络/);
+    assert.equal(scanCount(), scans);
+    await click("#back");
+    await click("#edit");
+    hub.session = false;
+    await click("#rescan");
+    await seen("#admin");
+    assert.equal(scanCount() - scans, 1);
+    pass("recovery hotspot default manual entry, back button and scan session expiry");
 }
 
 async function languages() {
@@ -993,10 +1244,60 @@ async function languages() {
     await expectText(/管理密码/);
     assert.equal(await page(() => localStorage.getItem("xh-language")), "zh");
     await openFresh({configured:false}, "#en");
-    await seen(".network");
-    await expectText(/Set up XuanHui/);
+    await expectText(/Nearby networks not scanned/);
+    await expectText(/Network name \(SSID\)/);
     await shot("english-setup");
     pass("console language independent of accessory, cancel, paired rename in both directions");
+}
+
+async function choose(path) {
+    const {root} = await send("DOM.getDocument");
+    const {nodeId} = await send("DOM.querySelector", {nodeId: root.nodeId, selector: "#file"});
+    await send("DOM.setFileInputFiles", {nodeId, files: [path]});
+}
+
+async function signedOTA() {
+    async function prepare(settings = {}) {
+        await openFresh({access: {...accessFields}, expectedFile: settings.developer ? production : signed,
+            status: {...newHub().status, capacity: production.length}});
+        await login();
+        await management();
+        Object.assign(hub.access, settings); // Physical confirmation or a second client changed the policy.
+        await click("#firmware");
+        await seen("#file");
+        return page(() => document.querySelector("#file").accept);
+    }
+    assert.equal(await prepare({dev_board: true}), ".xhota");
+    await choose(signedFile);
+    await expectText(/-dev-no-pd/);
+    assert.equal(await prepare(), ".xhota");
+    await choose(productionFile);
+    await expectText(/请选择已签名/);
+    const bad = Buffer.from(signed);
+    bad.writeUInt32LE(production.length + 1, 1);
+    await writeFile(corruptFile, bad);
+    await choose(corruptFile);
+    await expectText(/签名包格式或长度错误/);
+    bad.writeUInt32LE(production.length, 1);
+    bad[5] ^= 1;
+    await writeFile(corruptFile, bad);
+    await choose(corruptFile);
+    await expectText(/摘要不符/);
+    assert(await page(() => document.querySelector("#install").disabled));
+    assert.equal(hub.otaCount, 0);
+    await choose(signedFile);
+    await enabled("#install");
+    await shot("signed-ota");
+    await click("#install");
+    await expectText(/固件更新成功/);
+    assert.equal(hub.otaCount, 1);
+    assert.equal(await prepare({developer: true}), ".xhota,.bin");
+    await choose(productionFile);
+    await expectText(/安装未签名的/);
+    await click("#install");
+    await expectText(/固件更新成功/);
+    assert.equal(hub.otaCount, 1);
+    pass("package checks, board type, exact partition size, intact upload and opt-in unsigned firmware");
 }
 
 async function ota(mode) {
@@ -1006,11 +1307,7 @@ async function ota(mode) {
     await click("#firmware");
     await seen("#file");
     if (mode === "ok") await shot("firmware");
-    async function choose(path) {
-        const {root} = await send("DOM.getDocument");
-        const {nodeId} = await send("DOM.querySelector", {nodeId: root.nodeId, selector: "#file"});
-        await send("DOM.setFileInputFiles", {nodeId, files: [path]});
-    }
+    assert.equal(await page(() => document.querySelector("#file").accept), ".bin");
     if (mode === "ok") {
         await choose(dummyFile);
         await enabled("#install");
@@ -1051,7 +1348,14 @@ try {
     console.log("SIMULATED HUB. Screenshots and report:", out);
     await launch();
     for (view of views) {
+        if (flags.has("--pairing-only")) {
+            await scenario("Bluetooth", bluetooth);
+            await scenario("setup", setup);
+            continue;
+        }
         await scenario("languages", languages);
+        await scenario("Bluetooth", bluetooth);
+        await scenario("access", access);
         await scenario("brightness range", brightnessRange);
         await scenario("switch", switchControl);
         await scenario("controls", controls);
@@ -1060,6 +1364,7 @@ try {
         await scenario("settings", settings);
         await scenario("setup", setup);
         if (!flags.has("--skip-ota")) {
+            await scenario("signed-ota", signedOTA);
             for (const mode of view.mobile ? ["ok", "error", "rollback", "model"] : ["ok", "version", "project"]) {
                 await scenario("ota-" + mode, () => ota(mode));
             }

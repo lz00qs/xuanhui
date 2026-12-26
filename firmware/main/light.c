@@ -75,8 +75,8 @@ static float sample_cool_counts(float share, unsigned sum, unsigned minimum)
     return share < 0.5f ? weak : sum - weak;
 }
 
-static power_request_t mix(const light_curve_t *d, float pct, float k, unsigned wmin,
-                           unsigned cmin, light_range_t range)
+power_request_t light_mix_range(const light_curve_t *d, float pct, float k, unsigned wmin,
+                                unsigned cmin, light_range_t range)
 {
     power_request_t r = {0};
     if (!(pct > 0 && pct <= 100 && k >= LIGHT_WARM_K && k <= LIGHT_COOL_K) ||
@@ -140,7 +140,7 @@ static power_request_t mix(const light_curve_t *d, float pct, float k, unsigned 
 
 power_request_t light_mix(const light_curve_t *d, float pct, float k, unsigned wmin, unsigned cmin)
 {
-    return mix(d, pct, k, wmin, cmin, (light_range_t){0});
+    return light_mix_range(d, pct, k, wmin, cmin, (light_range_t){0});
 }
 
 bool light_same(light_target_t a, light_target_t b)
@@ -229,7 +229,7 @@ power_request_t light_tick(light_control_t *ctx, light_target_t target, int64_t 
     // Turning off preserves the current mix even if memory is edited mid-fade.
     float end_k = target.on ? target.cct_k : ctx->from_k;
     f->cct_k = t == 1 ? end_k : ctx->from_k + (end_k - ctx->from_k) * t;
-    power_request_t r = mix(&light_curve, f->level_pct, f->cct_k, wmin, cmin, ctx->range);
+    power_request_t r = light_mix_range(&light_curve, f->level_pct, f->cct_k, wmin, cmin, ctx->range);
     f->target = target;
     f->warm = r.warm;
     f->cool = r.cool;

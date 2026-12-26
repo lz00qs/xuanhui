@@ -1,9 +1,13 @@
 #include "settings.h"
+#ifdef XH_BLE_CONTROL
+#include "ble-control.h"
+#endif
 #include "power.h"
 #include "xuanhui-hub.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #ifndef XH_LOAD_BENCH
 #include "freertos/semphr.h"
@@ -13,12 +17,14 @@
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static settings_report_t report;
+// Owned by app_main through startup, then by the settings worker.
+static bool flash_ready;
 #ifndef XH_LOAD_BENCH
 static lamp_input_t lamp_input;
 static SemaphoreHandle_t lamp_write_lock;
 #endif
 
-esp_err_t settings_init(void)
+static esp_err_t load_settings(void)
 {
     // Always complete a previously requested erase before loading network.
     esp_err_t err = settings_open(&report.stored, &report.source);
@@ -32,6 +38,27 @@ esp_err_t settings_init(void)
     }
 #endif
     return err;
+}
+
+static esp_err_t storage_attempts(esp_err_t (*operation)(void))
+{
+    esp_err_t err = ESP_FAIL;
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        if (attempt) vTaskDelay(pdMS_TO_TICKS(250));
+        if (!flash_ready) {
+            err = nvs_flash_init();
+            if (err != ESP_OK) continue;
+            flash_ready = true;
+        }
+        err = operation();
+        if (err == ESP_OK) break;
+    }
+    return err;
+}
+
+esp_err_t settings_init(void)
+{
+    return storage_attempts(load_settings);
 }
 
 #ifndef XH_LOAD_BENCH
@@ -65,24 +92,26 @@ void settings_snapshot(settings_report_t *out)
     portEXIT_CRITICAL(&lock);
 }
 
-static void factory_reset(void)
+// The power task is either not running yet or fenced by XH_RESETTING.
+// Re-arm from all-up every time, including after a failed erase. In
+// particular a stuck BOOT key cannot authorize an erase or a restart.
+static void await_reset_press(void)
 {
-    // The owner gate has already closed. Drain an in-flight Wi-Fi commit
-    // before creating the durable marker. This task is the only light writer.
-    web_forget_session();
-    network_forget();
-#ifndef XH_LOAD_BENCH
-    homekit_store_drain();
-    xSemaphoreTake(lamp_write_lock, portMAX_DELAY);
-#endif
+    ESP_LOGW("xh_settings", "Recovery: release SW1, hold for 10 s, then release to reset");
+    reset_button_t button = {0};
+    while (reset_scan(&button, (board_keys() & BOARD_BOOT) != 0, true, false,
+                      esp_timer_get_time() / 1000) != RESET_EXECUTE)
+        vTaskDelay(pdMS_TO_TICKS(XH_BOARD_BUTTON_SCAN_MS));
+}
+
+static void erase_and_restart(void)
+{
     esp_err_t err;
-    while ((err = settings_erase()) != ESP_OK) {
-        ESP_LOGE("xh_settings", "Factory reset incomplete (%s), retrying", esp_err_to_name(err));
-        vTaskDelay(pdMS_TO_TICKS(2000));
+    while ((err = storage_attempts(settings_erase)) != ESP_OK) {
+        // Neither erase the partition nor boot with partially erased settings.
+        ESP_LOGE("xh_settings", "Factory reset incomplete (%s)", esp_err_to_name(err));
+        await_reset_press();
     }
-#ifndef XH_LOAD_BENCH
-    xSemaphoreGive(lamp_write_lock);
-#endif
     ESP_LOGW("xh_settings", "Factory reset complete, waiting for BOOT release");
     int64_t released = -1;
     for (;;) {
@@ -90,8 +119,32 @@ static void factory_reset(void)
         if (board_keys() & BOARD_BOOT) released = -1;
         else if (released < 0) released = now;
         else if (now - released >= SW1_RELEASE_MS) esp_restart();
-        vTaskDelay(pdMS_TO_TICKS(10));
+        vTaskDelay(pdMS_TO_TICKS(XH_BOARD_BUTTON_SCAN_MS));
     }
+}
+
+void settings_boot_recovery(void)
+{
+    if (!xh_claim(XH_RESETTING)) return;
+    await_reset_press();
+    erase_and_restart();
+}
+
+static void factory_reset(void)
+{
+    // The owner gate has already closed. Drain an in-flight Wi-Fi commit
+    // before creating the durable marker. This task is the only light writer.
+    web_forget_session();
+    network_forget();
+#ifdef XH_BLE_CONTROL
+    xh_ble_drain();
+#endif
+#ifndef XH_LOAD_BENCH
+    homekit_store_drain();
+    xSemaphoreTake(lamp_write_lock, portMAX_DELAY);
+    xSemaphoreGive(lamp_write_lock);
+#endif
+    erase_and_restart();
 }
 
 static void worker(void *arg)

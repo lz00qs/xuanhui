@@ -54,6 +54,39 @@ static power_request_t frame(power_control_t *ctl, light_target_t target, bool r
     return req;
 }
 
+// Temporary indicator admission only. Reserve 1 W for idle draw and budget
+// the whole 10% duty envelope before allowing an unconfigured fixture.
+static uint16_t hint_cap(lamp_input_t input, uint32_t budget)
+{
+#ifdef XH_DEV_BOARD
+    (void)input;
+    (void)budget;
+    return 0;
+#else
+    if (!lamp_input_valid(input)) return 0;
+    if (!input.full_mw) {
+        input.full_mw = 36000;
+        input.idle_mw = 1000;
+        if (budget < input.idle_mw + (input.full_mw - input.idle_mw) * SW1_HINT_PCT / 100)
+            return 0;
+    }
+    unsigned cap = lamp_pwm_cap(input, budget);
+    unsigned ceiling = POWER_PERIOD * SW1_HINT_PCT / 100;
+    return cap < ceiling ? cap : ceiling;
+#endif
+}
+
+static power_request_t hint_frame(power_report_t *p, float pct)
+{
+    if (!(pct >= 0 && pct <= SW1_HINT_PCT)) pct = 0;
+    power_request_t req = light_mix_range(&light_curve, pct, LIGHT_DEFAULT_K,
+        BENCH_MIN_COUNTS, BENCH_MIN_COUNTS,
+        (light_range_t){.base = XH_LAMP_CURVE_BASE_COUNTS, .ceiling = BENCH_MAX_TOTAL});
+    p->light = (light_frame_t){.target = p->wheel.intent, .level_pct = pct,
+        .cct_k = LIGHT_DEFAULT_K, .warm = req.warm, .cool = req.cool};
+    return req;
+}
+
 static bool shutdown_output(power_control_t *ctl, light_target_t t, int64_t now, bool fault)
 {
     power_report_t *p = &ctl->report;
@@ -83,8 +116,12 @@ bool lamp_control_step(lamp_control_t *s, power_control_t *ctl, const pd_status_
 {
     power_report_t *p = &ctl->report;
     bool paused = s->ota_paused;
+    bool hint = mode == SAMPLE_HINT, was_hint = s->indicating;
+    s->indicating = hint;
+    if (!hint) s->hint_failed = false;
     s->ota_paused = mode == SAMPLE_OTA_PAUSE;
-    bool stop = mode == SAMPLE_STOP || (s->ota_paused && !paused && !p->released && target.on);
+    bool stop = mode == SAMPLE_STOP || (s->ota_paused && !paused && !p->released && target.on) ||
+                (was_hint != hint && p->released) || s->hint_failed;
     bool late = now < p->updated_ms || now - p->updated_ms > SAMPLE_MAX_TICK_MS;
     bool latch_check = lamp_control_latch_pending(p);
     int64_t elapsed = now - p->updated_ms;
@@ -96,7 +133,8 @@ bool lamp_control_step(lamp_control_t *s, power_control_t *ctl, const pd_status_
     // output was designed around the 12, 15 and 20 V fixed input rails.
     p->sample_budget_mw = pd->requested_mv >= 12000 ?
                          p->sample_offer_mw * (100 - POWER_HEADROOM_PCT) / 100 : 0;
-    p->sample_pwm_cap = lamp_pwm_cap(input, p->sample_budget_mw);
+    p->sample_pwm_cap = hint ? hint_cap(input, p->sample_budget_mw) :
+                               lamp_pwm_cap(input, p->sample_budget_mw);
     p->sample_source_ready = false;
     p->feedback_valid = board_feedback(&p->feedback) == ESP_OK;
     p->limit = (power_limit_t){.reason = POWER_OFF};
@@ -125,7 +163,7 @@ bool lamp_control_step(lamp_control_t *s, power_control_t *ctl, const pd_status_
     // tick. Existing lit targets keep their bounded renegotiation window.
     if (mode == SAMPLE_WEB_START && (changed || paused || lamp_changed ||
                                     now - s->stable_since < SOURCE_STABLE_MS)) stop = true;
-    if (stop || late || paused || s->ota_paused || lamp_changed || !target.on) s->resume_until = 0;
+    if (stop || late || paused || s->ota_paused || lamp_changed || !target.on || hint) s->resume_until = 0;
     else if (p->released && renegotiating && !s->resume_until) s->resume_until = now + PD_RESUME_MS;
     if (changed) {
         s->tracking = valid;
@@ -136,6 +174,7 @@ bool lamp_control_step(lamp_control_t *s, power_control_t *ctl, const pd_status_
     }
     bool tripped = (p->released && (changed || lamp_changed || !p->feedback.en)) ||
                    (paused && target.on && changed);
+    if (hint && was_hint && tripped) s->hint_failed = true;
     if (!valid || stop || tripped) {
         if (!input.full_mw) p->limit.reason = POWER_LAMP_INPUT_UNSET;
         else if (!valid || tripped) p->limit.reason = POWER_SAMPLE_SOURCE;
@@ -157,7 +196,7 @@ bool lamp_control_step(lamp_control_t *s, power_control_t *ctl, const pd_status_
     if (!p->released) {
         frame(ctl, target, false, now);
         p->state = POWER_IDLE;
-        if (!target.on) return true;
+        if (!target.on && !hint) return true;
         if (s->resume_until && s->resume_until <= now) {
             s->resume_until = 0;
             return false;
@@ -180,7 +219,7 @@ bool lamp_control_step(lamp_control_t *s, power_control_t *ctl, const pd_status_
         if (!sample_guard_refresh()) return shutdown_output(ctl, target, now, true);
         s->guard_ms = now;
     }
-    if (!target.on && !p->warm && !p->cool && !p->light.fading)
+    if (!hint && !target.on && !p->warm && !p->cool && !p->light.fading)
         return shutdown_output(ctl, target, now, false);
     if (now - s->enabled_at < BOOST_SETTLE_MS) {
         frame(ctl, target, false, now);
@@ -189,7 +228,7 @@ bool lamp_control_step(lamp_control_t *s, power_control_t *ctl, const pd_status_
     }
     // On normal OFF, let the zero command latch and verify it next tick
     // before pulling EN low. Trips above cut both immediately.
-    power_request_t req = frame(ctl, target, true, now);
+    power_request_t req = hint ? hint_frame(p, s->hint_pct) : frame(ctl, target, true, now);
     if (!power_bench_output(p, req)) return shutdown_output(ctl, target, now, true);
     p->limit.reason = req.warm + req.cool > p->sample_pwm_cap ?
                       POWER_LAMP_INPUT_LIMITED : POWER_SAMPLE_ACTIVE;

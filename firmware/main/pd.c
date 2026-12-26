@@ -8,6 +8,21 @@
 #include "freertos/task.h"
 
 ESP_EVENT_DEFINE_BASE(XH_PD_EVENTS);
+#ifdef XH_DEV_BOARD
+// No request task, no I2C transactions and no inferred source budget.
+void pd_snapshot(pd_report_t *out)
+{
+    *out = (pd_report_t){.status.state = PD_NO_LINK};
+}
+
+esp_err_t pd_wait_request_idle(void) { return ESP_OK; }
+
+esp_err_t pd_start(void)
+{
+    ESP_LOGI("xh_pd", "Unloaded development board: CH224Q disabled, no PD budget");
+    return ESP_OK;
+}
+#else
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static pd_report_t latest;
 static SemaphoreHandle_t request_lock;
@@ -52,7 +67,21 @@ static void pd_task(void *arg)
     pd_machine_t m = {0};
     pd_report_t report = {0};
     unsigned failures = 0;
+    int64_t recheck = 0;
     for (;;) {
+        if (recheck) {
+            // No old PDO, output intent or I2C write may cross a failed
+            // handoff. Only a fresh, confirmed idle output allows resampling.
+            power_report_t power;
+            power_snapshot(&power);
+            int64_t now = now_ms();
+            if (now < recheck || xh_operation() != XH_NORMAL || !power_output_off(&power) ||
+                power.updated_ms < recheck || power.updated_ms > now || now - power.updated_ms >= 100) {
+                vTaskDelay(pdMS_TO_TICKS(PD_POLL_MS));
+                continue;
+            }
+            recheck = 0;
+        }
         pd_sample_t sample;
         esp_err_t err = ch224q_sample(&sample);
         xSemaphoreTake(request_lock, portMAX_DELAY);
@@ -71,8 +100,13 @@ static void pd_task(void *arg)
                 report.error = off;
                 publish(&report);
                 xSemaphoreGive(request_lock);
-                vTaskDelete(NULL);
-                return;
+                // No command was issued. Preserve the write limit and
+                // minimum interval, then require a new stable offer and a
+                // new request-specific off acknowledgement before writing.
+                m.status = (pd_status_t){.attempts = m.status.attempts - 1};
+                m.samples = 0;
+                recheck = now_ms() + 2000;
+                continue;
             }
             ++report.writes;
             report.last_attempt_mv = request;
@@ -110,3 +144,4 @@ esp_err_t pd_start(void)
     // starve sampling past PD_STALE_MS and cause each login to renegotiate.
     return xTaskCreate(pd_task, "xh_pd", 4096, NULL, 6, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
+#endif

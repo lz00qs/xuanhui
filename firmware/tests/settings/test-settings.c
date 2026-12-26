@@ -10,12 +10,12 @@ typedef struct {
     uint64_t value;
     uint8_t marker;
     uint64_t lamp_input;
-    bool maintenance;
-    bool hap[3];
+    bool maintenance, access;
+    bool spaces[4];
 } flash_t;
 
 static flash_t flash, durable;
-static bool wrong_type, eager;
+static bool wrong_type, eager, fail_open;
 static unsigned step, cut;
 
 static bool fail(void) { return ++step == cut; }
@@ -23,24 +23,25 @@ static void changed(void) { if (eager) durable = flash; }
 
 esp_err_t nvs_open(const char *space, int mode, nvs_handle_t *handle)
 {
-    const char *names[] = {"xh_hap_ctrl","xh_hap_main","xh_homekit"};
-    for (int i = 0; i < 3; i++) {
+    const char *names[] = {"xh_hap_ctrl","xh_hap_main","xh_homekit","nimble_bond"};
+    for (int i = 0; i < 4; i++) {
         if (strcmp(space,names[i])) continue;
-        if (mode == NVS_READONLY && !flash.hap[i]) return ESP_ERR_NVS_NOT_FOUND;
+        if (mode == NVS_READONLY && !flash.spaces[i]) return ESP_ERR_NVS_NOT_FOUND;
         *handle = i;
         return ESP_OK;
     }
     assert(!strcmp(space, "xuanhui") && mode == NVS_READWRITE);
+    if (fail_open) return ESP_FAIL;
     *handle = 7;
     return ESP_OK;
 }
-void nvs_close(nvs_handle_t h) { assert(h >= 0 && h < 3); }
+void nvs_close(nvs_handle_t h) { assert(h >= 0 && h < 4); }
 
 esp_err_t nvs_erase_all(nvs_handle_t h)
 {
-    assert(durable.marker && h >= 0 && h < 3);
+    assert(durable.marker && h >= 0 && h < 4);
     if (fail()) return ESP_FAIL;
-    flash.hap[h] = false;
+    flash.spaces[h] = false;
     changed();
     return ESP_OK;
 }
@@ -92,7 +93,7 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
     if (fail()) return ESP_FAIL;
     bool existed = false;
     if (!strcmp(key,"xh_reset")) {
-        assert(!durable.network && !durable.lighting && !durable.ble && !durable.lamp_input && !durable.maintenance);
+        assert(!durable.network && !durable.lighting && !durable.ble && !durable.lamp_input && !durable.maintenance && !durable.access);
         existed = flash.marker;
         flash.marker = 0;
     } else if (!strcmp(key,"xh_network")) {
@@ -110,6 +111,10 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
         assert(durable.marker);
         existed = flash.lamp_input != 0;
         flash.lamp_input = 0;
+    } else if (!strcmp(key,"xh_access")) {
+        assert(durable.marker);
+        existed = flash.access;
+        flash.access = false;
     } else if (!strcmp(key,"xh_maintenance")) {
         assert(durable.marker);
         existed = flash.maintenance;
@@ -120,7 +125,7 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
 }
 esp_err_t nvs_commit(nvs_handle_t h)
 {
-    assert(h == 7 || (h >= 0 && h < 3));
+    assert(h == 7 || (h >= 0 && h < 4));
     if (fail()) return ESP_FAIL;
     durable = flash;
     return ESP_OK;
@@ -136,6 +141,32 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *v, size_t n)
 
 static const preference_t def = XH_PREF_DEFAULT;
 static const preference_t chosen = {73, 4111, 1};
+
+static void damaged_marker(void)
+{
+    preference_t p;
+    pref_source_t src;
+    flash = durable = (flash_t){.marker = 2, .network = true, .access = true,
+                                .calibration = true, .other = true};
+    fail_open = true;
+    assert(settings_erase() == ESP_FAIL && !step);
+    fail_open = false;
+    for (int i = 0; i < 3; ++i)
+        assert(settings_open(&p, &src) == ESP_ERR_INVALID_STATE);
+    assert(!step && durable.marker == 2 && durable.access && durable.network);
+    // A failed marker commit must not start the destructive phase.
+    cut = 2;
+    assert(settings_erase() != ESP_OK && step == 2);
+    flash = durable;
+    assert(settings_open(&p, &src) == ESP_ERR_INVALID_STATE && flash.marker == 2);
+    assert(flash.network && flash.access && flash.calibration && flash.other);
+    cut = 0;
+    assert(settings_erase() == ESP_OK);
+    assert(!durable.marker && !durable.network && !durable.access);
+    assert(durable.calibration && durable.other);
+    assert(settings_open(&p, &src) == ESP_OK && src == PREF_MISSING);
+    puts("PASS invalid reset marker, namespace open failure, interrupted repair and allowlisted reset");
+}
 
 static void expect_lamp(uint32_t full, uint32_t idle, unsigned lo, unsigned hi)
 {
@@ -275,7 +306,7 @@ static void ready(void)
 
 static void buttons(void)
 {
-    unsigned ms[] = {100,4999,5000,7900,7999,8000,8010,12999,13000,18000};
+    unsigned ms[] = {100,2999,3000,5000,5001,8000,9999,10000,10010,11530,11700,12999,13000,18000};
     for (unsigned j=0; j < sizeof(ms)/sizeof(ms[0]); ++j) {
         ready();
         unsigned held = ms[j];
@@ -284,9 +315,15 @@ static void buttons(void)
         int64_t up = 18000 + held;
         assert(reset_scan(&button,false,true,false,up) != RESET_EXECUTE);
         assert(reset_scan(&button,false,true,false,up+199) != RESET_EXECUTE);
-        reset_event_t e = reset_scan(&button,false,true,false,up+200);
-        assert((e == RESET_EXECUTE) == (held >= 8000 && held < 13000));
-        assert(button.report.single == (held >= 5000) && button.report.twice == (held >= 8000));
+        int64_t due = up + SW1_RELEASE_MS;
+        if (held >= SW1_CONFIRM_MS && due < 18000 + SW1_HINT_END_MS) {
+            assert(button.report.result == RESET_FIVE);
+            due = 18000 + SW1_HINT_END_MS;
+            assert(!reset_scan(&button,false,true,false,due-1));
+        }
+        reset_event_t e = reset_scan(&button,false,true,false,due);
+        assert(e == (held >= 10000 ? RESET_EXECUTE : RESET_EARLY));
+        assert(button.report.held_ms == held);
         assert(!reset_scan(&button,false,true,false,up+8000));
     }
     ready();
@@ -313,8 +350,25 @@ static void buttons(void)
     assert(button.report.phase == RESET_READY);
     unsigned count = 0;
     for (int i=1; i<14000; ++i) count += reset_flash(i) && !reset_flash(i-1);
-    assert(count == 3);
-    puts("PASS BOOT startup, short/7.9/8/12.999/13 s, stuck, release bounce, 200 ms and OTA cancel");
+    assert(count == 5 && reset_flash(10000) && !reset_flash(11700));
+
+    // The down edge, not the debounce timestamp, must be outside the boot guard.
+    for (int start = 2999; start <= 3000; ++start) {
+        button = (reset_button_t){0};
+        reset_scan(&button,false,true,false,0);
+        reset_scan(&button,false,true,false,200);
+        reset_scan(&button,true,true,false,start);
+        reset_scan(&button,true,true,false,start+30);
+        reset_scan(&button,true,true,false,start+10000);
+        reset_scan(&button,false,true,false,start+15000);
+        assert((reset_scan(&button,false,true,false,start+15200) == RESET_EXECUTE) == (start == 3000));
+    }
+    ready();
+    button.pair_only = true;
+    assert(reset_scan(&button,true,true,false,24000) == RESET_BLOCKED);
+    assert(!reset_scan(&button,false,true,false,31000));
+    assert(!reset_scan(&button,false,true,false,31200));
+    puts("PASS BOOT 3 s guard, 10 s reset, five pulses, stuck key, stable release and OTA cancel");
 }
 
 static void recovery(void)
@@ -324,11 +378,11 @@ static void recovery(void)
     const uint64_t custom = durable.lamp_input;
     for (int immediate = 0; immediate <= 1; ++immediate) {
         eager = immediate;
-        for (unsigned f = 1; f <= 17; ++f) {
-            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,custom,true,{true,true,true}};
+        for (unsigned f = 1; f <= 20; ++f) {
+            flash = durable = (flash_t){true,true,true,true,true,pref_encode(chosen),0,custom,true,true,{true,true,true,true}};
             cut = f;
             step = 0;
-            assert((settings_erase() == ESP_OK) == (f == 17));
+            assert((settings_erase() == ESP_OK) == (f == 20));
             flash = durable;
             bool started = flash.marker || !flash.network;
             cut = 0;
@@ -337,8 +391,8 @@ static void recovery(void)
             assert(settings_open(&p,&src) == ESP_OK);
             if (started) {
                 assert(!flash.network && !flash.lighting && !flash.ble && !flash.marker &&
-                       !flash.lamp_input && !flash.maintenance);
-                assert(!flash.hap[0] && !flash.hap[1] && !flash.hap[2]);
+                       !flash.lamp_input && !flash.maintenance && !flash.access);
+                assert(!flash.spaces[0] && !flash.spaces[1] && !flash.spaces[2] && !flash.spaces[3]);
                 assert(src == PREF_MISSING && pref_encode(p) == pref_encode(def));
                 expect_lamp(0, 0, 1, 100);
             } else {
@@ -368,7 +422,7 @@ static void recovery(void)
             assert(!flash.lighting && flash.network && !flash.marker);
         }
     }
-    puts("PASS 34 NVS cut points, HomeKit, maintenance and lamp-input erase, setup and reboot");
+    puts("PASS 40 NVS cut points, BLE, HomeKit, maintenance and lamp-input erase, setup and reboot");
     assert(xh_claim(XH_SWITCHING) && !xh_claim(XH_UPDATING) && !xh_claim(XH_RESETTING));
     assert(settings_write_lamp_input(range) == ESP_ERR_INVALID_STATE);
     xh_ota_failed();
@@ -398,6 +452,7 @@ static void recovery(void)
 
 int main(void)
 {
+    damaged_marker();
     preferences();
     buttons();
     recovery();

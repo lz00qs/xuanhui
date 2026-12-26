@@ -3,9 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "light-api.h"
+#include "ble-protocol.h"
 #include "homekit-policy.h"
 #include "pd.h"
 #include "settings.h"
+#include "xuanhui-hub.h"
 
 // Emulate the pins, supply and clock only. power_start runs the real lamp
 // controller, including its ownership, reset, feedback and version checks.
@@ -13,6 +15,21 @@ static int64_t now, pd_age;
 static unsigned keys, mv = 5000;
 static lamp_input_t input = {.full_mw = 36000, .idle_mw = 1000, .min_pct = 60, .max_pct = 80};
 static board_feedback_t pins;
+static unsigned button_releases;
+
+xh_pair_state_t network_pair_state(void) { return XH_PAIR_IDLE; }
+bool network_pair_clear_bonds(void) { abort(); }
+bool network_pair_granted(void) { return false; }
+void network_pair_decide(bool accept) { (void)accept; abort(); }
+
+void network_button_release(int64_t pressed_ms, unsigned held_ms)
+{
+    assert(!pins.en && !pins.warm && !pins.cool && xh_operation() == XH_NORMAL);
+    assert(now >= pressed_ms + held_ms + SW1_RELEASE_MS);
+    assert(pressed_ms < 11900); // A bouncing emergency stop cannot confirm maintenance.
+    if (!button_releases) assert(pressed_ms == 2310 && held_ms == 120);
+    ++button_releases;
+}
 
 int64_t esp_timer_get_time(void) { return now * 1000; }
 void capture_log(const char *format, ...) { (void)format; }
@@ -52,10 +69,82 @@ static light_view_t view(void)
     return v;
 }
 
+static size_t attempts, fail_at, live;
+
+static void *response_alloc(size_t size)
+{
+    if (++attempts == fail_at) return NULL;
+    void *ptr = malloc(size);
+    assert(ptr);
+    ++live;
+    return ptr;
+}
+
+static void response_free(void *ptr)
+{
+    assert(!ptr || live);
+    if (ptr) --live;
+    free(ptr);
+}
+
+static void check_keys(const cJSON *object)
+{
+    const cJSON *value;
+    cJSON_ArrayForEach(value, object) {
+        assert(value->string && (value->type & cJSON_StringIsConst));
+        if (cJSON_IsObject(value)) check_keys(value);
+    }
+}
+
+static void check_response_memory(const light_view_t *v)
+{
+    cJSON_Hooks hooks = {.malloc_fn = response_alloc, .free_fn = response_free};
+    cJSON_InitHooks(&hooks);
+    attempts = 0;
+    cJSON *r = light_response(v, "test", now);
+    assert(r);
+    check_keys(r);
+    const size_t total = attempts;
+    cJSON_Delete(r);
+    assert(!live);
+    for (fail_at = 1; fail_at <= total; ++fail_at) {
+        attempts = 0;
+        assert(!light_response(v, "test", now) && !live);
+    }
+    fail_at = 0;
+    cJSON_InitHooks(NULL);
+}
+
+static void check_ble_frames(void)
+{
+    light_patch_t patch;
+    const uint8_t command[] = {0xff, 0, 0x8c, 0x0a};
+    assert(!xh_ble_decode(NULL, 4, &patch));
+    assert(!xh_ble_decode(command, 3, &patch) && !xh_ble_decode(command, 5, &patch));
+    assert(xh_ble_decode(command, 4, &patch));
+    assert(!patch.set_on && !patch.brightness && patch.cct_k == 2700);
+    for (unsigned k = 0; k <= UINT16_MAX; ++k) {
+        uint8_t data[] = {0xff, 0, k, k >> 8};
+        assert(xh_ble_decode(data, 4, &patch) == (k >= 2700 && k <= 5000));
+    }
+    for (unsigned byte = 0; byte <= UINT8_MAX; ++byte) {
+        uint8_t on[] = {byte, 100, 0, 0}, level[] = {0xff, byte, 0, 0};
+        assert(xh_ble_decode(on, 4, &patch) == (byte <= 1 || byte == 255));
+        assert(xh_ble_decode(level, 4, &patch) == (byte >= 1 && byte <= 100));
+    }
+    const uint8_t expected[] = {1, 77, 0x88, 0x13, 8, 7, 6, 5, 4, 3, 2, 1};
+    uint8_t state[XH_BLE_STATE_BYTES];
+    xh_ble_encode(state, (light_target_t){.on=true, .brightness_pct=77, .cct_k=5000},
+                  UINT64_C(0x0102030405060708));
+    assert(sizeof(state) == sizeof(expected) && !memcmp(state, expected, sizeof(state)));
+    puts("PASS BLE v1 frame lengths, optional fields, ranges and 64-bit state");
+}
+
 static void check_switch(bool ready)
 {
     light_view_t v = view();
     assert(!v.target.on && v.web_start_ready == ready);
+    check_response_memory(&v);
     cJSON *r = light_response(&v, "test", now);
     cJSON *p = cJSON_GetObjectItemCaseSensitive(r, "power");
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(p, "local_start")));
@@ -72,6 +161,9 @@ static void check_switch(bool ready)
         assert(homekit_field(&w, HK_BRIGHTNESS, 7) && homekit_field(&w, HK_ON, 1));
         light_patch_t on = homekit_patch(&w);
         light_view_t ignored;
+        assert(!power_light_view(&on, &ignored));
+        const uint8_t control[] = {1, 70, 0x88, 0x13};
+        assert(xh_ble_decode(control, sizeof(control), &on));
         assert(!power_light_view(&on, &ignored));
         light_view_t after = view();
         assert(v.version == after.version && light_same(v.target, after.target));
@@ -98,7 +190,10 @@ static void check_presets(void)
     light_view_t v = view();
     assert(!v.target.on && v.version == 1 && v.target.brightness_pct == 60);
     assert(v.output.wheel.intent.brightness_pct == 60 && v.output.light.target.brightness_pct == 60);
-    light_patch_t patch = {.brightness = 100};
+    check_ble_frames();
+    const uint8_t max_level[] = {0xff, 100, 0, 0};
+    light_patch_t patch;
+    assert(xh_ble_decode(max_level, sizeof(max_level), &patch));
     assert(power_light_view(&patch, &v) && v.target.brightness_pct == 80 && v.version == 2);
     assert(power_light_view(&patch, &v) && v.target.brightness_pct == 80 && v.version == 2);
     patch.brightness = 1;
@@ -129,6 +224,10 @@ void vTaskDelay(unsigned ms)
         assert(!view().target.on && !pins.en);
         puts("PASS clamp on boot, Web writes, setters, immediate GET and offline range change");
         break;
+    case 2300: keys = BOARD_BOOT; break;
+    case 2420: keys = 0; break;
+    case 2620: assert(!button_releases); break;
+    case 2630: assert(button_releases == 1); break;
     case 3400: check_switch(false); mv = 20000; input = (lamp_input_t){0}; break;
     case 5100:
         check_switch(false);
@@ -208,6 +307,8 @@ void vTaskDelay(unsigned ms)
     case 10900: check_switch(true); assert(!pins.en); post(true); break;
     case 11900: assert(pins.en && pins.warm && pins.cool); keys = BOARD_BOOT; break;
     case 11910: check_switch(false); assert(!pins.en); keys = 0; break;
+    case 11920: keys = BOARD_BOOT; break;
+    case 11960: keys = 0; break;
     case 12200:
         check_switch(true);
         assert(!pins.en);

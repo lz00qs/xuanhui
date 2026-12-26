@@ -4,9 +4,10 @@
 
 enum {
     SAVE_STABLE_MS = 2000, SW1_DOWN_MS = 30, SW1_RELEASE_MS = 200,
-    SW1_PREPARE_MS = 4200, SW1_WARN_MS = 5000, SW1_CONFIRM_MS = 8000,
-    SW1_CANCEL_MS = 13000, SW1_FLASH_MS = 170, SW1_FLASH_PERIOD_MS = 340,
-    SW1_HINT_END_MS = SW1_CONFIRM_MS + SW1_FLASH_PERIOD_MS + SW1_FLASH_MS,
+    SW1_BOOT_GUARD_MS = 3000, SW1_PAIR_MIN_MS = 3000, SW1_PAIR_MAX_MS = 5000,
+    SW1_PREPARE_MS = 7500, SW1_CONFIRM_MS = 10000,
+    SW1_FLASH_MS = 170, SW1_FLASH_PERIOD_MS = 340,
+    SW1_HINT_END_MS = SW1_CONFIRM_MS + 5 * SW1_FLASH_PERIOD_MS,
     SW1_HINT_PCT = 10
 };
 
@@ -29,7 +30,7 @@ bool pref_due(pref_tracker_t *s, preference_t p, bool adjusting, int64_t now);
 
 typedef enum { RESET_WAIT, RESET_READY, RESET_HELD, RESET_RELEASE, RESET_DONE } reset_phase_t;
 typedef enum {
-    RESET_NONE, RESET_ONE, RESET_TWO, RESET_EARLY, RESET_TIMEOUT, RESET_BOUNCE,
+    RESET_NONE, RESET_FIVE, RESET_EARLY, RESET_BOUNCE,
     RESET_SIMULATED, RESET_EXECUTE, RESET_BLOCKED,
 } reset_event_t;
 
@@ -42,9 +43,8 @@ typedef struct {
 
 typedef struct {
     reset_report_t report;
-    bool initialized, down;
+    bool initialized, down, pair_only;
     int64_t pressed, edge, last, released;
-    unsigned hints;
 } reset_button_t;
 
 reset_event_t reset_scan(reset_button_t *s, bool down, bool allowed, bool rehearsal, int64_t now);

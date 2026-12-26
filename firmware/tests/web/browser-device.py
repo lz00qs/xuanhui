@@ -7,8 +7,6 @@ from pathlib import Path
 import re
 import tempfile
 
-from playwright.sync_api import sync_playwright
-
 from device import check, dark, ota
 
 
@@ -62,20 +60,38 @@ def login(browser, viewport, report):
     return page, api, status
 
 
-def install(page, before, image, report):
-    data = image.read_bytes()
-    version = ota.image_version(data)
-    check(len(data) <= before["capacity"] and re.fullmatch(r"\d+\.\d+(?:\.\d+)?", version)
-          and data[176:208].hex() != before["image"], "unexpected or duplicate image")
+def installation_target(path, data, status):
+    check(status["authenticated"], "administrator session required")
+    if path.suffix.lower() == ".xhota":
+        image = ota.signed_image(data)
+        check(status.get("signed_ota") is True and
+              status.get("dev_board") is ota.board_type(ota.image_version(image)),
+              "signed OTA unavailable or board mismatch")
+    else:
+        check(path.suffix.lower() == ".bin", "select a .xhota package or a permitted .bin image")
+        # A raw file must be chosen explicitly. Never strip a failed signed package.
+        legacy = "signed_ota" not in status
+        image = ota.upload_body(data, status, legacy_bin=legacy, developer_bin=not legacy)
+    check(len(image) <= status["capacity"] and image[176:208].hex() != status["image"],
+          "oversized or duplicate image")
+    return image
+
+
+def install(page, before, path, report):
+    data = path.read_bytes()
+    image = installation_target(path, data, before)
+    version = ota.image_version(image)
     page.click("#manage")
     page.click("#firmware")
     with page.expect_file_chooser() as selected:
         page.click("#choose")
-    selected.value.set_files({"name": image.name, "buffer": data, "mimeType": "application/octet-stream"})
+    selected.value.set_files({"name": path.name, "buffer": data, "mimeType": "application/octet-stream"})
     page.locator("#install:enabled").wait_for()
     page.screenshot(path=report / "selected.png")
     ip, mac, active = identify()
-    check(active["boot"] == before["boot"] and active["target"] == before["target"], "device restarted")
+    check(page.url == "http://" + ip + "/" and
+          all(active[key] == before[key] for key in ("ip", "boot", "image", "slot", "target")),
+          "device or running image changed")
     print("Starting browser OTA", version, len(data), "bytes", before["target"], flush=True)
     page.click("#install")
     page.get_by_text(re.compile(r"^(固件更新成功|Firmware updated)$")).wait_for(timeout=275000)
@@ -83,16 +99,18 @@ def install(page, before, image, report):
     result_ip, result_mac, after = identify()
     check(ip == result_ip and mac == result_mac and after["version"] == version
           and after["boot"] != before["boot"] and after["slot"] == before["target"]
-          and after["image"] == data[176:208].hex(), "post-OTA identity mismatch")
+          and after["image"] == image[176:208].hex(), "post-OTA identity mismatch")
     print("PASS browser OTA + boot, MAC, slot, version and image", after["slot"], version,
           after["image"][:12], flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--install", type=Path, help="upload this lamp firmware via the real firmware page")
+    parser.add_argument("--install", type=Path, help="upload .xhota or an explicitly permitted .bin via the firmware page")
     parser.add_argument("--desktop", action="store_true")
     args = parser.parse_args()
+    from playwright.sync_api import sync_playwright
+
     report = Path(tempfile.mkdtemp(prefix="xuanhui-board-"))
     print("XuanHui screenshots:", report, flush=True)
     viewport = dict(width=1440, height=900) if args.desktop else dict(width=390, height=844)

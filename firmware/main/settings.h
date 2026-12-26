@@ -12,6 +12,8 @@ typedef struct {
 } settings_report_t;
 
 esp_err_t settings_init(void);
+// Startup only. No workers or radios are required to authorize a fresh reset.
+void settings_boot_recovery(void);
 void settings_snapshot(settings_report_t *out);
 esp_err_t settings_start(void);
 esp_err_t settings_wait_ota(unsigned generation);

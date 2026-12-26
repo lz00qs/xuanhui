@@ -5,6 +5,7 @@
 #include "xuanhui-hub.h"
 #include "pd.h"
 #include "power.h"
+#include "scan-diag.h"
 #include "settings.h"
 #include "light-api.h"
 #include "freertos/FreeRTOS.h"
@@ -14,10 +15,21 @@
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "esp_wifi.h"
 #include "web-session.h"
 #include "psa/crypto.h"
 #include "web-assets.h"
+#ifdef XH_BLE_CONTROL
+#include "ble-control.h"
+#include "ble-management.h"
+static httpd_handle_t web_server;
+static xh_management_t *management;
+static const char *management_token;
+
+#endif
+#ifdef XH_SCAN_AB
+#include "ble-lab.h"
+#include "lwip/sockets.h"
+#endif
 #ifndef XH_LOAD_BENCH
 #include "lamp-control.h"
 #include "homekit.h"
@@ -40,8 +52,35 @@ void web_forget_session(void)
     portEXIT_CRITICAL(&session_lock);
 }
 
+#ifdef XH_BLE_CONTROL
+void web_forget_ble_sessions(uint64_t scope)
+{
+    portENTER_CRITICAL(&session_lock);
+    session_clear_ble_scope(&sessions, scope);
+    portEXIT_CRITICAL(&session_lock);
+}
+#endif
+
+// Check attachment under session_lock, including after password derivation.
+static bool request_scope(httpd_req_t *r, uint64_t *scope)
+{
+    if (xh_operation() == XH_RESETTING) return false;
+    if (r) {
+        *scope = 0;
+        return true;
+    }
+#ifdef XH_BLE_CONTROL
+    if (management && management->scope && management_attached(management) && network_ble_enabled()) {
+        *scope = management->scope;
+        return true;
+    }
+#endif
+    return false;
+}
+
 static bool request_english(httpd_req_t *r)
 {
+    if (!r) return false;
     char language[sizeof("en")];
     return httpd_req_get_hdr_value_str(r, "X-XH-Language", language, sizeof(language)) == ESP_OK &&
            !strcmp(language, "en");
@@ -50,32 +89,52 @@ static bool request_english(httpd_req_t *r)
 esp_err_t web_error(httpd_req_t *r, const char *code, const char *zh, const char *en)
 {
     const char *msg = request_english(r) ? en : zh;
+#ifdef XH_BLE_CONTROL
+    if (!r) {
+        management->code = atoi(code);
+        management->reply = strdup(msg);
+        return ESP_OK;
+    }
+#endif
     httpd_resp_set_status(r, code);
     httpd_resp_set_type(r, "text/plain; charset=utf-8");
     httpd_resp_set_hdr(r, "Vary", "X-XH-Language");
     esp_err_t sent = httpd_resp_sendstr(r, msg);
-    // Let HTTPD drain bounded request bodies before reusing the connection.
-    return r->content_len > 2 * 1024 * 1024 ? ESP_FAIL : sent;
+    // Never let HTTPD spend an unbounded time draining a stalled OTA body.
+    return r->content_len > 2 * 1024 * 1024 || !strcmp(r->uri, "/api/ota") ? ESP_FAIL : sent;
+}
+
+static const char *request_token(httpd_req_t *r, char *buffer)
+{
+#ifdef XH_BLE_CONTROL
+    if (!r) return management_token;
+#endif
+    return httpd_req_get_hdr_value_str(r, "X-XH-Session", buffer, XH_WEB_SESSION_KEY_LEN + 1) == ESP_OK ?
+           buffer : NULL;
 }
 
 static bool authorized(httpd_req_t *r)
 {
-    char token[XH_WEB_SESSION_KEY_LEN + 1];
-    if (httpd_req_get_hdr_value_str(r, "X-XH-Session", token, sizeof(token)) != ESP_OK) return false;
+    char raw[XH_WEB_SESSION_KEY_LEN + 1];
+    const char *token = request_token(r, raw);
+    if (!token) return false;
+    uint64_t scope;
     portENTER_CRITICAL(&session_lock);
-    bool ok = xh_operation() != XH_RESETTING &&
-              session_accepts(&sessions, token, esp_timer_get_time());
+    bool ok = request_scope(r, &scope) &&
+              session_accepts(&sessions, token, esp_timer_get_time(), scope);
     portEXIT_CRITICAL(&session_lock);
     return ok;
 }
 
 static bool revoke_session(httpd_req_t *r)
 {
-    char token[XH_WEB_SESSION_KEY_LEN + 1];
-    if (httpd_req_get_hdr_value_str(r, "X-XH-Session", token, sizeof(token)) != ESP_OK) return false;
+    char raw[XH_WEB_SESSION_KEY_LEN + 1];
+    const char *token = request_token(r, raw);
+    if (!token) return false;
+    uint64_t scope;
     portENTER_CRITICAL(&session_lock);
-    bool ok = xh_operation() != XH_RESETTING &&
-              session_revoke(&sessions, token, esp_timer_get_time());
+    bool ok = request_scope(r, &scope) &&
+              session_revoke(&sessions, token, esp_timer_get_time(), scope);
     portEXIT_CRITICAL(&session_lock);
     return ok;
 }
@@ -84,6 +143,20 @@ static esp_err_t json_reply(httpd_req_t *r, cJSON *object)
 {
     char *json = object ? cJSON_PrintUnformatted(object) : NULL;
     cJSON_Delete(object);
+#ifdef XH_BLE_CONTROL
+    if (!r) {
+        if (!json || strlen(json) > XH_REPLY_LIMIT) {
+            cJSON_free(json);
+            return web_error(r, "503 Service Unavailable", "无法生成管理响应", "");
+        }
+        management->reply = json;
+        management->code = 200;
+        return ESP_OK;
+    }
+#endif
+#ifdef XH_SCAN_DIAG
+    if (!strcmp(r->uri, "/api/scan")) scan_diag_mark("http-json-encoded", json ? ESP_OK : ESP_ERR_NO_MEM, 0);
+#endif
     if (!json) return web_error(r, "503 Service Unavailable", "内存不足", "The device is out of memory.");
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
@@ -146,9 +219,34 @@ static esp_err_t status_get(httpd_req_t *r)
     cJSON_AddBoolToObject(o, "configured", net.configured);
     bool authenticated = authorized(r);
     cJSON_AddBoolToObject(o, "authenticated", authenticated);
+#ifdef XH_BLE_CONTROL
+    cJSON_AddBoolToObject(o, "signed_ota", true);
+    cJSON_AddBoolToObject(o, "admin_set", network_admin_set());
+    cJSON_AddBoolToObject(o, "pair_mode", network_pair_state() != XH_PAIR_IDLE);
+    cJSON_AddBoolToObject(o, "pair_ap", network_pair_ap());
+    cJSON_AddBoolToObject(o, "setup_allowed", network_setup_allowed());
+#ifdef XH_DEV_BOARD
+    cJSON_AddBoolToObject(o, "dev_board", true);
+#else
+    cJSON_AddBoolToObject(o, "dev_board", false);
+#endif
+    if (authenticated) {
+        xh_ble_status_t ble;
+        xh_ble_status(&ble);
+        cJSON_AddBoolToObject(o, "developer", xh_developer_enabled());
+        cJSON_AddBoolToObject(o, "developer_pending", network_developer_pending());
+        cJSON_AddBoolToObject(o, "ble_enabled", network_ble_enabled());
+        cJSON_AddBoolToObject(o, "lan_enabled", network_lan_enabled());
+        cJSON_AddNumberToObject(o, "ble_bonds", ble.bonds);
+        cJSON_AddNumberToObject(o, "http_stack_free", uxTaskGetStackHighWaterMark(NULL));
+    }
+#endif
 #ifndef XH_LOAD_BENCH
     if (authenticated) {
         cJSON_AddBoolToObject(o, "homekit", true);
+#ifdef XH_BLE_CONTROL
+        cJSON_AddBoolToObject(o, "ble", true);
+#endif
         cJSON *lamp = lamp_power_json(settings_lamp_input());
         if (lamp && !cJSON_AddItemToObject(o, "lamp_power", lamp)) cJSON_Delete(lamp);
     }
@@ -480,35 +578,104 @@ static esp_err_t light_request(httpd_req_t *r, const char *body)
 
 static esp_err_t scan_get(httpd_req_t *r)
 {
+    scan_diag_mark("http-enter", ESP_OK, 0);
     network_status_t net;
     network_status(&net);
-    if (net.configured && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
-    if (net.connecting || esp_wifi_scan_start(NULL, true) != ESP_OK)
+#ifdef XH_BLE_CONTROL
+    bool claimed = network_admin_set();
+    if (!claimed && !network_setup_allowed())
+        return web_error(r, "409 Conflict", "当前不能配网", "Wi-Fi setup is unavailable.");
+#else
+    bool claimed = net.configured;
+#endif
+    if (claimed && !authorized(r)) {
+        scan_diag_mark("http-unauthorized", ESP_FAIL, 0);
+        return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
+    }
+    network_ap_t aps[XH_SCAN_LIMIT];
+    uint16_t count;
+    bool setup_only = false;
+#ifdef XH_SCAN_USB
+    setup_only = scan_usb_is_loopback(httpd_req_to_sockfd(r));
+#endif
+    esp_err_t err = network_scan(aps, &count, setup_only);
+    scan_diag_sample("http-scan-done", err, count);
+    if (err == ESP_ERR_INVALID_STATE)
         return web_error(r, "409 Conflict", "设备正在连接，请稍后重新扫描",
             "The device is connecting. Scan again in a moment.");
-    uint16_t count = 20;
-    wifi_ap_record_t *aps = calloc(count, sizeof(*aps));
-    if (!aps) {
-        esp_wifi_clear_ap_list();
+    if (err == ESP_ERR_NO_MEM)
         return web_error(r, "503 Service Unavailable", "内存不足", "The device is out of memory.");
-    }
-    esp_err_t err = esp_wifi_scan_get_ap_records(&count, aps);
-    cJSON *list = cJSON_CreateArray();
-    for (int i = 0; err == ESP_OK && i < count; i++) {
-        if (!aps[i].ssid[0]) continue;
-        cJSON *ap = cJSON_CreateObject();
-        cJSON_AddStringToObject(ap, "ssid", (char *)aps[i].ssid);
-        cJSON_AddNumberToObject(ap, "rssi", aps[i].rssi);
-        cJSON_AddBoolToObject(ap, "locked", aps[i].authmode != WIFI_AUTH_OPEN);
-        cJSON_AddItemToArray(list, ap);
-    }
-    free(aps);
-    if (err != ESP_OK) {
-        cJSON_Delete(list);
+    if (err != ESP_OK)
         return web_error(r, "503 Service Unavailable", "扫描失败，请重试", "Wi-Fi scan failed. Please try again.");
+    cJSON *list = cJSON_CreateArray();
+    for (unsigned i = 0; list && i < count; ++i) {
+        cJSON *ap = cJSON_CreateObject();
+        if (!ap || !cJSON_AddStringToObject(ap, "ssid", aps[i].ssid) ||
+            !cJSON_AddNumberToObject(ap, "rssi", aps[i].rssi) ||
+            !cJSON_AddBoolToObject(ap, "locked", aps[i].locked) || !cJSON_AddItemToArray(list, ap)) {
+            cJSON_Delete(ap);
+            cJSON_Delete(list);
+            list = NULL;
+        }
     }
-    return json_reply(r, list);
+#ifdef XH_BLE_CONTROL
+    // HTTP returns the original array. GATT management replies are objects.
+    if (!r && list) {
+        cJSON *obj = cJSON_CreateObject();
+        if (!obj || !cJSON_AddItemToObject(obj, "networks", list)) {
+            cJSON_Delete(obj);
+            cJSON_Delete(list);
+            return web_error(NULL, "503 Service Unavailable", "内存不足", "");
+        }
+        list = obj;
+    }
+#endif
+    scan_diag_sample("http-json-ready", list ? ESP_OK : ESP_ERR_NO_MEM, count);
+    err = json_reply(r, list);
+    scan_diag_sample("http-reply-done", err, count);
+    return err;
 }
+
+#ifdef XH_SCAN_AB
+static bool scan_ab_setup_socket(httpd_req_t *r)
+{
+    struct sockaddr_storage addr;
+    socklen_t len = sizeof(addr);
+    int fd = httpd_req_to_sockfd(r);
+    if (fd < 0 || getsockname(fd, (struct sockaddr *)&addr, &len)) return false;
+    uint32_t ip = inet_addr("192.168.4.1");
+    if (addr.ss_family == AF_INET)
+        return ((struct sockaddr_in *)&addr)->sin_addr.s_addr == ip;
+#if CONFIG_LWIP_IPV6
+    if (addr.ss_family == AF_INET6) {
+        struct in6_addr *local = &((struct sockaddr_in6 *)&addr)->sin6_addr;
+        return IN6_IS_ADDR_V4MAPPED(local) && !memcmp(&local->s6_addr[12], &ip, 4);
+    }
+#endif
+    return false;
+}
+
+static esp_err_t scan_ab_set(httpd_req_t *r, cJSON *body)
+{
+    network_status_t net;
+    network_status(&net);
+    if (net.configured || !scan_ab_setup_socket(r))
+        return web_error(r, "404 Not Found", "仅限实验配网热点", "Setup AP lab only.");
+    if (net.connecting || xh_operation() != XH_NORMAL)
+        return web_error(r, "409 Conflict", "设备正忙", "Device is busy.");
+    const cJSON *advertising = cJSON_GetObjectItemCaseSensitive(body, "advertising");
+    if (!cJSON_IsObject(body) || cJSON_GetArraySize(body) != 1 || !cJSON_IsBool(advertising))
+        return web_error(r, "400 Bad Request", "advertising 必须是布尔值", "advertising must be a boolean.");
+    bool enabled = cJSON_IsTrue(advertising);
+    esp_err_t err = ble_lab_ab_set_advertising(enabled);
+    if (err != ESP_OK)
+        return web_error(r, "503 Service Unavailable", "未确认 BLE 广播状态，不要开始扫描",
+                         "BLE advertising state not confirmed; do not start a scan.");
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(r, enabled ? "{\"adv\":true,\"links\":0}" : "{\"adv\":false,\"links\":0}");
+}
+#endif
 
 static esp_err_t login(httpd_req_t *r, const char *password)
 {
@@ -527,11 +694,13 @@ static esp_err_t login(httpd_req_t *r, const char *password)
     esp_fill_random(random, sizeof(random));
     char issued[XH_WEB_SESSION_KEY_LEN + 1];
     hex_encode(random, sizeof(random), issued);
+    uint64_t scope;
     portENTER_CRITICAL(&session_lock);
-    bool valid = xh_operation() != XH_RESETTING;
-    if (valid) session_issue(&sessions, issued, esp_timer_get_time());
+    bool valid = request_scope(r, &scope);
+    if (valid) session_issue(&sessions, issued, esp_timer_get_time(), scope);
     portEXIT_CRITICAL(&session_lock);
-    if (!valid) return web_error(r, "409 Conflict", "正在恢复出厂", "The device is resetting to factory settings.");
+    if (!valid) return web_error(r, "409 Conflict", "连接失效或正在恢复出厂",
+                                 "Connection lost or device resetting to factory settings.");
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "token", issued);
     return json_reply(r, o);
@@ -562,6 +731,7 @@ static esp_err_t configure(httpd_req_t *r, cJSON *body)
     if (!network_submit(&config, configured))
         return web_error(r, "409 Conflict", "已有连接请求正在处理",
             "A connection request is already in progress.");
+    if (!r) return json_reply(NULL, cJSON_CreateObject());
     return httpd_resp_sendstr(r, "{}");
 }
 
@@ -591,8 +761,17 @@ static esp_err_t homekit_request(httpd_req_t *r, cJSON *body)
         restart = homekit_unpair();
     } else return web_error(r, "400 Bad Request", "请确认 HomeKit 操作", "Check the requested HomeKit action.");
     if (restart) {
-        httpd_resp_set_type(r, "application/json");
-        httpd_resp_sendstr(r, "{\"restarting\":true}");
+#ifdef XH_BLE_CONTROL
+        if (!r) {
+            management->reply = strdup("{\"restarting\":true}");
+            management->code = 200;
+            atomic_store(&management->done, true);
+        } else
+#endif
+        {
+            httpd_resp_set_type(r, "application/json");
+            httpd_resp_sendstr(r, "{\"restarting\":true}");
+        }
         vTaskDelay(pdMS_TO_TICKS(700));
         esp_restart();
     }
@@ -647,6 +826,60 @@ static esp_err_t lamp_power_post(httpd_req_t *r, cJSON *body)
 }
 #endif
 
+#ifdef XH_BLE_CONTROL
+static esp_err_t ble_request(httpd_req_t *r, const cJSON *body)
+{
+    if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
+    if (xh_operation() != XH_NORMAL)
+        return web_error(r, "409 Conflict", "设备正忙，请稍后重试", "The device is busy. Try again later.");
+    if (body) {
+        const cJSON *pair = cJSON_GetObjectItemCaseSensitive(body, "pair");
+        const cJSON *clear = cJSON_GetObjectItemCaseSensitive(body, "clear");
+        const cJSON *confirm = cJSON_GetObjectItemCaseSensitive(body, "confirm");
+        int fields = cJSON_IsObject(body) ? cJSON_GetArraySize(body) : 0;
+        esp_err_t err;
+        if (clear && (!r || !network_lan_enabled()))
+            return web_error(r, "409 Conflict", "请通过已启用的局域网清除配对", "Clear pairings via LAN.");
+        if (fields == 1 && cJSON_IsBool(pair)) {
+            if (cJSON_IsTrue(pair))
+                return web_error(r, "409 Conflict", "请在设备上长按 SW1 3–5 秒后松开",
+                                 "Hold SW1 on the device for 3–5 seconds, then release.");
+            network_pair_cancel();
+            err = ESP_OK;
+        } else if (fields == 2 && cJSON_IsTrue(clear) && cJSON_IsTrue(confirm)) err = xh_ble_clear();
+        else return web_error(r, "400 Bad Request", "请确认蓝牙配对操作", "Check the Bluetooth pairing request.");
+        if (err == ESP_ERR_INVALID_STATE)
+            return web_error(r, "409 Conflict", "当前无法更改配对，请检查蓝牙状态",
+                             "Cannot change pairings now. Check Bluetooth status.");
+        if (err != ESP_OK)
+            return web_error(r, "503 Service Unavailable", "未确认配对操作结果，请重新查看蓝牙状态",
+                             "Could not confirm the pairing change. Check Bluetooth status.");
+    }
+    xh_ble_status_t s = {0};
+    xh_ble_status(&s);
+    xh_pair_state_t state = network_pair_state();
+    int64_t left = network_pair_deadline() - esp_timer_get_time();
+    cJSON *o = cJSON_CreateObject();
+    if (!o || !cJSON_AddBoolToObject(o, "available", s.available) ||
+        !cJSON_AddStringToObject(o, "name", xh_instance_name()) ||
+        !cJSON_AddNumberToObject(o, "connections", s.connections) ||
+        !cJSON_AddNumberToObject(o, "bonds", s.bonds) ||
+        !cJSON_AddNumberToObject(o, "stack_free", s.stack_free) ||
+        !cJSON_AddBoolToObject(o, "physical_pairing", true) ||
+        !cJSON_AddBoolToObject(o, "pairing_slot", true) ||
+        !cJSON_AddBoolToObject(o, "local_bond_clear", true) ||
+        !cJSON_AddBoolToObject(o, "incomplete_bonds", s.incomplete_bonds) ||
+        !cJSON_AddBoolToObject(o, "securing", network_pair_granted()) ||
+        !cJSON_AddBoolToObject(o, "pair_mode", state != XH_PAIR_IDLE) ||
+        !cJSON_AddBoolToObject(o, "pending", state == XH_PAIR_PENDING) ||
+        !cJSON_AddNumberToObject(o, "remaining_s", left > 0 ? (left + 999999) / 1000000 : 0)) {
+        cJSON_Delete(o);
+        o = NULL;
+    }
+    return json_reply(r, o);
+}
+#endif
+
 static esp_err_t maintenance_get(httpd_req_t *r)
 {
     if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
@@ -661,14 +894,193 @@ static esp_err_t maintenance_get(httpd_req_t *r)
     return json_reply(r, o);
 }
 
+#ifdef XH_BLE_CONTROL
+static esp_err_t manage(httpd_req_t *r, cJSON *body)
+{
+    if (!cJSON_IsObject(body) || cJSON_GetArraySize(body) != 1)
+        return web_error(r, "400 Bad Request", "一次只能更改一项设置", "Change only one setting at a time.");
+    const cJSON *value = body->child;
+    // New owners must already hold an authenticated, bonded BLE link.
+    // An HTTP request can only create an admin during unclaimed Wi-Fi setup.
+    if (!r && !network_admin_set() && !strcmp(value->string, "admin")) {
+        const char *password = cJSON_GetStringValue(value);
+        if (!password || strlen(password) < 8 || strlen(password) > 64)
+            return web_error(r, "400 Bad Request", "管理密码应为 8–64 字节", "Use 8–64 bytes for the admin password.");
+        admin_key_t key;
+        esp_fill_random(key.salt, sizeof(key.salt));
+        if (!derive_password(password, key.salt, key.digest) || !network_set_admin(&key))
+            return web_error(r, "409 Conflict", "未能创建管理员，请重新查看设备状态", "Could not create administrator.");
+        return status_get(r);
+    }
+    if (!authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
+    if (!cJSON_IsBool(value))
+        return web_error(r, "400 Bad Request", "需要布尔值", "Expected a boolean.");
+    bool enable = cJSON_IsTrue(value), ok = false;
+    if (!strcmp(value->string, "developer")) {
+        if (enable && power_wait_idle(0) != ESP_OK)
+            return web_error(r, "409 Conflict", "请先关灯", "Turn the lamp off first.");
+        ok = network_developer_request(enable);
+    } else if (!strcmp(value->string, "ble_enabled")) {
+        ok = r && network_set_ble(enable);
+    } else if (!strcmp(value->string, "lan_enabled")) {
+        ok = network_set_lan(enable);
+    } else return web_error(r, "400 Bad Request", "未知设置", "Unknown setting.");
+    if (!ok)
+        return web_error(r, "409 Conflict", "请确认另一条管理连接可用，设备空闲后重试",
+                         "Check the other management connection and retry when idle.");
+    return status_get(r);
+}
+#endif
+
+#ifdef XH_BLE_CONTROL
+// Restrict parser stack usage before cJSON descends into untrusted input.
+// The outer envelope contains at most a body and a small nested setting.
+static bool bounded_json(const char *s)
+{
+    bool quoted = false;
+    unsigned depth = 0;
+    for (; *s; s++) {
+        if (quoted && *s == '\\' && s[1]) s++;
+        else if (*s == '"') quoted = !quoted;
+        else if (!quoted && (*s == '{' || *s == '[')) {
+            if (++depth > 4) return false;
+        } else if (!quoted && (*s == '}' || *s == ']')) {
+            if (!depth) return false;
+            depth--;
+        }
+    }
+    return !depth && !quoted;
+}
+
+// Run management on HTTPD's existing task. The BLE host never blocks on
+// password derivation, flash, Wi-Fi or a synchronous NimBLE command.
+// This is an explicit allowlist, independent of HTTP routing and headers.
+static void run_management(void *opaque)
+{
+    xh_management_t *job = opaque;
+    if (!management_attached(job)) {
+        management_release(job);
+        return;
+    }
+    management = job;
+    cJSON *msg = NULL;
+    if (bounded_json(job->request) && !memchr(job->request, 0, job->total) && !strstr(job->request, "\\u0000"))
+        msg = cJSON_ParseWithOpts(job->request, NULL, true);
+    const char *endpoint = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(msg, "endpoint"));
+    cJSON *body = cJSON_GetObjectItemCaseSensitive(msg, "body");
+    management_token = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(msg, "token"));
+    if (!endpoint || (body && !cJSON_IsObject(body)))
+        web_error(NULL, "400 Bad Request", "无效的请求", "");
+    else if (!network_ble_enabled() || xh_operation() == XH_RESETTING || xh_operation() == XH_UPDATING ||
+             (body && xh_operation() != XH_NORMAL))
+        web_error(NULL, "409 Conflict", "设备忙，请稍后重试", "");
+    else if (!body && !strcmp(endpoint, "status")) status_get(NULL);
+    else if (body && !strcmp(endpoint, "login"))
+        login(NULL, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
+    else if (body && !strcmp(endpoint, "manage")) manage(NULL, body);
+    else if (!authorized(NULL)) web_error(NULL, "401 Unauthorized", "请先登录管理员", "");
+    else if (body && !strcmp(endpoint, "logout")) {
+        if (revoke_session(NULL)) json_reply(NULL, cJSON_CreateObject());
+        else web_error(NULL, "401 Unauthorized", "请重新登录", "");
+    } else if (body && !strcmp(endpoint, "setup")) configure(NULL, body);
+    else if (body && !strcmp(endpoint, "lamp-power")) lamp_power_post(NULL, body);
+    else if (!body && !strcmp(endpoint, "light")) light_request(NULL, NULL);
+    else if (!body && !strcmp(endpoint, "pd")) pd_get(NULL);
+    else if (!body && !strcmp(endpoint, "scan")) {
+        if (!network_lan_enabled() && !network_pair_ap()) web_error(NULL, "409 Conflict", "请先启用局域网", "");
+        else scan_get(NULL);
+    }
+    else if (!body && !strcmp(endpoint, "maintenance")) maintenance_get(NULL);
+    else if (!strcmp(endpoint, "homekit")) homekit_request(NULL, body);
+    else if (!strcmp(endpoint, "ble")) ble_request(NULL, body);
+    else web_error(NULL, "404 Not Found", "不支持的管理请求", "");
+    if (!job->code) job->code = 503;
+    cJSON_Delete(msg);
+    management = NULL;
+    management_token = NULL;
+    atomic_store(&job->done, true);
+    management_release(job);
+}
+
+bool web_manage_async(xh_management_t *job)
+{
+    atomic_fetch_add(&job->refs, 1);
+    if (httpd_queue_work(web_server, run_management, job) == ESP_OK) return true;
+    management_release(job);
+    return false;
+}
+#endif
+
+// Keep the JSON body buffer off the OTA upload call stack.
+static __attribute__((noinline)) esp_err_t post_body(httpd_req_t *r, bool light)
+{
+    char buf[1024];
+    // Returning ESP_FAIL here resets TCP with unread data and can discard
+    // the 413 response. Use the same bounded drain as other HTTP errors.
+    if (light && r->content_len > LIGHT_BODY_MAX)
+        return web_error(r, "413 Content Too Large", "灯光请求过长", "The light control request is too large.");
+    if (!r->content_len || r->content_len >= sizeof(buf))
+        return web_error(r, "400 Bad Request", "请求长度无效", "Invalid request length.");
+    size_t off = 0;
+    while (off < r->content_len) {
+        int n = httpd_req_recv(r, buf + off, r->content_len - off);
+        if (n <= 0) return web_error(r, "408 Request Timeout", "请求中断", "Request interrupted.");
+        off += n;
+    }
+    buf[off] = 0;
+    if (light) return light_request(r, buf);
+#ifdef XH_BLE_CONTROL
+    if (!bounded_json(buf) || memchr(buf, 0, off) || strstr(buf, "\\u0000"))
+        return web_error(r, "400 Bad Request", "请求内容无效", "Invalid request body.");
+    // Pairing management accepts only a flat object. Reject truncated keys and bodies.
+    if (!strcmp(r->uri, "/api/ble")) {
+        const char *object = strchr(buf, '{');
+        if (!object || strchr(object + 1, '{') || strchr(buf, '[') ||
+            memchr(buf, 0, off) || strstr(buf, "\\u0000"))
+            return web_error(r, "400 Bad Request", "请求内容无效", "Invalid request body.");
+    }
+#endif
+    cJSON *body = cJSON_ParseWithOpts(buf, NULL, true);
+    if (!body) return web_error(r, "400 Bad Request", "请求内容无效", "Invalid request body.");
+    esp_err_t result;
+    if (!strcmp(r->uri, "/api/login"))
+        result = login(r, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
+    else if (!strcmp(r->uri, "/api/setup")) result = configure(r, body);
+#ifdef XH_BLE_CONTROL
+    else if (!strcmp(r->uri, "/api/ble")) result = ble_request(r, body);
+    else if (!strcmp(r->uri, "/api/manage")) result = manage(r, body);
+#endif
+#ifdef XH_SCAN_AB
+    else if (!strcmp(r->uri, "/api/scan-diag/ble")) result = scan_ab_set(r, body);
+#endif
+#ifndef XH_LOAD_BENCH
+    else if (!strcmp(r->uri, "/api/homekit")) result = homekit_request(r, body);
+    else if (!strcmp(r->uri, "/api/lamp-power")) result = lamp_power_post(r, body);
+#else
+    else if (!strcmp(r->uri, "/api/bench")) result = bench_post(r, body);
+#endif
+    else result = web_error(r, "404 Not Found", "未知接口", "Unknown API endpoint.");
+    cJSON_Delete(body);
+    return result;
+}
+
 static esp_err_t post(httpd_req_t *r)
 {
+#ifdef XH_BLE_CONTROL
+    if (!network_lan_enabled() && !network_pair_ap()) return web_error(r, "403 Forbidden", "LAN 已关闭", "LAN disabled.");
+    if (!strcmp(r->uri, "/api/manage") && !authorized(r))
+        return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
+#endif
     xh_operation_t operation = xh_operation();
     if (operation == XH_UPDATING || operation == XH_RESETTING)
         return web_error(r, "409 Conflict", "正在恢复出厂或更新固件",
             "A factory reset or firmware update is in progress.");
     bool light = !strcmp(r->uri, "/api/light");
     if (light && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
+#ifdef XH_BLE_CONTROL
+    if (!strcmp(r->uri, "/api/ble") && !authorized(r))
+        return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
+#endif
 #ifndef XH_LOAD_BENCH
     bool lamp_power = !strcmp(r->uri, "/api/lamp-power");
     if (lamp_power && !authorized(r)) return web_error(r, "401 Unauthorized", "请登录", "Please sign in.");
@@ -703,45 +1115,21 @@ static esp_err_t post(httpd_req_t *r)
         return ota_upload(r);
 #endif
     }
-    char buf[1024];
-    // Returning ESP_FAIL here resets TCP with unread data and can discard
-    // the 413 response. Use the same bounded drain as other HTTP errors.
-    if (light && r->content_len > LIGHT_BODY_MAX)
-        return web_error(r, "413 Content Too Large", "灯光请求过长", "The light control request is too large.");
-    if (!r->content_len || r->content_len >= sizeof(buf))
-        return web_error(r, "400 Bad Request", "请求长度无效", "Invalid request length.");
-    size_t off = 0;
-    while (off < r->content_len) {
-        int n = httpd_req_recv(r, buf + off, r->content_len - off);
-        if (n <= 0) return web_error(r, "408 Request Timeout", "请求中断", "Request interrupted.");
-        off += n;
-    }
-    buf[off] = 0;
-    if (light) return light_request(r, buf);
-    cJSON *body = cJSON_ParseWithOpts(buf, NULL, true);
-    if (!body) return web_error(r, "400 Bad Request", "请求内容无效", "Invalid request body.");
-    esp_err_t result;
-    if (!strcmp(r->uri, "/api/login"))
-        result = login(r, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "password")));
-    else if (!strcmp(r->uri, "/api/setup")) result = configure(r, body);
-#ifndef XH_LOAD_BENCH
-    else if (!strcmp(r->uri, "/api/homekit")) result = homekit_request(r, body);
-    else if (lamp_power) result = lamp_power_post(r, body);
-#endif
-#ifdef XH_LOAD_BENCH
-    else if (!strcmp(r->uri, "/api/bench")) result = bench_post(r, body);
-#endif
-    else result = web_error(r, "404 Not Found", "未知接口", "Unknown API endpoint.");
-    cJSON_Delete(body);
-    return result;
+    return post_body(r, light);
 }
 
 static esp_err_t get(httpd_req_t *r)
 {
+#ifdef XH_BLE_CONTROL
+    if (!network_lan_enabled() && !network_pair_ap()) return web_error(r, "403 Forbidden", "LAN 已关闭", "LAN disabled.");
+#endif
     if (xh_operation() == XH_RESETTING)
         return web_error(r, "503 Service Unavailable", "正在恢复出厂",
             "The device is resetting to factory settings.");
     if (!strcmp(r->uri, "/api/status")) return status_get(r);
+#ifdef XH_BLE_CONTROL
+    if (!strcmp(r->uri, "/api/ble")) return ble_request(r, NULL);
+#endif
 #ifndef XH_LOAD_BENCH
     if (!strcmp(r->uri, "/api/homekit")) return homekit_request(r, NULL);
 #endif
@@ -777,6 +1165,9 @@ void web_start(void)
     config.uri_match_fn = httpd_uri_match_wildcard;
     httpd_handle_t server;
     ESP_ERROR_CHECK(httpd_start(&server, &config));
+#ifdef XH_BLE_CONTROL
+    web_server = server;
+#endif
     const httpd_uri_t routes[] = {
         {.uri = "/api/*", .method = HTTP_POST, .handler = post},
         {.uri = "/*", .method = HTTP_GET, .handler = get}

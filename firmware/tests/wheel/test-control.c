@@ -526,8 +526,56 @@ static void density_trips(void)
     puts("PASS PDM source loss, unpaired latch, density mismatch, SW1 and no auto-restart");
 }
 
+static void hint_ticks(unsigned count)
+{
+    while (count--) {
+        now += POWER_TICK_MS;
+        if (!freeze) pd.sampled_ms = now;
+        sample.hint_pct = SW1_HINT_PCT;
+        lamp_control_step(&sample, &ctl, &pd, target, input, SAMPLE_HINT, now);
+        assert(total() <= 603 && (!deadline || now < deadline));
+    }
+}
+
+static void hint_protection(void)
+{
+    for (unsigned fault = 0; fault < 6; ++fault) {
+        init();
+        input = (lamp_input_t){0};
+        run(0, 100);
+        assert(!ctl.report.sample_pwm_cap && !ctl.report.sample_source_ready);
+        hint_ticks(200);
+        assert(!total());
+        hint_ticks(1);
+        assert(total() == 603 && pins.en && deadline && !target.on);
+        switch (fault) {
+        case 0: pd.state = PD_IO_ERROR; break;
+        case 1: fail_feedback = true; break;
+        case 2: fail_watch = true; break;
+        case 3: freeze = true; break;
+        case 4: now += 90; break;
+        case 5: pins.warm ^= 1; break;
+        }
+        hint_ticks(32);
+        assert(!total() && !pins.en && !deadline);
+        freeze = fail_watch = fail_feedback = false;
+        pd.state = PD_AMBIGUOUS;
+        hint_ticks(250);
+        assert(!total() && !pins.en && !deadline);
+    }
+    init();
+    input = (lamp_input_t){.full_mw = 1000000, .idle_mw = 10000};
+    hint_ticks(250);
+    unsigned cap = lamp_pwm_cap(input, ctl.report.sample_budget_mw);
+    assert(total() <= cap && total() + 1 >= cap && cap < 603);
+    run(0, 10);
+    assert(!total() && !pins.en && !deadline);
+    puts("PASS indicator admission, configured cap, stale PD, EN guard and latched output faults");
+}
+
 int main(void)
 {
+    hint_protection();
     ota_pause();
     source_threshold();
     invalid_sources();

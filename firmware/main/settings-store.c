@@ -5,6 +5,14 @@
 static nvs_handle_t storage;
 static bool opened;
 
+static esp_err_t open_storage(void)
+{
+    if (opened) return ESP_OK;
+    esp_err_t err = nvs_open(XH_NVS, NVS_READWRITE, &storage);
+    opened = err == ESP_OK;
+    return err;
+}
+
 static esp_err_t remove_key(const char *key)
 {
     esp_err_t err = nvs_erase_key(storage, key);
@@ -30,14 +38,15 @@ esp_err_t settings_clear_namespace(const char *space)
 static esp_err_t finish_reset(void)
 {
     // Keep this allowlist independent of board calibration and OTA metadata.
-    // Future BLE code must place application bindings under the reserved key.
-    const char *const keys[] = {"xh_network", "xh_lighting", "xh_ble_bonds", "xh_lamp_input", "xh_maintenance"};
+    // Keep clearing the reserved application key as well as the NimBLE store.
+    const char *const keys[] = {"xh_network", "xh_lighting", "xh_ble_bonds", "xh_lamp_input", "xh_maintenance", "xh_access"};
     for (unsigned i = 0; i < sizeof(keys)/sizeof(keys[0]); ++i) {
         esp_err_t err = remove_key(keys[i]);
         if (err != ESP_OK) return err;
     }
     esp_err_t err = nvs_commit(storage);
     // All variants must finish an interrupted reset, including after rollback.
+    if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_BLE);
     if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_HAP_CTRL);
     if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_HAP_MAIN);
     if (err == ESP_OK) err = settings_clear_namespace(XH_NVS_HOMEKIT);
@@ -48,7 +57,10 @@ static esp_err_t finish_reset(void)
 
 esp_err_t settings_erase(void)
 {
-    esp_err_t err = nvs_set_u8(storage, "xh_reset", 1);
+    // Boot recovery can be requested before the first successful open.
+    // Never clear even one key until the reset marker has been committed.
+    esp_err_t err = open_storage();
+    if (err == ESP_OK) err = nvs_set_u8(storage, "xh_reset", 1);
     if (err == ESP_OK) err = nvs_commit(storage);
     return err == ESP_OK ? finish_reset() : err;
 }
@@ -57,13 +69,10 @@ esp_err_t settings_open(preference_t *out, pref_source_t *source)
 {
     *out = (preference_t)XH_PREF_DEFAULT;
     *source = PREF_MISSING;
-    if (!opened) {
-        esp_err_t err = nvs_open(XH_NVS, NVS_READWRITE, &storage);
-        if (err != ESP_OK) return err;
-        opened = true;
-    }
+    esp_err_t err = open_storage();
+    if (err != ESP_OK) return err;
     uint8_t pending = 0;
-    esp_err_t err = nvs_get_u8(storage, "xh_reset", &pending);
+    err = nvs_get_u8(storage, "xh_reset", &pending);
     if (err == ESP_OK) {
         if (pending != 1) return ESP_ERR_INVALID_STATE;
         return finish_reset();

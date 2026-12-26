@@ -76,6 +76,8 @@ bool light_change(light_target_t *target, light_op_t op, unsigned value);
 bool light_adjust(light_target_t *target, light_op_t op, unsigned value);
 power_request_t light_mix(const light_curve_t *curve, float percent, float kelvin,
                           unsigned warm_min, unsigned cool_min);
+power_request_t light_mix_range(const light_curve_t *curve, float percent, float kelvin,
+                                unsigned warm_min, unsigned cool_min, light_range_t range);
 power_request_t light_tick(light_control_t *ctx, light_target_t target, int64_t now,
                            bool ready, unsigned warm_min, unsigned cool_min,
                            unsigned applied_total);

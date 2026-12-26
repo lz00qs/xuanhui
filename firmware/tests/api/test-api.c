@@ -15,51 +15,79 @@ static void sessions(void)
     memset(t5, 'e', 48);
 
     // Unissued, empty and negative-time tokens are rejected.
-    assert(!session_accepts(&p, t1, 0));
-    assert(!session_accepts(&p, "", 0));
-    assert(!session_revoke(&p, t1, 0));
+    assert(!session_accepts(&p, t1, 0, 0));
+    assert(!session_accepts(&p, "", 0, 0));
+    assert(!session_revoke(&p, t1, 0, 0));
 
     // Sliding idle expiry: activity before 3600 s renews TTL for another 3600 s.
-    session_issue(&p, t1, 100);
-    assert(!session_accepts(&p, "", 100));
-    assert(!session_accepts(&p, t1, -1));
+    session_issue(&p, t1, 100, 0);
+    assert(!session_accepts(&p, "", 100, 0));
+    assert(!session_accepts(&p, t1, -1, 0));
     int64_t renew_at = 100 + XH_WEB_SESSION_US - 1;
-    assert(session_accepts(&p, t1, renew_at));
-    assert(session_accepts(&p, t1, renew_at + XH_WEB_SESSION_US - 1));
+    assert(session_accepts(&p, t1, renew_at, 0));
+    assert(session_accepts(&p, t1, renew_at + XH_WEB_SESSION_US - 1, 0));
     // Re-issue t1 fresh and verify hard expiry after 3600 s of complete inactivity.
     p = (web_session_pool_t){0};
-    session_issue(&p, t1, 100);
-    assert(!session_accepts(&p, t1, 100 + XH_WEB_SESSION_US));
+    session_issue(&p, t1, 100, 0);
+    assert(!session_accepts(&p, t1, 100 + XH_WEB_SESSION_US, 0));
 
     // Multi-session coexistence (4 slots) + LRU eviction on the 5th session.
     p = (web_session_pool_t){0};
-    session_issue(&p, t1, 100);
-    session_issue(&p, t2, 200);
-    session_issue(&p, t3, 300);
-    session_issue(&p, t4, 400);
+    session_issue(&p, t1, 100, 0);
+    session_issue(&p, t2, 200, 0);
+    session_issue(&p, t3, 300, 0);
+    session_issue(&p, t4, 400, 0);
     // Touch t1 at 500 so t2 becomes least-recently-used.
-    assert(session_accepts(&p, t1, 500));
-    session_issue(&p, t5, 600);
-    assert(session_accepts(&p, t1, 601));
-    assert(!session_accepts(&p, t2, 601));
-    assert(session_accepts(&p, t3, 601));
-    assert(session_accepts(&p, t4, 601));
-    assert(session_accepts(&p, t5, 601));
+    assert(session_accepts(&p, t1, 500, 0));
+    session_issue(&p, t5, 600, 0);
+    assert(session_accepts(&p, t1, 601, 0));
+    assert(!session_accepts(&p, t2, 601, 0));
+    assert(session_accepts(&p, t3, 601, 0));
+    assert(session_accepts(&p, t4, 601, 0));
+    assert(session_accepts(&p, t5, 601, 0));
 
     // Single-token revocation only removes the caller's session.
-    assert(session_revoke(&p, t3, 700));
-    assert(!session_revoke(&p, t3, 701));
-    assert(!session_accepts(&p, t3, 701));
-    assert(session_accepts(&p, t1, 701));
-    assert(session_accepts(&p, t4, 701));
-    assert(session_accepts(&p, t5, 701));
+    assert(session_revoke(&p, t3, 700, 0));
+    assert(!session_revoke(&p, t3, 701, 0));
+    assert(!session_accepts(&p, t3, 701, 0));
+    assert(session_accepts(&p, t1, 701, 0));
+    assert(session_accepts(&p, t4, 701, 0));
+    assert(session_accepts(&p, t5, 701, 0));
 
     // Full clear (factory reset) revokes every session.
     p = (web_session_pool_t){0};
-    assert(!session_accepts(&p, t1, 702));
-    assert(!session_accepts(&p, t4, 702));
-    assert(!session_accepts(&p, t5, 702));
+    assert(!session_accepts(&p, t1, 702, 0));
+    assert(!session_accepts(&p, t4, 702, 0));
+    assert(!session_accepts(&p, t5, 702, 0));
     puts("PASS sliding 3600 s TTL, 4-slot LRU pool, per-token revoke and full clear");
+
+    // LAN and both BLE links use the same pool. Cross-scope requests must
+    // neither renew TTL nor revoke another client's token.
+    const uint64_t phone = 1, mac = UINT64_C(0x100000001);
+    session_issue(&p, t1, 100, 0);
+    session_issue(&p, t2, 200, phone);
+    session_issue(&p, t3, 300, mac);
+    session_issue(&p, t4, 400, phone);
+    assert(!session_accepts(&p, t1, 501, phone));
+    assert(!session_accepts(&p, t2, 502, 0));
+    assert(!session_accepts(&p, t3, 503, phone));
+    assert(!session_revoke(&p, t1, 504, mac));
+    assert(!session_revoke(&p, t2, 505, 0));
+    assert(!session_revoke(&p, t2, 506, mac));
+    assert(session_accepts(&p, t2, 507, phone));
+    assert(session_accepts(&p, t3, 508, mac));
+    assert(session_accepts(&p, t4, 509, phone));
+    session_clear_ble_scope(&p, 0);
+    assert(p.slots[0].active && p.slots[0].used_us == 100);
+    session_clear_ble_scope(&p, phone);
+    assert(!session_accepts(&p, t2, 510, phone));
+    assert(!session_accepts(&p, t4, 511, phone));
+    assert(session_revoke(&p, t3, 512, mac));
+    assert(!session_accepts(&p, t3, 513, mac));
+    assert(!session_accepts(&p, t1, 100 + XH_WEB_SESSION_US, 0));
+    for (size_t i = 0; i < XH_WEB_SESSION_SLOTS; ++i)
+        assert(!p.slots[i].active && !p.slots[i].scope && !p.slots[i].key[0]);
+    puts("PASS scoped LAN/BLE sessions, denied cross-source refresh and logout, link-wide purge");
 }
 
 static void requests(void)

@@ -1,7 +1,9 @@
 /build/
 /build-load/
+/build-ble-*/
 /build-8s/
 /sdkconfig
 /sdkconfig.old
 /managed_components/
 /.ota-device.json
+/.ble-ota-keys/

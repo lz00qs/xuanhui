@@ -66,9 +66,22 @@ async function api(path, body, timeout=15000) {
         const e = new Error(await response.text() || tr("设备请求失败", "Device request failed")); e.status=response.status; throw e;
     }
     const result=await response.json();
-    if (path==="status" && (result.project!==projectId || result.model!==deviceModel))
+    if ((path==="status" || path==="manage") && (result.project!==projectId || result.model!==deviceModel))
         throw new DeviceMismatch(tr("设备项目或型号不匹配", "Unexpected device project or model"));
     return result;
+}
+const hasAdmin = s => s.admin_set ?? s.configured;
+const enterPairing = () => tr("上电 3 秒后，按住 SW1 3–5 秒再松开，进入 3 分钟配对模式。短按 SW1 可取消。",
+    "Wait 3 seconds after power-on. Hold SW1 for 3–5 seconds and release to enter pairing mode for 3 minutes. Press SW1 briefly to cancel.");
+function showSetupBlocked() {
+    const paired=state.pair_ap || state.pair_mode;
+    render("setup",hero("lock-cyan",tr("暂时无法在网页配网", "Web setup unavailable"),
+        paired?tr("若灯具已绑定蓝牙，请用已配对的蓝牙客户端设置管理密码，再返回此处登录。",
+            "If the light is paired, set the admin password from a paired Bluetooth client, then return here to sign in."):enterPairing())+
+        (paired?notice("",tr("正在申请蓝牙配对？", "Bluetooth pairing in progress?"),
+            tr("请先在灯具上处理申请，再重新检查状态。", "Respond to the request on the light, then check again.")):"")+
+        btn("retry",tr("重新检查", "Check again"),"primary"));
+    byId("retry").onclick=start;
 }
 function showLogin() {
     render("login", hero("lock-cyan",tr("玄晖", "XuanHui"),tr("输入管理密码以调节灯光和管理设备", "Sign in to control your light and manage settings."))+
@@ -86,62 +99,81 @@ function showLogin() {
 }
 async function showSetup() {
     const epoch = ++scanEpoch;
-    let selected, manual=false;
-    render("setup",(state.configured?section(tr("修改 Wi-Fi", "Change Wi-Fi")):
-        hero("wifi",tr("玄晖配网", "Set up XuanHui"),tr("选择 2.4 GHz Wi-Fi 并设置设备管理密码（无需用户名）", "Choose a 2.4 GHz Wi-Fi network and set an admin password. No username needed.")))+
-        `<div class="group"><div class="tools"><strong>2.4 GHz Wi-Fi</strong>${btn("rescan",tr("重扫", "Rescan"),"ghost")}${btn("hidden",tr("隐藏网络", "Hidden network"),"ghost")}</div><div id="networks" class="list"></div></div>
-        <form><div id="manual" hidden>${field("ssid",tr("隐藏网络名称（SSID）", "Hidden network name (SSID)"),tr("区分大小写，仅支持 2.4 GHz", "Case-sensitive. 2.4 GHz only."),false)}</div>
-        <div id="wifiField">${field("wifi",tr("Wi-Fi 密码", "Wi-Fi password"),tr("隐藏网络若为开放网络可留空", "Leave blank for an open network."),true)}</div>
-        ${state.configured?"":field("admin",tr("设置管理密码", "Set admin password"),tr("8–64 字节，用于后续登录设备与升级固件", "Use 8–64 bytes. You’ll need this password to sign in and update firmware."),true,"new-password")}
+    const existing = hasAdmin(state);
+    const autoScan = state.configured && !state.recovery_ap && !state.pair_ap;
+    let selected, manual=!autoScan;
+    render("setup",(existing?section(state.configured?tr("修改 Wi-Fi", "Change Wi-Fi"):tr("连接 Wi-Fi", "Connect Wi-Fi")):
+        hero("wifi",tr("玄晖配网", "Set up XuanHui"),tr("连接 2.4 GHz Wi-Fi 并设置设备管理密码（无需用户名）", "Join a 2.4 GHz Wi-Fi network and set an admin password. No username needed.")))+
+        (state.pair_ap?notice("",tr("热点仅在 3 分钟配对期间开放", "Hotspot available during the 3-minute pairing window"),
+            tr("配网成功后，灯具会启用局域网并关闭热点。", "After setup, the light enables LAN and closes the hotspot.")):"")+
+        `<div class="group"><div class="tools"><strong>2.4 GHz Wi-Fi</strong>${btn("rescan",tr("扫描网络", "Scan networks"),"ghost")}${btn("hidden",tr("手动输入", "Enter manually"),"ghost")}</div><div id="networks" class="list"></div></div>
+        <form><div id="manual" hidden>${field("ssid",tr("网络名称（SSID）", "Network name (SSID)"),tr("区分大小写，仅支持 2.4 GHz", "Case-sensitive. 2.4 GHz only."),false)}</div>
+        <div id="wifiField">${field("wifi",tr("Wi-Fi 密码", "Wi-Fi password"),tr("开放网络可留空", "Leave blank for an open network."),true)}</div>
+        ${existing?"":field("admin",tr("设置管理密码", "Set admin password"),tr("8–64 字节，用于后续登录设备与升级固件", "Use 8–64 bytes. You’ll need this password to sign in and update firmware."),true,"new-password")}
         ${state.configured?notice("",tr("换网时连接会短暂中断", "Wi-Fi will disconnect briefly"),tr("请将手机或电脑连接到新 Wi-Fi，再打开管理页。", "Join the new network on your phone or computer, then open the console.")):""}
         <button class="primary">${tr("保存并连接 →", "Save and connect →")}</button></form>`);
     const list=card.querySelector("#networks"), form=card.querySelector("form"), ssid=card.querySelector("#ssid");
-    const rescan=card.querySelector("#rescan"), hidden=card.querySelector("#hidden");
-    let networks=[];
+    const rescan=byId("rescan"), hidden=byId("hidden"), wifi=byId("wifi"), wifiField=byId("wifiField");
+    let networks=[], scanning=false, scanned=false, scanError="";
     function draw() {
-        list.replaceChildren();
+        list.innerHTML=scanning?`<div class="row" role="status">${icon("loader","spinner")}${tr("正在扫描 2.4 GHz Wi-Fi…", "Scanning for 2.4 GHz networks…")}</div>`:
+            scanError?notice("bad",tr("扫描失败", "Scan failed"),scanError):
+            !scanned?notice("",tr("尚未扫描附近网络", "Nearby networks not scanned"),tr("可以直接填写网络名称。", "You can enter the network name directly.")):
+            !networks.length?notice("",tr("暂未找到 2.4 GHz 网络", "No 2.4 GHz networks found"),tr("可以重新扫描或手动输入 SSID。", "Scan again or enter the SSID manually.")):"";
         for (const ap of networks) {
             const row=document.createElement("button"); row.type="button";row.className="network";
             const active=!manual && ap===selected;
             row.setAttribute("aria-pressed",active);
             const level=ap.rssi>=-60?"strong":ap.rssi>=-75?"medium":"weak";
             row.innerHTML=icon("wifi-"+level)+`<span class="copy"><strong>${enc(ap.ssid)}</strong><small>${state.ip && ap.ssid===state.ssid?tr("已连接", "Connected"):"2.4 GHz"} · ${ap.locked?tr("加密", "Secured"):tr("开放", "Open")} · ${tr("信号", "")}${({strong:tr("强", "Strong signal"),medium:tr("中", "Fair signal"),weak:tr("弱", "Weak signal")})[level]}</small></span>`+icon(ap.locked?"lock":"unlock")+icon(active?"check":"chevron");
-            row.onclick=()=>{if(selected!==ap) form.querySelector("#wifi").value="";selected=ap;manual=false;draw();};
+            row.onclick=()=>{if(manual || selected!==ap) wifi.value="";selected=ap;manual=false;draw();};
             list.append(row);
         }
-        if (!networks.length) list.innerHTML=notice("",tr("暂未找到 2.4 GHz 网络", "No 2.4 GHz networks found"),tr("可以重新扫描或手动输入 SSID。", "Rescan or enter the SSID manually."));
-        document.querySelector("#manual").hidden=!manual;
-        hidden.textContent=manual && selected?tr("返回列表", "Show networks"):tr("隐藏网络", "Hidden network");
-        byId("wifiField").querySelector("small").textContent=manual?tr("开放网络可留空", "Leave blank for an open network."):tr("输入所选网络的密码。", "Enter the network password.");
-        document.querySelector("#wifiField").hidden=!manual && selected && !selected.locked;
-        const wifiPassword = form.querySelector("#wifi");
-        wifiPassword.required = !manual && !!selected?.locked;
+        byId("manual").hidden=!manual;
+        hidden.hidden=manual && !selected;
+        hidden.textContent=manual?tr("使用所选网络", "Use selected network"):tr("手动输入", "Enter manually");
+        wifiField.querySelector("small").textContent=manual?tr("开放网络可留空", "Leave blank for an open network."):tr("输入所选网络的密码。", "Enter the network password.");
+        wifiField.hidden=!manual && (!selected || !selected.locked);
+        wifi.required=!manual && !!selected?.locked;
         ssid.required=manual;
     }
     async function scan() {
-        rescan.disabled=true;list.innerHTML=`<div class="row">${icon("loader","spinner")}${tr("正在扫描 2.4 GHz Wi-Fi…", "Scanning for 2.4 GHz networks…")}</div>`;
+        if (scanning) return;
+        scanning=rescan.disabled=true;
+        scanError="";
+        draw();
         try {
             const aps=await api("scan");
             if (epoch!==scanEpoch || !list.isConnected) return;
             const seen=new Set(); networks=aps.filter(ap=>!seen.has(ap.ssid) && seen.add(ap.ssid));
-            selected=networks.find(ap=>ap.ssid===selected?.ssid) || networks[0];
-            if (!selected) manual=true;
-            draw();
+            const previous=selected;
+            selected=networks.find(ap=>ap.ssid===previous?.ssid);
+            // Only auto-select on the LAN form, not while someone is typing a SSID.
+            if (!selected && !manual) {
+                if (!previous) selected=networks[0];
+                else wifi.value="";
+                if (!selected) manual=true;
+            }
+            scanned=true;
         } catch(e) {
-            if (!list.isConnected) return;
+            if (epoch!==scanEpoch || !list.isConnected) return;
             if(e.status===401){clearSession();showLogin();return;}
-            manual=true;draw();message(e.message);
-        } finally {rescan.disabled=false;}
+            scanError=e.message;
+            if (!selected) manual=true;
+        } finally {
+            scanning=rescan.disabled=false;
+            if (epoch===scanEpoch && list.isConnected) draw();
+        }
     }
-    hidden.onclick=()=>{manual=!manual || !selected;draw();if(manual) ssid.focus();};
+    hidden.onclick=()=>{wifi.value="";manual=!manual || !selected;draw();if(manual) ssid.focus();};
     rescan.onclick=scan;
     if (byId("back")) byId("back").onclick=showManagement;
     form.onsubmit=async event=>{
         event.preventDefault();
         const network=manual?ssid.value:selected?.ssid;
-        if (!network) return message(tr("请选择网络或输入隐藏网络名称", "Choose a network or enter a hidden network name."));
-        const data={ssid:network,wifi:manual||selected.locked?document.querySelector("#wifi").value:"",
-            admin:document.querySelector("#admin")?.value || ""};
+        if (!network) return message(tr("请选择网络或输入网络名称", "Choose a network or enter its name."));
+        const data={ssid:network,wifi:manual||selected.locked?wifi.value:""};
+        if (!existing) data.admin=byId("admin").value;
         const before=state, oldView=before.configured;
         const handoff=oldView?tr("请将手机连到所选 Wi-Fi，再打开设备管理页。", "Join the selected Wi-Fi network, then open the console."):tr("配网成功后热点会自动关闭。请将手机连到所选 Wi-Fi，再打开设备管理页。", "The hotspot will close after setup. Join the selected Wi-Fi network and open the console.");
         const host=/^xuanhui-hub(?:-[0-9a-f]{4})?\.local$/.test(before.hostname) ? before.hostname : "";
@@ -190,33 +222,221 @@ async function showSetup() {
                 return;
             }
         }
-        const retryHint=oldView?tr("若连接失败，设备会重试原先保存的 Wi-Fi。", "If this fails, the device will try its previous Wi-Fi network."):tr("若仍能看到 XuanHui-XXXX 热点，请重新连接热点并打开 192.168.4.1 重试。", "If XuanHui-XXXX is still available, reconnect to it and open 192.168.4.1 to try again.");
+        const retryHint=oldView?tr("若连接失败，设备会重试原先保存的 Wi-Fi。", "If this fails, the device will try its previous Wi-Fi network."):
+            (before.pair_ap?tr("若热点已关闭，请重新进入配对模式。", "If the hotspot has closed, re-enter pairing mode. "):"")+
+            tr("连接热点后打开 192.168.4.1 重试。", "Join the hotspot and open 192.168.4.1 to retry.");
         render("connect",hero("wifi",failure?tr("未能完成配网", "Wi-Fi setup failed"):tr("请确认设备连接", "Check the connection"),network)+
             notice(failure?"bad":"",failure||tr("当前页面未收到最终结果", "Connection status unknown"),failure?retryHint:[handoff, retryHint, host?"":address].filter(Boolean).join(" "))+
             (failure?"":lanLink)+btn("retry",tr("重新检查当前连接", "Check connection again"),failure?"primary":"ghost"));
         document.querySelector("#retry").onclick=start;
     };
-    await scan();
+    if (autoScan) await scan();
+    else draw();
 }
 function showManagement() {
     const item = (id, name, detail="") => btn(id,
         `<span>${name}</span><span class="row">${enc(detail)}${icon("chevron")}</span>`,"line");
     const lamp=state.lamp_power;
+    const access=state.authenticated && typeof state.ble_enabled==="boolean";
+    const pairing=state.ble && (state.ble_enabled!==false || state.pair_mode);
     render("management",section(tr("设备管理", "Settings"))+
         '<div class="panel">'+pair(tr("设备", "Device"),tr("玄晖", "XuanHui"),"name")+
-        pair("Wi-Fi",state.ip?state.ssid:state.recovery_ap?tr("维护热点", "Recovery hotspot"):tr("等待连接", "Waiting to connect"))+
+        pair("Wi-Fi",state.ip?state.ssid:state.recovery_ap||state.pair_ap?tr("维护热点", "Recovery hotspot"):tr("等待连接", "Waiting to connect"))+
         pair(tr("本地地址", "Local address"),state.ip || location.hostname)+'</div>'+
         '<div class="panel">'+(lamp?item("lamp-power",tr("功率与亮度", "Power and brightness"),lamp.full_mw?
             lamp.full_mw/1000+" W · "+rangeText(lamp):tr("待设置", "Not set")):"")+
         (state.homekit?item("homekit",tr("智能家居", "Smart home"),"HomeKit"):"")+
-        item("maintenance",tr("离线维护热点", "Recovery hotspot"))+item("edit",tr("修改 Wi-Fi", "Change Wi-Fi"))+item("firmware",tr("固件更新", "Firmware update"),state.version)+
+        (pairing?item("ble",tr("蓝牙控灯", "Bluetooth control"),"BLE"):"")+
+        (access?item("access",tr("连接与开发者模式", "Connections & developer mode")):"")+
+        item("maintenance",tr("维护热点", "Recovery hotspot"))+item("edit",state.configured?tr("修改 Wi-Fi", "Change Wi-Fi"):tr("连接 Wi-Fi", "Connect Wi-Fi"))+item("firmware",tr("固件更新", "Firmware update"),state.version)+
         '</div>'+btn("logout",tr("退出登录", "Sign out"),"ghost"));
     byId("back").onclick=()=>showLights();
     byId("edit").onclick=showSetup;
     if (state.homekit) byId("homekit").onclick=showHomeKit;
+    if (pairing) byId("ble").onclick=showBluetooth;
+    if (access) byId("access").onclick=showAccess;
     byId("maintenance").onclick=event=>showMaintenance(event.currentTarget);
-    byId("firmware").onclick=showFirmware;
+    byId("firmware").onclick=async event=>{
+        if (!state.signed_ota) return showFirmware();
+        // A pending button press or a second client may have changed the policy.
+        const button=event.currentTarget;
+        button.disabled=true;
+        try {
+            const current=await api("status",undefined,6000);
+            if (!button.isConnected) return;
+            if (!current.authenticated) return requestError({status:401});
+            state=current;
+            showFirmware();
+        } catch(e) { if (button.isConnected) requestError(e); }
+        finally { button.disabled=false; }
+    };
     if (lamp) byId("lamp-power").onclick=()=>showLampPower(showManagement);
+}
+function showAccess() {
+    const title=tr("连接与开发者模式", "Connections & developer mode");
+    const risk=tr("开发者模式允许安装未经签名的 .bin 固件，可能损坏设备。设置在重启后仍然有效，请在测试后关闭。",
+        "Developer mode allows unsigned .bin firmware that could damage the device. This setting survives restarts. Turn it off after testing.");
+    const restore=tr("可用已配对的蓝牙客户端恢复局域网，也可进入配对模式，连接维护热点重新配网。",
+        "Restore LAN from a paired Bluetooth client, or enter pairing mode and join the recovery hotspot to set up Wi-Fi again.");
+    render("access",section(title)+'<div id="access-status" class="stack">'+tr("正在读取状态…", "Reading status…")+'</div>');
+    const panel=byId("access-status");
+    let timer, epoch=0, previous="";
+    byId("back").onclick=()=>{clearTimeout(timer);showManagement();};
+    function draw(s) {
+        const key=JSON.stringify([s.ble_enabled,s.ble_bonds,s.lan_enabled,s.configured,s.developer,s.developer_pending]);
+        if (key===previous) return;
+        previous=key;
+        const toggle=(id,label,disabled=false)=>`<div class="line"><span>${label}</span><button type="button" id="${id}" role="switch" aria-label="${label}" aria-checked="${s[id]}" ${disabled?"disabled":""}></button></div>`;
+        const pending=s.developer_pending;
+        panel.innerHTML='<div class="panel">'+
+            toggle("ble_enabled",tr("蓝牙控灯", "Bluetooth control"),!s.lan_enabled || !s.configured)+
+            toggle("lan_enabled",tr("局域网", "LAN"),s.lan_enabled && !(s.ble_enabled && s.ble_bonds>0))+'</div>'+
+            '<p class="sub">'+tr("停用局域网前，请先配对并连接蓝牙客户端。", "Pair and connect a Bluetooth client before turning off LAN. ")+restore+'</p>'+
+            '<div class="panel">'+toggle("developer",tr("开发者模式", "Developer mode"),pending)+'</div>'+
+            (pending?notice("warn",tr("等待按键确认", "Waiting for confirmation"),
+                tr("保持关灯，在申请后 60 秒内短按 SW1 确认。请勿长按。", "Keep the light off and briefly press SW1 within 60 seconds of your request. Do not hold it down."))+
+                btn("cancel-dev",tr("取消申请", "Cancel request")):
+                notice("warn",s.developer?tr("已允许未签名固件", "Unsigned firmware allowed"):tr("开启前请关灯", "Turn off the light before enabling"),risk));
+        byId("ble_enabled").onclick=()=>update({ble_enabled:!s.ble_enabled});
+        byId("lan_enabled").onclick=()=>{
+            if (!s.lan_enabled || confirm(tr("停用局域网将断开网页控制台。确认已连接蓝牙客户端并继续？", "Turning off LAN disconnects this console. Is a paired Bluetooth client connected? Continue?")+"\n"+restore))
+                update({lan_enabled:!s.lan_enabled});
+        };
+        byId("developer").onclick=()=>{
+            if (s.developer || confirm(risk+"\n"+tr("关灯后申请开启，并在 60 秒内短按 SW1 确认？", "Request activation with the light off and briefly press SW1 within 60 seconds to confirm?")))
+                update({developer:!s.developer});
+        };
+        if (pending) byId("cancel-dev").onclick=()=>update({developer:false});
+    }
+    function lanOff(confirmed) {
+        clearSession();
+        render("access",heading(title)+notice(confirmed?"":"warn",confirmed?tr("局域网已停用", "LAN disabled"):
+            tr("未收到回复，局域网可能已停用", "No reply. LAN may be disabled."),restore)+btn("retry",tr("重新连接", "Reconnect"),"primary"));
+        byId("retry").onclick=start;
+    }
+    async function update(body) {
+        if (!panel.isConnected) return;
+        const id=++epoch;
+        clearTimeout(timer);
+        if (body) {
+            previous="";
+            card.querySelectorAll("button").forEach(b=>b.disabled=true);
+        }
+        try {
+            const s=await api(body?"manage":"status",body,6000);
+            if (!panel.isConnected || id!==epoch) return;
+            if (!s.authenticated) return requestError({status:401});
+            if (body?.lan_enabled===false && !s.lan_enabled) return lanOff(true);
+            const expired=state.developer_pending && !s.developer_pending && !s.developer && !body;
+            state=s;
+            byId("feedback")?.remove();
+            draw(s);
+            if (expired) message(tr("未确认开启，开发者模式保持关闭。", "Activation was not confirmed. Developer mode is off."),"warn");
+            if (s.developer_pending) timer=setTimeout(()=>update(),1500);
+        } catch (e) {
+            if (!panel.isConnected || id!==epoch) return;
+            if (body?.lan_enabled===false && !e.status) return lanOff(false);
+            draw(state);
+            requestError(e);
+            if (state.developer_pending && e.status!==401) timer=setTimeout(()=>update(),2000);
+        } finally {
+            if (panel.isConnected && body) byId("back").disabled=false;
+        }
+    }
+    update();
+}
+function showBluetooth() {
+    render("bluetooth",section(tr("蓝牙控灯", "Bluetooth control"))+
+        `<div id="ble-status" class="panel">${tr("正在读取状态…", "Reading status…")}</div>
+        <div id="ble-window" class="line" hidden>
+            <strong id="ble-label"></strong><span id="ble-time" class="mono"></span>
+        </div>
+        <div id="ble-hint" role="status" class="sub"></div>
+        <button type="button" id="ble-cancel" hidden>${tr("退出配对模式", "Exit pairing mode")}</button>
+        <div id="ble-lan" class="sub" hidden>${tr("请先启用局域网，再解除蓝牙配对。","Enable LAN before removing Bluetooth pairings.")}</div>
+        <button type="button" id="ble-clear" hidden>${tr("解除所有蓝牙配对", "Remove all Bluetooth pairings")}</button>`);
+    const panel=byId("ble-status"), pairing=byId("ble-window"), hint=byId("ble-hint");
+    const cancel=byId("ble-cancel"), clear=byId("ble-clear");
+    let timer, expiry, epoch=0;
+    function hideWindow() {
+        clearTimeout(expiry);
+        pairing.hidden=cancel.hidden=true;
+        hint.textContent="";
+    }
+    function pause() {
+        ++epoch;
+        clearTimeout(timer);
+        hideWindow();
+        clear.disabled=true;
+    }
+    function visibility() {
+        if (document.hidden) pause();
+        else update();
+    }
+    function leave() {
+        pause();
+        document.removeEventListener("visibilitychange",visibility);
+    }
+    function draw(s, elapsed) {
+        panel.innerHTML=pair(tr("蓝牙名称","Bluetooth name"),s.name,"name")+
+            pair(tr("当前连接","Connected"),s.connections+" / 2")+
+            pair(tr("已配对","Paired"),s.bonds+" / 5");
+        clear.hidden=!s.bonds && !s.incomplete_bonds;
+        clear.disabled=!s.available || s.securing===true || state.lan_enabled===false;
+        byId("ble-lan").hidden=clear.hidden || state.lan_enabled!==false;
+        hideWindow();
+        const left=s.remaining_s*1000-elapsed;
+        const open=s.physical_pairing && s.pair_mode && left>0;
+        if (open) {
+            byId("ble-label").textContent=s.pending?tr("等待按键确认", "Awaiting confirmation"):tr("配对模式", "Pairing mode");
+            byId("ble-time").textContent=Math.ceil(left/1000)+tr(" 秒"," s");
+            pairing.hidden=cancel.hidden=false;
+            expiry=setTimeout(hideWindow,left);
+        }
+        if (s.securing) cancel.hidden=false;
+        hint.textContent=!s.available?tr("蓝牙暂不可用。请用 SW1 重新开启配对窗口重试。","Bluetooth unavailable. Reopen the pairing window with SW1 to retry."):
+            s.securing?tr("已同意，正在完成加密绑定。请在原时限内完成系统配对，最多 30 秒。","Approved. Finish system pairing within 30 seconds and before the original window expires."):
+            open && s.pending?tr("灯具三闪后常亮。仅确认自己发起的申请。按下 SW2 中键同意，向 Type-C 接口拨动拒绝。请在剩余时间内完成配对，确认后最多 30 秒。",
+                "After three flashes the light stays on. Approve only your own request. Press the center of SW2 to accept or move it toward USB-C to reject. Finish within 30 seconds of approval and before the timer ends."):
+            s.local_bond_clear && (s.bonds>=5 || s.incomplete_bonds)?
+                (s.incomplete_bonds?tr("蓝牙绑定记录不完整。","Incomplete Bluetooth records. "):tr("已配对 5 台设备。","Five devices are paired. "))+
+                tr("若无法从局域网解除全部配对，可在配对窗口内将 SW2 向远离 Type-C 口的一侧拨住 6 秒，松开半秒，10 秒内再向同侧拨住 2 秒。将清除所有蓝牙绑定，保留其他设置。",
+                   "If LAN is unavailable, open the pairing window. Hold SW2 away from USB-C for 6 s, release for half a second, then hold the same way for 2 s within 10 s. This clears all Bluetooth pairings and keeps other settings."):
+            s.bonds>=5?tr("已配对 5 台设备。添加新设备前需解除所有蓝牙配对。","Five devices are paired. Remove all Bluetooth pairings before adding another device."):
+            open?tr("在玄晖 App 中通过蓝牙添加上方灯具。灯具三闪后，按下 SW2 中键同意。短按 SW1 可取消。",
+                "Add this light over Bluetooth in the XuanHui app. After three flashes, press the center of SW2 to accept. Press SW1 briefly to cancel."):
+            s.connections>=2?enterPairing()+tr("开启时会断开较早连接的一台，为新设备预留名额。"," The earlier connection will be dropped to make room for the new device."):
+            enterPairing();
+    }
+    async function update(body) {
+        clearTimeout(timer);
+        const id=++epoch, start=performance.now();
+        if (body) {
+            hideWindow();
+            clear.disabled=true;
+        }
+        try {
+            const s=await api("ble",body,6000);
+            if (id!==epoch || !panel.isConnected) return;
+            draw(s,performance.now()-start);
+        } catch(e) {
+            if (id!==epoch || !panel.isConnected) return;
+            pause();
+            if (e.status===401) {leave();return requestError(e);}
+            panel.textContent=tr("状态未知","Status unknown");
+            hint.textContent=e.status?e.message:tr("未收到设备回复，正在重新读取状态…","No response. Checking status again…");
+        }
+        timer=setTimeout(()=>update(),cancel.hidden?3000:1000);
+    }
+    cancel.onclick=()=>update({pair:false});
+    clear.onclick=()=>{
+        if (confirm(tr("断开所有蓝牙连接并解除配对？再次配对前，还需在各设备的系统蓝牙设置中忽略这盏灯。",
+            "Disconnect all Bluetooth devices and remove all pairings? Before pairing again, forget this light in each device’s Bluetooth settings.")))
+            update({clear:true,confirm:true});
+    };
+    byId("back").onclick=()=>{leave();showManagement();};
+    document.addEventListener("visibilitychange",visibility);
+    update();
 }
 function showHomeKit() {
     render("homekit",section("HomeKit")+`<div id="hk" class="stack" aria-live="polite">${tr("正在读取状态…", "Reading status…")}</div>`);
@@ -327,8 +547,11 @@ async function showMaintenance(button) {
     try {
         const ap=await api("maintenance");
         if (!button.isConnected) return;
-        render("maintenance",section(tr("离线维护热点", "Recovery hotspot"))+
-            `<p class="sub">${tr("设备持续连不上路由器时，会自动开启维护热点。请提前记下连接信息。", "If the router stays unreachable, the device starts this recovery hotspot. Save the details in advance.")}</p>`+
+        render("maintenance",section(tr("维护热点", "Recovery hotspot"))+
+            (typeof state.pair_mode==="boolean"?`<p class="sub">${enterPairing()}</p>`+
+                notice("",tr("请提前保存 WPA2 热点信息", "Save the WPA2 hotspot details"),
+                    tr("即使局域网已停用，也可在配对模式下连接维护热点。", "The recovery hotspot is available during pairing even when LAN is disabled.")):
+                notice("",tr("请提前保存热点信息", "Save the hotspot details in advance.")))+
             `<div class="field"><span class="label">${tr("热点名称", "Hotspot name")}</span><div class="readout mono">${enc(ap.ssid)}</div></div>
             <div class="field"><label for="secret">${tr("热点密码", "Hotspot password")}</label><div class="fieldbox">
             <input class="mono" type="password" readonly autocomplete="off" id="secret">
@@ -432,35 +655,64 @@ function showLampPower(back) {
 function firmwareReadout() {
     return `<div class="group"><p class="label">${tr("当前运行固件", "Running firmware")}</p><div class="readout"><span class="mono">${enc(state.version)}</span><small>ESP32-C3 · ${tr("玄晖", "XuanHui")}</small></div></div>`;
 }
+async function inspectFirmware(next) {
+    const signed=/\.xhota$/i.test(next.name);
+    if (state.signed_ota && !signed && !state.developer)
+        throw new Error(tr("请选择已签名的 .xhota 固件包。", "Choose a signed .xhota package."));
+    if (signed ? !state.signed_ota : !/\.bin$/i.test(next.name))
+        throw new Error(tr("固件文件类型不受支持。", "Unsupported firmware file type."));
+    // A signed upload includes a 101-byte manifest outside the OTA partition.
+    const offset=signed?101:0, length=next.size-offset;
+    if (length>state.capacity || length<320)
+        throw new Error(tr("固件不完整或超过分区容量。", "The firmware is incomplete or exceeds the partition size."));
+    const bytes=new Uint8Array(await next.slice(0,offset+288).arrayBuffer());
+    if (signed && (bytes[0]!==1 || new DataView(bytes.buffer).getUint32(1,true)!==length))
+        throw new Error(tr("签名包格式或长度错误。", "Invalid package format or length."));
+    const header=bytes.subarray(offset), view=new DataView(bytes.buffer,offset), text=new TextDecoder();
+    const project=text.decode(header.slice(80,112)).split("\0")[0];
+    const version=text.decode(header.slice(48,80)).split("\0")[0];
+    if (header[0]!==0xe9 || view.getUint16(12,true)!==5 || view.getUint32(32,true)!==0xabcd5432 ||
+        project!==projectId || project!==state.project || state.model!==deviceModel ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,30}$/.test(version))
+        throw new Error(tr("请选择 xuanhui-hub-v<版本> 对应的 ESP32-C3 应用固件。", "Choose ESP32-C3 application firmware for xuanhui-hub-v<version>."));
+    if (state.signed_ota && (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-dev-no-pd)?$/.test(version) ||
+        version.endsWith("-dev-no-pd")!==state.dev_board))
+        throw new Error(state.dev_board?tr("请选择版本以 -dev-no-pd 结尾的开发板固件。", "Choose a development board build ending in -dev-no-pd."):
+            tr("请选择正式版固件。", "Choose a production build."));
+    // Plain LAN HTTP may lack Web Crypto. The device always verifies signed uploads.
+    if (signed && globalThis.crypto?.subtle) {
+        const hash=await crypto.subtle.digest("SHA-256",await next.slice(offset).arrayBuffer());
+        if (!new Uint8Array(hash).every((v,i)=>bytes[5+i]===v))
+            throw new Error(tr("固件摘要不符，请重新下载。", "Digest mismatch. Download the package again."));
+    }
+    return {version, image:Array.from(header.slice(176,208),v=>v.toString(16).padStart(2,"0")).join("")};
+}
 function showFirmware() {
-    const selected=!!file;
+    const selected=!!file, signed=state.signed_ota;
+    const accept=signed?(state.developer?".xhota,.bin":".xhota"):".bin";
+    const unsigned=signed && selected && /\.bin$/i.test(file.name);
+    const hint=signed?tr("建议使用 .xhota 签名包，设备将验证签名。", "Use a signed .xhota package. The device verifies its signature.")+
+        (state.developer?tr(" 开发者模式也允许 .bin。", " Developer mode also allows .bin files."):""):
+        tr("更新时灯光会渐灭，重启后保持关灯。", "The light will fade out during the update and stay off after restart.");
     render("ota",section(tr("固件更新", "Firmware update"))+firmwareReadout()+
-        `<div class="group"><button class="filebox" type="button" id="picker">${icon(selected?"file":"upload")}<span class="copy"><strong>${enc(file?.name || tr("未选择 .bin 固件文件", "No .bin file selected"))}</strong><small>${selected?(file.size/1024).toFixed(1)+tr(" KiB · ESP32-C3 应用镜像", " KiB · ESP32-C3 application"):tr("ESP32-C3 应用镜像，最大 ", "ESP32-C3 application, up to ")+Math.floor(state.capacity/1024)+" KiB"}</small></span></button><small>${selected?tr("目标分区：", "Target partition: ")+enc(state.target):tr("更新时灯光会渐灭，重启后保持关灯。", "The light will fade out during the update and stay off after restart.")}</small><input type="file" id="file" accept=".bin" hidden></div>`+
+        `<div class="group"><button class="filebox" type="button" id="picker">${icon(selected?"file":"upload")}<span class="copy"><strong>${enc(file?.name || tr("未选择固件文件", "No firmware selected"))}</strong><small>${selected?enc(imageVersion)+" · "+(file.size/1024).toFixed(1)+" KiB":tr("ESP32-C3 应用镜像，最大 ", "ESP32-C3 application, up to ")+Math.floor(state.capacity/1024)+" KiB"}</small></span></button><small>${selected?tr("目标分区：", "Target partition: ")+enc(state.target):hint}</small><input type="file" id="file" accept="${accept}" hidden></div>`+
+        (unsigned?notice("warn",tr("即将安装未签名的 .bin 固件", "Installing unsigned .bin firmware"),tr("请确认文件来源可信。", "Only proceed if you trust the source.")):"")+
         (selected?notice("warn",tr("更新期间请保持设备供电", "Keep power connected"),tr("设备会先关灯，再写入备用分区并重启。", "The light will turn off before the device writes the spare partition and restarts.")):"")+
-        `<div class="actions">${btn("choose",selected?tr("更换 .bin 文件", "Change .bin file"):tr("选择 .bin 文件", "Choose .bin file"))}${btn("install",tr("安装并重启", "Install and restart"),selected?"primary":"")}</div>`);
+        `<div class="actions">${btn("choose",selected?tr("更换固件", "Change file"):tr("选择 ", "Choose ")+(signed?".xhota":".bin"))}${btn("install",tr("安装并重启", "Install and restart"),selected?"primary":"")}</div>`);
     const input=byId("file");
     byId("choose").onclick=byId("picker").onclick=()=>input.click();
     byId("back").onclick=()=>{file=null;showManagement();};
-    document.querySelector("#install").disabled=!selected;
-    document.querySelector("#install").onclick=upload;
+    byId("install").disabled=!selected;
+    byId("install").onclick=upload;
     input.onchange=async()=>{
         const next=input.files[0]; if(!next) return;
         file=null;
         byId("install").disabled=byId("choose").disabled=byId("picker").disabled=true;
         try {
-            if (!/\.bin$/i.test(next.name) || next.size>state.capacity || next.size<320)
-                throw new Error(tr("请选择不超过分区容量的应用 .bin 文件", "Choose a .bin application that fits the partition."));
-            const header=new Uint8Array(await next.slice(0,288).arrayBuffer());
+            const target=await inspectFirmware(next);
             if (!input.isConnected) return;
-            const view=new DataView(header.buffer);
-            const text=new TextDecoder();
-            const project=text.decode(header.slice(80,112)).split("\0")[0];
-            imageVersion=text.decode(header.slice(48,80)).split("\0")[0];
-            if(header[0]!==0xe9 || view.getUint16(12,true)!==5 || view.getUint32(32,true)!==0xabcd5432 ||
-                project!==projectId || project!==state.project || state.model!==deviceModel ||
-                !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,30}$/.test(imageVersion))
-                throw new Error(tr("请选择 xuanhui-hub-v<版本>.bin 应用镜像", "Choose a xuanhui-hub-v<version>.bin application image."));
-            imageHash=Array.from(header.slice(176,208),v=>v.toString(16).padStart(2,"0")).join("");
+            imageVersion=target.version;
+            imageHash=target.image;
             file=next;showFirmware();
         } catch(e){if(input.isConnected){showFirmware();message(e.message);}}
     };
@@ -479,7 +731,7 @@ function upload() {
     xhr.setRequestHeader("X-XH-Request","1");xhr.setRequestHeader("X-XH-Session",token);
     xhr.setRequestHeader("X-XH-Language",language);
     xhr.setRequestHeader("Content-Type","application/octet-stream");
-    phase(tr("正在上传固件", "Uploading firmware"),"dot",tr("1 / 3 · 正在上传 .bin 固件", "1 / 3 · Uploading .bin file"),selected.name,"warn",tr("请保持设备供电且勿关闭页面", "Keep power connected and leave this page open."));
+    phase(tr("正在上传固件", "Uploading firmware"),"dot",tr("1 / 3 · 正在上传固件", "1 / 3 · Uploading firmware"),selected.name,"warn",tr("请保持设备供电且勿关闭页面", "Keep power connected and leave this page open."));
     xhr.upload.onprogress=e=>{
         if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);document.querySelector("#progress").value=p;document.querySelector("#percent").textContent=p+"%";}
     };
@@ -535,9 +787,11 @@ async function start(){
         const pending=JSON.parse(sessionStorage.getItem("xh-update") || "null");
         if(pending) return verifyBoot(pending);
         state=await api("status");
-        if(!state.configured) return showSetup();
         if(state.authenticated) return showLights();
-        clearSession();showLogin();
+        clearSession();
+        if(hasAdmin(state)) return showLogin();
+        if(state.setup_allowed===false) return showSetupBlocked();
+        return showSetup();
     }catch(e){
         if (e instanceof DeviceMismatch) {
             clearSession();

@@ -1,4 +1,7 @@
 #include "power.h"
+#ifdef XH_BLE_CONTROL
+#include "xuanhui-hub.h"
+#endif
 #include "pd.h"
 #include "settings.h"
 #include "esp_log.h"
@@ -54,6 +57,9 @@ static bool identify_start;
 
 bool power_identify(void)
 {
+#ifdef XH_BLE_CONTROL
+    if (network_pair_state() != XH_PAIR_IDLE) return false;
+#endif
     int64_t now = esp_timer_get_time() / 1000;
     portENTER_CRITICAL(&lock);
     bool ready = xh_operation() == XH_NORMAL &&
@@ -151,6 +157,9 @@ static void disconnect_stop(void *arg, esp_event_base_t base, int32_t id, void *
 
 static bool writable(void)
 {
+#ifdef XH_BLE_CONTROL
+    if (network_pair_state() != XH_PAIR_IDLE) return false;
+#endif
 #ifdef XH_LOAD_BENCH
     if (pending.mode || starting_test || test_report.state != BENCH_IDLE) return false;
 #endif
@@ -167,7 +176,7 @@ bool power_light_view(const light_patch_t *patch, light_view_t *out)
     // A read or write can arrive immediately after saving, before the next tick.
     lamp_snapshot();
     if (clamp_brightness()) ++version;
-    bool ready = !desired.on && lamp_control_web_ready(&latest, &wheel, xh_operation(),
+    bool ready = !desired.on && writable() && lamp_control_web_ready(&latest, &wheel, xh_operation(),
                                                      esp_timer_get_time() / 1000);
 #endif
     if (patch) {
@@ -262,6 +271,15 @@ static void handle_boot(reset_button_t *button, bool down, bool allowed, bool re
 {
     reset_event_t event = reset_scan(button, down, allowed, rehearsal, now);
     if (!event) return;
+#ifdef XH_BLE_CONTROL
+    unsigned held = button->report.held_ms;
+    if (event == RESET_EARLY && allowed) {
+        if ((!button->pair_only && held < 1000) ||
+            (held >= SW1_PAIR_MIN_MS && held <= SW1_PAIR_MAX_MS))
+            network_button_release(button->pressed, held);
+        button->pair_only = false;
+    }
+#endif
     if (event == RESET_EXECUTE && !xh_claim(XH_RESETTING)) {
         button->report.phase = RESET_WAIT;
         button->report.result = event = RESET_BLOCKED;
@@ -269,6 +287,85 @@ static void handle_boot(reset_button_t *button, bool down, bool allowed, bool re
     ESP_LOGI("xh_sw1", "%s held=%u ms rehearsal=%d", reset_event_name(event),
              button->report.held_ms, button->report.rehearsal);
 }
+
+#ifdef XH_BLE_CONTROL
+typedef struct {
+    xh_pair_state_t state;
+    int64_t edge, started, clear_until;
+    unsigned raw;
+    bool armed, decided;
+} pair_ui_t;
+
+// A single stuck switch, a pre-held wheel or a pairing approval must
+// never clear existing credentials. Require two independent right holds
+// with an observed release in between. The network owner rechecks capacity.
+static void recovery_keys(pair_ui_t *ui, unsigned keys, int64_t now)
+{
+    if (ui->clear_until && now >= ui->clear_until) {
+        ui->clear_until = 0;
+        ui->armed = false;
+    }
+    if (ui->raw != keys) {
+        bool pressed = ui->armed && !ui->raw && keys == WHEEL_RIGHT;
+        if (!pressed) {
+            bool first = ui->armed && ui->raw == WHEEL_RIGHT && !keys &&
+                         !ui->clear_until && now - ui->edge >= 6000;
+            ui->clear_until = first ? now + 10000 : 0;
+            ui->armed = false;
+        }
+        ui->raw = keys;
+        ui->edge = now;
+    }
+    if (!keys && now - ui->edge >= SW1_RELEASE_MS) ui->armed = true;
+    if (ui->armed && keys == WHEEL_RIGHT && ui->clear_until && now - ui->edge >= 2000) {
+        ui->armed = false;
+        ui->clear_until = 0;
+        ui->decided = network_pair_clear_bonds();
+    }
+}
+
+// Require an observed all-up interval after the request. A wheel gesture
+// already held, a chord or a rejected request must not authorize another.
+static void pair_keys(pair_ui_t *ui, xh_pair_state_t state, unsigned keys, int64_t now)
+{
+    if (ui->state != state)
+        *ui = (pair_ui_t){.state = state, .raw = keys, .edge = now};
+    if (state == XH_PAIR_OPEN && !ui->decided) {
+        recovery_keys(ui, keys, now);
+        return;
+    }
+    if (state != XH_PAIR_PENDING || ui->decided) return;
+    if (ui->raw != keys) {
+        if (ui->raw && keys) ui->armed = false;
+        ui->raw = keys;
+        ui->edge = now;
+    }
+    if (now - ui->edge < WHEEL_DEBOUNCE_MS) return;
+    if (!keys) ui->armed = true;
+    else if (ui->armed && (keys == WHEEL_MIDDLE || keys == WHEEL_LEFT)) {
+        ui->decided = true;
+        network_pair_decide(keys == WHEEL_MIDDLE);
+    } else ui->armed = false;
+}
+
+static float pair_level(pair_ui_t *ui, bool ready, int64_t now)
+{
+    // Start the pattern only after PD stability, boost settling and readback.
+    if (!ready) ui->started = 0;
+    if (!ui->started) ui->started = now;
+    int64_t elapsed = now - ui->started;
+    if (ui->state == XH_PAIR_PENDING) {
+        // Insert a dark gap before the first flash and before steady light.
+        if (elapsed < SW1_FLASH_MS) return 0;
+        elapsed -= SW1_FLASH_MS;
+        return elapsed >= 3 * SW1_FLASH_PERIOD_MS ||
+               elapsed % SW1_FLASH_PERIOD_MS < SW1_FLASH_MS ? SW1_HINT_PCT : 0;
+    }
+    float t = (elapsed % 2800) / 1400.0f;
+    if (t > 1) t = 2 - t;
+    return 0.5f + (SW1_HINT_PCT - 0.5f) * t * t * (3 - 2 * t);
+}
+#endif
 
 // This task is the sole output writer. It runs independently of I2C,
 // network traffic and PD backoff. It never waits for the PD worker.
@@ -281,6 +378,10 @@ static void power_task(void *arg)
     bench_t bench = {0};
 #else
     lamp_control_t sample = {0};
+#ifdef XH_BLE_CONTROL
+    pair_ui_t pairing = {0};
+    bool fault_press = false;
+#endif
     esp_timer_handle_t latch = NULL;
     const esp_timer_create_args_t args = {
         .callback = latch_wake, .arg = xTaskGetCurrentTaskHandle(), .name = "pwm_latch",
@@ -304,6 +405,17 @@ static void power_task(void *arg)
         // press, including its release, without starting a factory reset.
         allowed = allowed && (bench.report.mode == BENCH_HINTS || bench.report.state == BENCH_IDLE ||
                               bench.report.state == BENCH_FAULT);
+#elif defined(XH_BLE_CONTROL)
+        // A live press stops the lamp immediately. Continuing to hold it
+        // can request pairing, never authorize developer mode or a reset.
+        if ((keys & BOARD_BOOT) && !reset.down && reset.report.phase == RESET_READY) {
+            if (!sample.indicating && (ctl.report.released || ctl.report.wheel.intent.on))
+                reset.pair_only = true;
+            fault_press = ctl.report.state == POWER_BOARD_FAULT && !reset.pair_only &&
+                          now >= SW1_BOOT_GUARD_MS;
+        }
+        if (keys & WHEEL_MASK) fault_press = false;
+        bool releasing = reset.report.phase == RESET_RELEASE;
 #else
         // A BOOT press that cuts a live output cannot also erase preferences.
         allowed = allowed && !ctl.report.released && !ctl.report.wheel.intent.on;
@@ -313,6 +425,22 @@ static void power_task(void *arg)
         xh_operation_t operation = xh_operation();
         bool busy = operation == XH_UPDATING || operation == XH_RESETTING;
         ctl.report.ota_generation = operation == XH_UPDATING ? xh_ota_generation() : 0;
+#ifdef XH_BLE_CONTROL
+        xh_pair_state_t pair = network_pair_state();
+        bool controls = operation == XH_NORMAL && reset.report.phase == RESET_READY;
+        // A latched output fault must never clear itself or restore ON.
+        // An explicit 2 s press, released with EN low, requests a cold
+        // control restart without erasing settings or invoking OTA.
+        if (fault_press && releasing && controls && !keys && pair == XH_PAIR_IDLE && !network_pair_granted() &&
+            ctl.report.state == POWER_BOARD_FAULT && reset.report.result == RESET_EARLY &&
+            reset.report.held_ms >= 1500 && reset.report.held_ms <= 2500) {
+            bool high = true;
+            if (board_read_en(&high) == ESP_OK && !high && xh_claim(XH_UPDATING))
+                esp_restart();
+        }
+        if (!allowed || reset.report.phase == RESET_WAIT || (controls && !keys)) fault_press = false;
+        pair_keys(&pairing, controls ? pair : XH_PAIR_IDLE, keys, now);
+#endif
         portENTER_CRITICAL(&lock);
         light_target_t before = desired;
 #ifndef XH_LOAD_BENCH
@@ -334,6 +462,9 @@ static void power_task(void *arg)
             wheel_cancel(&wheel);
         }
 #endif
+#ifdef XH_BLE_CONTROL
+        if (pair != XH_PAIR_IDLE) wheel_cancel(&wheel);
+#endif
         if (busy || (keys & BOARD_BOOT) || reset.report.phase == RESET_RELEASE) wheel_cancel(&wheel);
         wheel_scan(&wheel, &desired, keys, now);
         if (!light_same(before, desired)) ++version;
@@ -346,6 +477,9 @@ static void power_task(void *arg)
         if (keys || operation != XH_NORMAL || now >= identify_until ||
             !latest.sample_source_ready || wheel.report.active || !light_same(before, desired))
             identify_until = 0;
+#ifdef XH_BLE_CONTROL
+        if (pair != XH_PAIR_IDLE) identify_until = 0;
+#endif
         if (identify_until) {
             if (target.on) {
                 target.cct_k = target.cct_k > 3800 ? LIGHT_WARM_K : LIGHT_COOL_K;
@@ -371,6 +505,20 @@ static void power_task(void *arg)
             mode = allowed && operation == XH_NORMAL && !keys && reset.report.phase == RESET_READY ?
                    SAMPLE_WEB_START : SAMPLE_STOP;
         }
+#ifdef XH_BLE_CONTROL
+        int64_t held = now - reset.pressed;
+        if (operation == XH_NORMAL && held >= SW1_PREPARE_MS && held < SW1_HINT_END_MS &&
+            (reset.report.phase == RESET_HELD ||
+             (reset.report.phase == RESET_RELEASE && reset.report.held_ms >= SW1_CONFIRM_MS))) {
+            mode = SAMPLE_HINT;
+            sample.hint_pct = reset_flash(held) ? SW1_HINT_PCT : 0;
+        } else if (controls && pair != XH_PAIR_IDLE && !pairing.decided &&
+                   !(keys & BOARD_BOOT) && !target.on) {
+            mode = SAMPLE_HINT;
+            sample.hint_pct = pair_level(&pairing, sample.indicating &&
+                                        ctl.report.state == POWER_RUNNING, now);
+        }
+#endif
         bool keep = lamp_control_step(&sample, &ctl, &pd.status, target, input, mode, now);
 #endif
         portENTER_CRITICAL(&lock);
