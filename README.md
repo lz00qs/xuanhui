@@ -15,7 +15,8 @@
 - **USB-C PD 供电与动态限亮**：CH224Q 协商 5 / 9 / 12 / 15 / 20 V 固定档位，严格遵循整机 **3 A** 输入红线，根据可用供电预算同比自动限亮。
 - **无频闪高精调光**：2 kHz 13-bit 错相 PWM + 16 周期低亮 PDM，Gamma 2.2 感知亮度曲线与倒色温平滑混光。
 - **多端协同控灯**：实体拨轮按键、内置离线中英文 Web 控制台与 HomeKit 协议接入（**仅用于 Home Assistant 本地配对**；正式接入 Apple 家庭需 Apple IoT / MFi 证书），多端目标状态实时同步。
-- **双分区安全 OTA 与恢复**：支持浏览器直接上传升级、启动自检异常自动回滚、离线维护热点与 SW1 按键恢复出厂。
+- **[蓝牙控灯](docs/user-guide.md#蓝牙控灯)**　当前源码支持两台 BLE 客户端同时连接，最多记住五台。绑定未满时，按键开启配对窗口会为新设备预留一个连接名额。[玄晖控制台 App](app/README.md) 支持 Android、macOS 和 Windows，配对后可离线控灯，登录后可通过蓝牙配网和管理灯具。
+- **双分区 OTA 与恢复**　当前源码支持[局域网和蓝牙签名升级](firmware/README.md#签名和传输)、启动自检异常自动回滚、离线维护热点与 SW1 按键恢复出厂。
 
 ---
 
@@ -132,7 +133,7 @@ Hub 与 Plug 均使用 `WAFER-PH2.0-4PWB` 四针板座，两者 1–4 脚信号�
 cd firmware
 source "$HOME/.espressif/tools/activate_idf_v6.1.sh"
 
-# 编译固件（支持多台灯具共存、网页功率配置与 HomeKit）
+# 编译固件（支持多台灯具共存、BLE 控灯、网页功率配置与 HomeKit）
 idf.py build
 
 # 首次 USB 完整烧录（含 bootloader、分区表与 ota_data）并查看串口日志
@@ -142,13 +143,15 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 
 烧录后串口应输出 `xh_board: EN=0, warm=0, cool=0, PWM=2000 Hz`。
 
-### 3. 后续升级（浏览器 OTA / 命令行 OTA）
+### 3. 后续升级（浏览器、命令行或蓝牙 OTA）
 
-完成首次烧录与配网后，日常升级无需拆壳或接数据线：
+当前默认固件的网页、App 和命令行共用 `.xhota` 签名包。自行编译时使用 `firmware/build/ota/` 中的 `xuanhui-hub-v<版本>.xhota`，并备份[本机签名密钥](firmware/README.md#签名和传输)。选择与灯具内置公钥及板型匹配的包。勿上传 `*-factory.bin` 或带 `-dev-no-pd` 后缀的空载开发板固件。
 
-- **浏览器手动 OTA（全平台通用）**：从 Releases 下载或本地编译获取 `xuanhui-hub-v*.bin`（勿上传 `*-factory.bin`）。登录 Web 控制台进入 **「设备管理 → 固件更新」**，上传该 `.bin` 文件点击 **「安装并重启」** 即可（保留 Wi-Fi、管理密码、功率配置与 HomeKit 配对）。从使用 `xuanhui-hub.local` 的旧固件升级时，请通过灯具的局域网 IP 打开控制台，以便在主机名变化后核验重启。
-- **macOS 命令行一键 OTA（可选）**：在 `firmware/` 目录首次执行 `./ota.py --setup <设备IP>` 绑定设备（密码存入钥匙串），之后执行 `./ota.py` 即可自动编译、上传并核验重启。
-- **防变砖机制**：升级前自动渐灭并确认 EN/PWM 归零；新镜像首次启动需通过板级输出、NVS、灯控与 HTTP 自检才标记有效，异常自动回滚至旧分区；若长期失联路由器，自动开启 WPA2 离线维护热点 `XuanHui-Recovery-XXXX` 供 `http://192.168.4.1` 换网或救砖。
+- **网页**　登录「设备管理 → 固件更新」，选择签名包，点「安装并重启」。保持供电，等待页面确认新固件启动。
+- **[蓝牙 OTA](docs/user-guide.md#蓝牙固件升级)**　已绑定的手机或电脑可用 [App](app/README.md) 直接升级，无需路由器。升级前关灯、停止配对并断开另一台蓝牙客户端。
+- **[macOS 命令行](firmware/README.md#局域网-ota-与命令行)**　在 `firmware/` 目录首次执行 `./ota.py --setup <设备IP>`，将管理密码保存到钥匙串。后续执行 `./ota.py` 即可编译、上传并核验重启。
+- **旧版迁移**　旧固件仅接受原始镜像时，可通过旧版网页上传对应的应用 `.bin`，或通过命令行显式使用 `./ota.py --legacy-bin`，也可用 USB 更新。若旧地址为 `xuanhui-hub.local`，请通过灯具的局域网 IP 打开网页，便于主机名改变后核验重启。新版固件仅在[开发者模式](docs/user-guide.md#开发者模式)开启时接受未签名应用。
+- **升级保护与恢复**　写入前固件检查输出已关闭。新镜像首次启动通过板级输出、NVS、灯控、HTTP 和蓝牙服务自检后才标记有效。自检失败会自动回滚。连不上路由器时可用 SW1 开启[维护热点](docs/user-guide.md#6-离线维护热点与恢复出厂)换网，断网不会自动开放热点。
 
 ---
 
@@ -190,8 +193,10 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 
 ### 2. 首次配网与功率配置
 
-1. **配网**：接入 USB-C 电源（未配网时默认关灯），手机或电脑连接开放热点 `XuanHui-XXXX`，访问 `http://192.168.4.1` 配置 2.4 GHz Wi-Fi 与管理密码。入网后切回同一 Wi-Fi，打开配网页给出的 `xuanhui-hub-xxxx.local` 地址或局域网 IP。
-2. **功率配置（首次必做）**：新装设备未设功率时默认禁灯。接入支持 12 / 15 / 20 V 固定档（≤ 3 A）的 PD 电源与功率计，登录控制台进入 **「设备管理 → 功率与亮度」**：
+1. **[首次配网](docs/user-guide.md#1-首次配网)**　上电先等 3 秒，再按住 SW1 **3–5 秒**并松开。主灯开始呼吸，进入 **180 秒**配对窗口。短按 SW1 可提前退出。仅在窗口内开放热点。
+   - 尚无管理员且没有蓝牙绑定时，连接开放热点 `XuanHui-XXXX` 后访问 `http://192.168.4.1`，设置 2.4 GHz Wi-Fi 与管理密码。入网后打开配网页给出的 `xuanhui-hub-xxxx.local` 地址或局域网 IP。已有管理员或蓝牙绑定时改用 WPA2 [维护热点](docs/user-guide.md#6-离线维护热点与恢复出厂)。
+   - 也可先[配对蓝牙](docs/user-guide.md#蓝牙控灯)。在 App 点选灯具，看到主灯三闪并核对请求后，按 SW2 中键同意，朝 Type-C 口拨动可拒绝。首次绑定后若还没有管理员，请先通过已绑定的 App 设置管理密码。
+2. **功率配置（首次必做）**　未设功率时只允许提示灯效，按满亮 36 W 保守计算预算，提示亮度上限 10%。常规开灯仍被禁止。接入支持 12 / 15 / 20 V 固定档（≤ 3 A）的 PD 电源与功率计，登录控制台进入 **「设备管理 → 功率与亮度」**。
    - 按默认 `R13 = R18 = 0.2 Ω` 实测满亮约 **24 W**（调整 `Rcs` 可做到 **36 W**）；
    - 先测联网关灯待机功率（约 0.5–1.0 W），暂填偏保守的满亮上限并将亮度范围设为 `1%–10%` 试亮核对冷暖方向与温升；
    - 正常后放开至 100% 测得纯暖/混光/纯冷的最大入口功率并保存正式值（建议向上取整至 0.1 W）。
@@ -210,8 +215,8 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 | --- | --- |
 | [hardware/](hardware/README.md) | 4 套 KiCad 工程（Hub / Bar / Plug / 拼板）、生产文件、[采购 BOM](hardware/xuanhui-bom.xlsx) 与 [料号选型表](hardware/parts.csv) |
 | [mechanical/](mechanical/README.md) | [双 400 mm 整灯总装](mechanical/lamp-400/README.md)、[170° 桥架](mechanical/bridge-170/README.md)、[Hub 控制板外壳](mechanical/hub-enclosure/README.md)与 [NB-35 参考模型](mechanical/nb-35/README.md) |
-| [firmware/](firmware/README.md) | ESP32-C3 固件源码、离线中英文 Web 控制台、HomeKit 补丁、`ota.py` 工具与[测试套件说明](firmware/tests/README.md) |
-| [app/](app/README.md) | Flutter 桌面控制台，支持 macOS 菜单栏、Windows 托盘、LAN 控灯和设备管理 |
+| [firmware/](firmware/README.md) | ESP32-C3 固件源码、离线中英文 Web 控制台、HomeKit 补丁、局域网与蓝牙 OTA 签名工具、[测试套件说明](firmware/tests/README.md) |
+| [app/](app/README.md) | Flutter 控制台，支持 Android、macOS 菜单栏和 Windows 托盘，提供 BLE 与 LAN 控灯、设备管理和固件升级 |
 | [docs/user-guide.md](docs/user-guide.md) | 详细使用手册：首次配网、功率配置、拨轮操作、Web 控制台、HomeKit 接入与 SW1 恢复出厂 |
 | [docs/hardware-guide.md](docs/hardware-guide.md) | 硬件系统链路、引脚与实装约束、USB PD 选档策略、2 kHz 错相调光/PDM 规格与器件手册 |
 | [docs/http-api.md](docs/http-api.md) | 局域网 HTTP API 接口契约、字段说明与客户端集成建议 |
