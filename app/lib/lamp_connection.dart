@@ -438,6 +438,9 @@ class FirmwareImage {
     if ((status['signed_ota'] == true) != (selected != null)) {
       throw const LampException('设备固件包格式已变化，请重新选择文件');
     }
+    if ((status['app_test'] ?? false) != (selected?.appTest ?? false)) {
+      throw const LampException('App 测试固件仅适用于 App 测试板');
+    }
     if (selected == null) return;
     if (status['dev_board'] != selected.dev) {
       throw const LampException('开发板和正式版固件不能混用');
@@ -485,6 +488,9 @@ class FirmwareImage {
     }
 
     final version = readText(48);
+    if (version.contains('-app-test-') || status?['app_test'] == true) {
+      throw const LampException('App 测试板不支持旧版升级方式');
+    }
     if (bytes[0] != 0xe9 ||
         data.getUint16(12, Endian.little) != 5 ||
         data.getUint32(32, Endian.little) != 0xabcd5432 ||

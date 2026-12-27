@@ -9,7 +9,9 @@ import 'lamp_connection.dart';
 import 'lamp_controller.dart';
 
 Tone linkTone(LampController controller) {
-  if (controller.linkLabel.startsWith('模拟')) return Tone.warning;
+  if (controller.appTestBoard || controller.linkLabel.startsWith('模拟')) {
+    return Tone.warning;
+  }
   if (controller.connected) return Tone.success;
   if (controller.connecting) return Tone.info;
   if (controller.current == null) return Tone.neutral;

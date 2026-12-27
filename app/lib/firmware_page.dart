@@ -10,6 +10,7 @@ class _FirmwareTarget {
       if (ota != null) ...{
         'signed_ota': true,
         'dev_board': ota.dev,
+        'app_test': ota.appTest,
         'developer': c.allowBleBin,
         'image': ota.image,
         'version': c.bleVersion ?? device.status['version'],
@@ -150,6 +151,8 @@ class _FirmwarePageState extends State<FirmwarePage> {
         detail: [
           target.identity,
           '${file.name} · ${file.version} · ${target.route}',
+          if (file.version.endsWith('-app-test-r'))
+            '这是回滚测试包。写入后会故意触发启动失败，预期自动恢复当前固件。',
           if (file.package?.signed == false) '此 .bin 镜像未经签名，请确认文件来源可信。',
           if (device.isBle)
             '请断开其他蓝牙客户端，并保持应用在前台。'

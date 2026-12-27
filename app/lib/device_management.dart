@@ -132,7 +132,7 @@ extension DeviceManagement on LampController {
     d.pd = null;
     d.status = {
       for (final key in [
-        'admin_set', 'configured', 'signed_ota', 'dev_board',
+        'admin_set', 'configured', 'signed_ota', 'dev_board', 'app_test',
         // Public status is still available after a management logout.
         if (keepConnectionInfo) ...[
           'device_id',

@@ -107,12 +107,12 @@ class _Link implements BleUpdateLink {
     reads.add(done);
     if (pending.isNotEmpty) return pending.removeAt(0);
     return failure ??
-        _status(
+        (_status(
           state: committed ? 4 : 2,
           done: done,
           total: _size,
           policy: before[62],
-        );
+        )..[61] = before[61]);
   }
 
   @override
@@ -365,13 +365,51 @@ void main() {
       _status(total: 0x1a9001),
       _status()..[0] = 2,
       _status()..[60] = 2,
-      _status()..[61] = 2,
+      _status()..[61] = 3,
       _status(policy: 1),
       _status(policy: 4),
       _status()..[63] = 1,
     ]) {
       expect(() => BleStatus.decode(raw), throwsA(isA<LampException>()));
     }
+  });
+
+  test('测试固件只允许发送到 App 测试板，旧版 LAN 和其他板型均拒绝', () async {
+    final board = {...developer, 'app_test': true};
+    for (final suffix in ['a', 'b', 'r', 'x', 'aa']) {
+      final bytes = _package(
+        edit: (app) => app.setAll(48, ascii.encode('1.6.0-app-test-$suffix')),
+      );
+      final file = await File('${tmp.path}/test.bin')
+          .writeAsBytes(bytes.sublist(101));
+      if (suffix == 'x' || suffix == 'aa') {
+        await expectLater(
+          FirmwareImage.read(file, _size, status: board),
+          _error('ESP32-C3'),
+        );
+        continue;
+      }
+      final selected = await FirmwareImage.read(file, _size, status: board);
+      expect(selected.package!.appTest, isTrue);
+      expect(selected.package!.dev, isFalse);
+      await expectLater(FirmwareImage.read(file, _size), _error('测试板'));
+      for (final dev in [true, false]) {
+        final other = {...developer, 'dev_board': dev};
+        expect(() => selected.checkCompatibility(other), _error('测试板'));
+        final link = _Link()..before = _status(dev: dev, policy: 3);
+        await expectLater(link.run(selected.package!), _error('测试板'));
+        expect(link.commands, isEmpty);
+      }
+    }
+    final testStatus = _status(policy: 3)..[61] = 2;
+    expect(BleStatus.decode(testStatus).appTest, isTrue);
+    final link = _Link()..before = testStatus;
+    await expectLater(link.run(package), _error('测试板'));
+    expect(link.commands, isEmpty);
+    expect(
+      () => FirmwareImage.fromPackage(package).checkCompatibility(board),
+      _error('测试板'),
+    );
   });
 
   test('开发者 BIN 仍需完整应用摘要，旧板或未按键确认时禁止发送 START', () async {

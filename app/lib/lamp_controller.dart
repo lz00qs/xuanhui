@@ -474,11 +474,17 @@ class LampController extends ChangeNotifier {
       (lamp?.on == true || lamp?.canStart == true);
   bool get syncingLight => _powerPending || lamp?.needsFastPoll == true;
   String? get error => _error;
+  bool get appTestBoard =>
+      current?.status['app_test'] == true ||
+      (usingBle && bleStatus?.appTest == true);
   String get linkLabel {
     if (missingRoute) return missingRouteLabel;
     if (connecting) return operation == '正在连接蓝牙' ? '正在连接蓝牙' : '正在连接 LAN';
     if (reconnecting && !connected) return '正在重连';
     if (usingBle && current!.bleBondLost) return '蓝牙配对已失效';
+    if (connected && appTestBoard) {
+      return usingBle ? '测试板 · BLE 已连接' : '测试板 · LAN 已连接';
+    }
     if (usingBle) return connected ? 'BLE 已连接' : '蓝牙未连接';
     if (bleOnly) return '仅 BLE';
     if (current == null) return '未添加设备';

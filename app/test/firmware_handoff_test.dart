@@ -26,6 +26,8 @@ class _Package extends Fake implements BlePackage {
   @override
   final bool dev = false;
   @override
+  final bool appTest = false;
+  @override
   final Uint8List uploadBytes = Uint8List(1125);
   @override
   final int size = 1024, slotRemaining = 1699 * 1024;

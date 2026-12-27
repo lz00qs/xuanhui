@@ -344,6 +344,7 @@ class OverviewPage extends StatelessWidget {
                 const SizedBox(height: 8),
                 readout([
                   ('连接状态', controller.linkLabel),
+                  if (controller.appTestBoard) ('App 测试板', '供电和灯光输出均为模拟值'),
                   if (mobile && rangeKnown && state != null)
                     ('亮度范围', '${state.min}%–${state.max}%'),
                   if (mobile && device.isBle) ('蓝牙标识', device.bleId),

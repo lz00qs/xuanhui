@@ -44,6 +44,7 @@ class BlePackage {
   int get size => uploadBytes.length - _offset;
   int get slotRemaining => _slotBytes - size;
   bool get dev => version.endsWith('-dev-no-pd');
+  bool get appTest => version.contains('-app-test-');
   bool get signatureVerified => signed && _publicKey.isNotEmpty;
   String get verificationLabel => !signed
       ? '未签名的开发者镜像，已核对完整性'
@@ -99,7 +100,7 @@ class BlePackage {
 
     final version = field(48);
     final pattern = RegExp(
-      r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-dev-no-pd)?$',
+      r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-dev-no-pd|-app-test-[abr])?$',
     );
     if (app[0] != 0xe9 ||
         data.getUint16(12, Endian.little) != 5 ||
@@ -176,13 +177,14 @@ class BleStatus {
     this.image,
     this.valid,
     this.dev,
+    this.appTest,
     this.developer,
   );
 
   final int state, error, slot, processed, total;
   final int freeHeap, minHeap, largest, stackFree;
   final String image;
-  final bool valid, dev, developer;
+  final bool valid, dev, appTest, developer;
 
   static BleStatus decode(Uint8List raw) {
     if (raw.length != 64) throw const LampException('蓝牙更新状态长度错误');
@@ -196,7 +198,7 @@ class BleStatus {
         word(4) > word(8) ||
         word(8) > _slotBytes ||
         raw[60] > 1 ||
-        raw[61] > 1 ||
+        raw[61] > 2 ||
         !const {0, 2, 3}.contains(raw[62]) ||
         raw[63] != 0) {
       throw const LampException('设备返回了无效的蓝牙更新状态');
@@ -214,6 +216,7 @@ class BleStatus {
       _elf(raw, 28),
       raw[60] == 1,
       raw[61] == 1,
+      raw[61] == 2,
       raw[62] == 3,
     );
   }
@@ -316,7 +319,10 @@ class _Update {
       BleStatus.decode(await link.otaStatus().timeout(_timeout));
 
   bool _sameDevice(BleStatus s) =>
-      s.slot == before.slot && s.image == before.image && s.dev == before.dev;
+      s.slot == before.slot &&
+      s.image == before.image &&
+      s.dev == before.dev &&
+      s.appTest == before.appTest;
 
   Future<void> _wait(int expected, {bool committing = false}) async {
     final deadline = clock.elapsed + const Duration(seconds: 30);
@@ -372,6 +378,9 @@ class _Update {
     before = await _status();
     if (!package.signed && !before.developer) {
       throw const LampException('设备尚未开启开发者模式，请选择签名的 .xhota 固件包');
+    }
+    if (before.appTest != package.appTest) {
+      throw const LampException('App 测试固件仅适用于 App 测试板');
     }
     if (before.dev != package.dev) throw const LampException('开发板和正式版固件不能混用');
     if (before.image == package.image) {
@@ -472,6 +481,7 @@ class _Update {
         if (s.state == _idle) throw const BleBootRollback();
       } else {
         if (s.dev != package.dev ||
+            s.appTest != package.appTest ||
             s.image != package.image ||
             s.slot == before.slot ||
             s.state != _idle) {
