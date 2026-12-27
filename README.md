@@ -205,6 +205,24 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 
 ---
 
+## GitHub Actions 构建与检查
+
+在 [Actions → Build](https://github.com/lz00qs/xuanhui/actions/workflows/build.yml) 点 **Run workflow**，选择分支，勾选一个或多个目标。默认全选，各目标独立构建。完成后在该次运行的 **Artifacts** 下载。手动构建不会创建标签或 Release。
+
+| 选项 | 产物 | 使用范围 |
+| --- | --- | --- |
+| `android` | Android 通用 APK | Release 构建沿用工程的调试签名。不同运行的签名可能不同，无法直接覆盖安装 |
+| `macos` | 安装到 `/Applications` 的 PKG | 应用使用临时签名，安装包未签名、未公证 |
+| `esp32c3` | 默认灯具固件 ZIP，含 USB 完整镜像 `*-factory.bin`、应用 `.bin`、签名包 `.xhota` 和 `SHA256SUMS` | 每次构建使用独立的临时开发密钥，签名包仅匹配同次构建的固件。需要持续 OTA 时请[固定公钥并离线签包](firmware/README.md#签名和传输) |
+
+也可在仓库根目录用 `gh` 触发。将不需要的目标设为 `false`，至少保留一项。
+
+```sh
+gh workflow run build.yml --ref main -f android=true -f macos=true -f esp32c3=true
+```
+
+分支推送和拉取请求按目录自动检查。改动 `app/` 触发 [App CI](https://github.com/lz00qs/xuanhui/actions/workflows/app-ci.yml)，改动 `firmware/` 触发 [Firmware CI](https://github.com/lz00qs/xuanhui/actions/workflows/firmware-ci.yml)。同时改动两个目录时两项都运行。自动检查不生成安装包或可烧录固件。
+
 ## 安全须知
 
 - **3 A 输入红线**：USB-C 整机输入上限为 **3 A**，切勿接入超规格灯串或绕过固件功率限亮保护。

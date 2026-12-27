@@ -1,0 +1,142 @@
+name: Build
+run-name: Build · ${{ inputs.android && 'Android ' || '' }}${{ inputs.macos && 'macOS ' || '' }}${{ inputs.esp32c3 && 'ESP32-C3' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Android · APK
+        type: boolean
+        default: true
+      macos:
+        description: macOS · PKG
+        type: boolean
+        default: true
+      esp32c3:
+        description: ESP32-C3 · 灯具固件
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  no-target:
+    if: ${{ !(inputs.android || inputs.macos || inputs.esp32c3) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "::error::请至少选择一个构建目标。"
+          exit 1
+
+  android:
+    name: Android APK
+    if: inputs.android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/setup-flutter
+            app
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: ./.github/actions/setup-flutter
+      - name: Build and verify APK
+        working-directory: app
+        shell: bash
+        run: |
+          flutter build apk --release --no-pub
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$signer" verify --verbose "$apk"
+          version="$(awk '/^version:/ {print $2}' pubspec.yaml)"
+          mv "$apk" "xuanhui-android-v$version.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: app/xuanhui-android-v*.apk
+          archive: false
+          if-no-files-found: error
+
+  macos:
+    name: macOS PKG
+    if: inputs.macos
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/setup-flutter
+            app
+      - uses: ./.github/actions/setup-flutter
+      - name: Build and verify installer
+        working-directory: app
+        shell: bash
+        run: |
+          flutter build macos --release --no-pub
+          app=build/macos/Build/Products/Release/XuanHui.app
+          codesign --verify --deep --strict "$app"
+          version="$(awk '/^version:/ {print $2}' pubspec.yaml)"
+          pkg="xuanhui-macos-v$version.pkg"
+          productbuild --component "$app" /Applications "$pkg"
+          pkgutil --payload-files "$pkg" | grep -F 'XuanHui.app/Contents/MacOS/XuanHui'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: app/xuanhui-macos-v*.pkg
+          archive: false
+          if-no-files-found: error
+
+  esp32c3:
+    name: ESP32-C3 firmware
+    if: inputs.esp32c3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container: espressif/idf:v6.1@sha256:81893c71bb5e570088901f21def8684c25cd2a9020281bd01b843a7655edb18c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: firmware
+      - name: Build and verify USB and OTA images
+        id: build
+        working-directory: firmware
+        shell: bash
+        run: |
+          source "$IDF_PATH/export.sh"
+          idf.py build
+          python -B tests/ota/test-image.py build/xuanhui-hub.bin
+          python -B tests/ota/test-ble-sign.py build/xuanhui-hub.bin
+          version="$(cat ../VERSION)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          name="xuanhui-hub-v$version"
+          cd build
+          python -m esptool --chip esp32c3 merge-bin -o "ota/$name-factory.bin" @flash_args
+          python - "ota/$name-factory.bin" <<'PY'
+          import json, sys
+          from pathlib import Path
+          image = Path(sys.argv[1]).read_bytes()
+          for offset, file in json.loads(Path("flasher_args.json").read_text())["flash_files"].items():
+              start = int(offset, 0)
+              data = Path(file).read_bytes()
+              if image[start:start + len(data)] != data:
+                  sys.exit(f"USB image mismatch at {offset}: {file}")
+          PY
+          cd ota
+          sha256sum "$name-factory.bin" "$name.bin" "$name.xhota" > SHA256SUMS
+          echo '本次固件使用临时开发密钥。签名 OTA 包仅适用于本次构建的固件，无法跨次升级。' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xuanhui-esp32c3-v${{ steps.build.outputs.version }}
+          path: |
+            firmware/build/ota/xuanhui-hub-v*.bin
+            firmware/build/ota/xuanhui-hub-v*.xhota
+            firmware/build/ota/SHA256SUMS
+          if-no-files-found: error
