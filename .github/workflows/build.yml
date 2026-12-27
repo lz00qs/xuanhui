@@ -9,7 +9,7 @@ on:
         type: boolean
         default: true
       macos:
-        description: macOS · PKG
+        description: macOS · DMG
         type: boolean
         default: true
       esp32c3:
@@ -65,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS PKG
+    name: macOS DMG
     if: inputs.macos
     # Use a separate runner pool on the first retry if arm64 capacity runs out.
     runs-on: ${{ github.run_attempt == '2' && 'macos-15-intel' || 'macos-26' }}
@@ -78,7 +78,7 @@ jobs:
             .github/actions/setup-flutter
             app
       - uses: ./.github/actions/setup-flutter
-      - name: Build and verify installer
+      - name: Build and verify drag-and-drop DMG
         working-directory: app
         shell: bash
         run: |
@@ -89,14 +89,22 @@ jobs:
             lipo "$app/Contents/Frameworks/App.framework/App" -verify_arch "$arch"
             lipo "$app/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" -verify_arch "$arch"
           done
-          codesign --verify --deep --strict "$app"
           version="$(awk '/^version:/ {print $2}' pubspec.yaml)"
-          pkg="xuanhui-macos-v$version.pkg"
-          productbuild --component "$app" /Applications "$pkg"
-          pkgutil --payload-files "$pkg" | grep -F 'XuanHui.app/Contents/MacOS/XuanHui'
+          dmg="xuanhui-macos-v$version.dmg"
+          stage="$RUNNER_TEMP/dmg"
+          mountpoint="$RUNNER_TEMP/mounted"
+          mkdir "$stage" "$mountpoint"
+          ditto "$app" "$stage/XuanHui.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname XuanHui -srcfolder "$stage" -fs HFS+ -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$dmg"
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          test "$(readlink "$mountpoint/Applications")" = /Applications
+          codesign --verify --deep --strict "$mountpoint/XuanHui.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: app/xuanhui-macos-v*.pkg
+          path: app/xuanhui-macos-v*.dmg
           archive: false
           if-no-files-found: error
 

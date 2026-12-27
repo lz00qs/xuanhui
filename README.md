@@ -212,7 +212,7 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 | 选项 | 产物 | 使用范围 |
 | --- | --- | --- |
 | `android` | Android 通用 APK | Release 构建沿用工程的调试签名。不同运行的签名可能不同，无法直接覆盖安装 |
-| `macos` | 同时支持 Apple 芯片和 Intel 的 PKG，安装到 `/Applications` | 应用使用临时签名，安装包未签名、未公证 |
+| `macos` | 同时支持 Apple 芯片和 Intel 的 DMG | 打开镜像，将 `XuanHui.app` 拖入 `Applications`。应用使用临时签名，镜像未签名、未公证 |
 | `esp32c3` | 默认灯具固件 ZIP，含 USB 完整镜像 `*-factory.bin`、应用 `.bin`、签名包 `.xhota` 和 `SHA256SUMS` | 每次构建使用独立的临时开发密钥，签名包仅匹配同次构建的固件。需要持续 OTA 时请[固定公钥并离线签包](firmware/README.md#签名和传输) |
 
 若 macOS 因运行器不足而被取消，可在本次运行页面选择 **Re-run failed jobs**。首次重跑改用 Intel 运行器，已成功的其他平台无需重编。
