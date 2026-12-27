@@ -124,7 +124,9 @@ class ProtocolTests(TestCase):
         value = phone.ota_status()
         s = client.Status.decode(value)
         self.assertEqual((s.elf, s.dev, s.slot, s.stack_free), (OLD[176:208], 1, 17, 1700))
-        for field, bad in [(0, 2), (1, 6), (2, 10), (3, 18), (4, 1), (60, 2), (61, 2), (62, 1)]:
+        self.assertEqual(client.Status.decode(value[:61] + bytes([2, 2, 0])).dev, 2)
+        self.assertEqual(client.image_metadata(image(b"fixture", b"1.0.0-app-test-b"))[0], 2)
+        for field, bad in [(0, 2), (1, 6), (2, 10), (3, 18), (4, 1), (60, 2), (61, 3), (62, 1)]:
             with self.subTest(field=field), self.assertRaises(client.Failure):
                 client.Status.decode(value[:field] + bytes([bad]) + value[field + 1:])
 

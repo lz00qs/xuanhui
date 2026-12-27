@@ -22,7 +22,7 @@ static void reboot(void *arg)
 static bool valid_version(const esp_app_desc_t *app)
 {
 #ifdef XH_BLE_CONTROL
-    // The normal and unloaded CH340 builds share their ESP project name.
+    // All three board families share their ESP project name.
     // Bind both transports and both file formats to the running board type.
     const char *v = app->version;
     if (!memchr(v, 0, sizeof(app->version))) return false;
@@ -32,7 +32,9 @@ static bool valid_version(const esp_app_desc_t *app)
         v += n;
         if (i < 2 && *v++ != '.') return false;
     }
-#ifdef XH_DEV_BOARD
+#ifdef XH_APP_TEST
+    return !strcmp(v, "-app-test-a") || !strcmp(v, "-app-test-b") || !strcmp(v, "-app-test-r");
+#elif defined(XH_DEV_BOARD)
     return !strcmp(v, "-dev-no-pd");
 #else
     return !*v;

@@ -1,8 +1,13 @@
 #pragma once
 #include <stdbool.h>
 
+#ifdef XH_APP_TEST
+#define XH_NAME "玄晖 测试板"
+#define XH_NAME_EN "XuanHui Test Board"
+#else
 #define XH_NAME "玄晖"
 #define XH_NAME_EN "XuanHui"
+#endif
 #define XH_MANUFACTURER "XuanHui"
 #define XH_MODEL "XH-HUB-01"
 #define XH_HOSTNAME "xuanhui-hub"

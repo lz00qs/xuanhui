@@ -65,7 +65,7 @@ def installation_target(path, data, status):
     if path.suffix.lower() == ".xhota":
         image = ota.signed_image(data)
         check(status.get("signed_ota") is True and
-              status.get("dev_board") is ota.board_type(ota.image_version(image)),
+              ota.matches_board(status, ota.image_version(image)),
               "signed OTA unavailable or board mismatch")
     else:
         check(path.suffix.lower() == ".bin", "select a .xhota package or a permitted .bin image")

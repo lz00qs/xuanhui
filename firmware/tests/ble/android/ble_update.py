@@ -69,10 +69,10 @@ class Status:
         require(len(raw) == STATUS.size, "status_length")
         protocol, *fields, r1, r2 = STATUS.unpack(raw)
         s = cls(*fields)
-        require(protocol == 1 and not r1 and not r2 and s.state <= FAILED
+        require(protocol == 1 and r1 in (0, 2, 3) and not r2 and s.state <= FAILED
                 and s.error < len(ERRORS) and (s.state == FAILED) == bool(s.error)
                 and s.slot in (16, 17)
-                and s.valid <= 1 and s.dev <= 1 and s.processed <= s.total <= SLOT_BYTES,
+                and s.valid <= 1 and s.dev <= 2 and s.processed <= s.total <= SLOT_BYTES,
                 "invalid_status")
         return s
 
@@ -83,11 +83,13 @@ class Status:
 
 def image_metadata(image):
     version = ota.image_version(image)
-    require(re.fullmatch(r"(?:(?:0|[1-9][0-9]*)\.){2}(?:0|[1-9][0-9]*)(?:-dev-no-pd)?", version),
-            "unsupported_build")
+    try:
+        kind = ota.board_type(version)
+    except RuntimeError as error:
+        raise Failure("unsupported_build") from error
     elf = image[176:208]
     require(len(image) <= SLOT_BYTES and elf not in (bytes(32), b"\xff" * 32), "bad_image")
-    return version.endswith("-dev-no-pd"), elf
+    return {"lamp": 0, "dev": 1, "app-test": 2}[kind], elf
 
 
 class Upload:
@@ -234,7 +236,7 @@ class Upload:
         require(dev == self.dev, "package_build_mismatch")
         require(self.target != self.current, "identical_elf")
         self.size = len(image)
-        self.report.update({"image_bytes": self.size, "dev_no_pd": dev})
+        self.report.update({"image_bytes": self.size, "dev_no_pd": dev == 1, "app_test": dev == 2})
         self.report["stage"] = "probe"
         try:
             with self.phone_factory() as phone:

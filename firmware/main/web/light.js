@@ -241,7 +241,8 @@ function updateSupply(info,copy) {
 }
 
 function showLights(details=false) {
-    render(details?"supply-page":"lights",details?supplyDetails():lightControls());
+    const test=state.app_test?notice("warn","App 测试板","供电和灯光输出均为模拟值。"):"";
+    render(details?"supply-page":"lights",test+(details?supplyDetails():lightControls()));
     let last, previousNote;
     const client=createLightClient({
         read:()=>api("light",undefined,4000),

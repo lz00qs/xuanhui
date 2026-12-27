@@ -248,6 +248,9 @@ static esp_err_t status_get(httpd_req_t *r)
     cJSON_AddBoolToObject(o, "pair_mode", network_pair_state() != XH_PAIR_IDLE);
     cJSON_AddBoolToObject(o, "pair_ap", network_pair_ap());
     cJSON_AddBoolToObject(o, "setup_allowed", network_setup_allowed());
+#ifdef XH_APP_TEST
+    cJSON_AddBoolToObject(o, "app_test", true);
+#endif
 #ifdef XH_DEV_BOARD
     cJSON_AddBoolToObject(o, "dev_board", true);
 #else

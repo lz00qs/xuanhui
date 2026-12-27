@@ -30,7 +30,7 @@ def check(condition, why):
 # macOS may expose the LAN ARP table only to the system Python. Let that
 # process verify MAC and handle Keychain. Use anonymous pipes for the short
 # lived session, never argv, environment variables or a credentials file.
-def run_controller(python):
+def run_controller(python, app_test):
     request, write = os.pipe()
     with os.fdopen(request) as commands, subprocess.Popen(
         [python, "-Bu", __file__, *sys.argv[3:], "--control-fd", str(write)],
@@ -39,7 +39,7 @@ def run_controller(python):
         os.close(write)
         for command in commands:
             if command.strip() == "login":
-                h = Hub()
+                h = Hub(app_test=app_test)
                 h.login()
                 proc.stdin.write(json.dumps([h.boot, h.token]) + "\n")
             elif command.strip() == "reconnect" and "--reconnect" in sys.argv:
@@ -66,10 +66,17 @@ def update_firmware():
 
 
 class Hub:
-    def __init__(self, control=None):
+    def __init__(self, control=None, app_test=None):
         self.control = control
-        d = json.loads(ota.DEVICE.read_text())
-        self.ip, self.mac, self.token = d["ip"], d["mac"], ""
+        self.token = ""
+        self.fixture_id = None
+        self.unicast = False
+        if app_test:
+            d = ota.fixture_binding(*app_test)
+            self.fixture_id = app_test[1]
+        else:
+            d = json.loads(ota.DEVICE.read_text())
+        self.ip, self.mac = d["ip"], d["mac"]
 
     def api(self, path, body=None):
         return ota.api(self.ip, path, body, self.token)
@@ -77,9 +84,14 @@ class Hub:
     def login(self):
         self.token = ""
         status = self.api("status")
+        if self.fixture_id:
+            check(status.get("app_test") is True and status["device_id"] == self.fixture_id and
+                  ota.board_type(status["version"]) == "app-test", "wrong App test fixture")
+        else:
+            check(re.fullmatch(r"\d+\.\d+(?:\.\d+)?", status["version"]), "wrong device version")
         check(self.ip == status["ip"] and
               status["project"] == "xuanhui-hub" and status["model"] == XH_MODEL and
-              re.fullmatch(r"\d+\.\d+(?:\.\d+)?", status["version"]) and status["valid"] and
+              status["valid"] and
               status["configured"] and not status["connecting"], "wrong device, version or network")
         self.revision = status["version"]
         self.serial = self.mac.replace(":", "").lower()
@@ -92,7 +104,11 @@ class Hub:
             check(status["boot"] == verified, "verified boot changed")
         else:
             check(ota.mac_at(self.ip) == self.mac, "MAC mismatch")
-            self.token = ota.api(self.ip, "login", {"password": ota.keychain(self.mac, False)}, timeout=15)["token"]
+            if self.fixture_id:
+                password = ota.fixture_password()
+            else:
+                password = ota.keychain(self.mac, False)
+            self.token = ota.api(self.ip, "login", {"password": password}, timeout=15)["token"]
         current = self.api("status")
         check(current["authenticated"] and current["boot"] == status["boot"], "session changed")
         self.boot = status["boot"]
@@ -157,39 +173,45 @@ class Hub:
 async def discover(h, info):
     from aiohomekit.characteristic_cache import CharacteristicCacheMemory
     from aiohomekit.controller.ip.controller import IpController
-    from aiohomekit.zeroconf import HAP_TYPE_TCP, ZeroconfServiceListener
+    from aiohomekit.controller.ip.discovery import IpDiscovery
+    from aiohomekit.zeroconf import HAP_TYPE_TCP, HomeKitService, ZeroconfServiceListener
     from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
-    from zeroconf import IPVersion
+    from zeroconf import DNSQuestionType, IPVersion
 
     # A fresh cache on each check, so rediscovery cannot pass on stale TXT.
-    zc = AsyncZeroconf(ip_version=IPVersion.V4Only)
+    zc = AsyncZeroconf(ip_version=IPVersion.V4Only, unicast=h.unicast)
     browser = AsyncServiceBrowser(zc.zeroconf, HAP_TYPE_TCP, listener=ZeroconfServiceListener())
     c = IpController(CharacteristicCacheMemory(), zc)
     await c.async_start()
     try:
-        d = await c.async_find(info["id"], timeout=15)
+        query = {"addr": h.ip, "question_type": DNSQuestionType.QU} if h.unicast else {}
+        service = AsyncServiceInfo(HAP_TYPE_TCP, info["instance"] + "." + HAP_TYPE_TCP)
+        if h.unicast:
+            check(await service.async_request(zc.zeroconf, 5000, **query), "direct HAP lookup failed")
+            d = IpDiscovery(c, HomeKitService.from_service_info(service))
+        else:
+            d = await c.async_find(info["id"], timeout=15)
         s = d.description
-        check(info["name"] == h.name and info["language"] == h.language and
+        check(s.id.lower() == info["id"].lower() and info["name"] == h.name and info["language"] == h.language and
               info["manufacturer"] == XH_MANUFACTURER and 1 <= s.config_num <= 65535 and
               s.name == info["instance"] == h.instance and s.model == info["model"] == XH_MODEL and
               s.address == h.ip and s.port == 5556 and
               int(s.category) == 5 and int(s.status_flags) == int(not info["paired"]),
               "discovery did not match bound device")
-        service = AsyncServiceInfo(HAP_TYPE_TCP, s.name + "." + HAP_TYPE_TCP)
-        check(await service.async_request(zc.zeroconf, 3000) and
+        check((h.unicast or await service.async_request(zc.zeroconf, 3000)) and
               service.server == h.hostname + "." and h.ip in service.parsed_addresses() and
               service.properties.get(b"md") == XH_MODEL.encode() and
               service.properties.get(b"id") == info["id"].encode(), "HAP mDNS or TXT mismatch")
         web_type = "_http._tcp.local."
         web = AsyncServiceInfo(web_type, s.name + "." + web_type)
-        check(await web.async_request(zc.zeroconf, 3000) and web.port == 80 and
+        check(await web.async_request(zc.zeroconf, 3000, **query) and web.port == 80 and
               h.ip in web.parsed_addresses() and web.server == service.server and
               web.properties.get(b"model") == XH_MODEL.encode() and
               web.properties.get(b"path") == b"/", "Web mDNS mismatch")
         if not info["paired"]:
             expected = hashlib.sha512((info["payload"][-4:] + info["id"]).encode()).digest()[:4]
             check(service.properties[b"sh"] == base64.b64encode(expected), "setup hash mismatch")
-        print("PASS mDNS _http._tcp", web.port, "_hap._tcp", s.port,
+        print("PASS", "unicast DNS-SD" if h.unicast else "mDNS", "_http._tcp", web.port, "_hap._tcp", s.port,
               "c#", s.config_num, "sf", int(s.status_flags))
         yield c, d
     finally:
@@ -405,6 +427,7 @@ async def verify(h, args):
                       "seconds, free heap min/max", min(free), max(free))
                 h.report()
         finally:
+            closed = False
             try:
                 if h.token:
                     h.light({"on":False, **original})
@@ -417,6 +440,10 @@ async def verify(h, args):
                 bindings = await p.list_pairings()
                 check([b["pairingId"] for b in bindings] == [own], "controller set changed, cleanup stopped")
                 if args.unpair:
+                    # Stop aiohomekit's automatic reconnect before the admin
+                    # endpoint revokes this controller and reboots the board.
+                    await p.close()
+                    closed = True
                     check(h.api("homekit")["controllers"] == 1, "unexpected binding")
                     check(h.api("homekit", {"unpair":True, "confirm":True})["restarting"], "unpair failed")
                     old = h.boot
@@ -428,7 +455,8 @@ async def verify(h, args):
                     await p.remove_pairing(own)
                 print("PASS test controller removed")
             finally:
-                await p.close()
+                if not closed:
+                    await p.close()
     await asyncio.sleep(1.5)
     after = credentials(h)
     check(info["code"] == after["code"] and info["payload"] == after["payload"], "setup changed")
@@ -439,9 +467,11 @@ async def verify(h, args):
 
 
 def main():
-    if sys.argv[1:2] == ["--controller-python"]:
-        run_controller(sys.argv[2])
+    separate = sys.argv[1:2] == ["--controller-python"]
     parser = argparse.ArgumentParser()
+    parser.add_argument("--app-test", nargs=2, metavar=("IP", "ID"),
+                        help="use an App test board verified by UART identity instead of the saved OTA target")
+    parser.add_argument("--unicast", action="store_true", help="query the App test board directly, skip multicast discovery")
     parser.add_argument("--control-fd", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--toggle", action="store_true")
     parser.add_argument("--discover", action="store_true", help="check mDNS, also works alone on paired devices")
@@ -452,13 +482,20 @@ def main():
     parser.add_argument("--reconnect", action="store_true", help="try a nonexistent SSID, verify fallback")
     parser.add_argument("--hold", type=int, default=0, help="seconds of concurrent HAP and Web reads")
     parser.add_argument("--unpair", action="store_true", help="use Web unpair and safe reboot for cleanup")
-    args = parser.parse_args()
+    args = parser.parse_args(sys.argv[3:] if separate else None)
+    if args.unicast and not args.app_test:
+        parser.error("--unicast requires --app-test")
+    if args.app_test and args.ota:
+        parser.error("use the App test packages for OTA, not the saved lamp target")
     if args.hold < 0:
         parser.error("--hold must be nonnegative")
     if not args.pair and (args.light or args.ota or args.unpair or args.reconnect or args.hold):
         parser.error("these tests require --pair")
+    if separate:
+        run_controller(sys.argv[2], args.app_test)
     logging.disable(logging.CRITICAL)
-    h = Hub(args.control_fd)
+    h = Hub(args.control_fd, args.app_test)
+    h.unicast = args.unicast
     h.login()
     try:
         if args.expect_language:

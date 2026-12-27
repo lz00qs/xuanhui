@@ -53,7 +53,7 @@
 - `boot`：本次启动的唯一随机标识（用于区分是否发生重启）
 - `slot` / `target` / `capacity` / `valid`：当前运行分区、备用 OTA 分区、单槽容量（字节）与镜像确认状态
 
-新版默认固件和 CH340 空载版还提供下列字段。管理员身份与 Wi-Fi 配置分开保存，客户端应分别检查 `admin_set` 和 `configured`。
+新版默认固件、CH340 空载版和 [App 测试板](../firmware/README.md#ch340-app-测试板)还提供下列字段。管理员身份与 Wi-Fi 配置分开保存，客户端应分别检查 `admin_set` 和 `configured`。
 
 | 字段 | 可见范围 | 含义 |
 | --- | --- | --- |
@@ -62,7 +62,8 @@
 | `instance_name` | 登录 | HomeKit 配件名和 Bonjour 的 `_http._tcp`、`_hap._tcp` 实例名。完整设备名称后加一个 ASCII 空格和 Wi-Fi STA MAC 后四位（大写十六进制），如 `书房灯 EEFF` |
 | `ble_name` | 登录 | 蓝牙 GAP 名称和广播扫描响应名称。取设备名称开头 24 个 UTF-8 字节内的完整字符，再加同一后缀，总长不超过 29 字节 |
 | `signed_ota` | 公开 | `true` 表示支持局域网与蓝牙共用的签名包。旧设备可能缺少该字段 |
-| `dev_board` | 公开 | `true` 表示 CH340 空载版，`false` 表示标准版。仅标明固件板型 |
+| `dev_board` | 公开 | 仅 CH340 空载版为 `true`。标准版和 App 测试板均为 `false` |
+| `app_test` | 公开 | 仅 App 测试板返回 `true`，其余构建省略。客户端应同时校验版本后缀和两个板型标记 |
 | `admin_set` / `authenticated` | 公开 | 已设置管理员密码 / 此次请求携带有效会话 |
 | `configured` / `connecting` / `recovery_ap` | 公开 | 已保存 Wi-Fi 配置 / 正在连接 / 维护热点已开启 |
 | `pair_mode` / `pair_ap` | 公开 | 配对窗口已开启 / 临时热点在窗口内可用。通过 `/api/ble` 启动配对时 `pair_mode=true`、`pair_ap=false`。SW2 同意后两者均为 `false`，请通过 `GET /api/ble` 的 `securing` 判断加密绑定是否仍在进行 |
@@ -106,7 +107,7 @@
 | `01` | 镜像长度 4 B（小端）、原始镜像 SHA-256 32 B、对前 37 B 的 Ed25519 签名 64 B、原始 ESP 应用镜像 | 标准 `.xhota`。设备始终验证签名和摘要，失败时拒绝整个请求 |
 | `E9` | ESP 应用镜像剩余字节 | 原始 `.bin`。新版默认及 CH340 固件仅在 `developer=true` 时接受 |
 
-分区容量 `capacity` 按原始镜像计算，签名包可额外包含 101 B 包头。两种格式均检查 ESP32-C3、项目名 `xuanhui-hub`、板型和镜像完整性。默认版接受 `X.Y.Z`，空载版接受 `X.Y.Z-dev-no-pd`。格式、签名、摘要或板型错误返回 `400`，超出容量返回 `413`。独立台架和 BLE 实验固件保留各自原有的 LAN 镜像流程。
+分区容量 `capacity` 按原始镜像计算，签名包可额外包含 101 B 包头。两种格式均检查 ESP32-C3、项目名 `xuanhui-hub`、板型和镜像完整性。默认版接受 `X.Y.Z`，空载版接受 `X.Y.Z-dev-no-pd`，App 测试板接受 `X.Y.Z-app-test-a`、`-b`、`-r`，三种板型不得混刷。格式、签名、摘要或板型错误返回 `400`，超出容量返回 `413`。独立台架和 BLE 实验固件保留各自原有的 LAN 镜像流程。
 
 开始升级前须结束配对、完成或取消加密绑定，并等待临时热点关闭。热点尚未停用、正在清除本地绑定或正在换网时，升级请求可能返回 `409`。固件从进入上传处理开始计时，含包头在内的请求体须在 **10 分钟内**收齐。分片不会延长时限。传输中断或接收超时返回 `408`，保留原启动分区。
 
@@ -131,6 +132,7 @@
 | `boot` / `version` | 启动标识与本次启动的目标版本号（按键、网页、HomeKit 与 BLE 共用递增） |
 | `pending` / `fading` | 控制任务是否尚未采纳最新目标、当前是否处于渐变过程中 |
 | `output.applied_version` / `output.sample_ms` | 控制任务上次采纳的版本号与开机毫秒时间戳 |
+| `output.source` | `gpio_ledc` 表示硬件读数，`simulated` 表示 App 测试板的虚拟寄存器，采样过期返回 `unknown`。测试板的 `power` 和 `/api/pd` 也来自模拟输入 |
 | `output.state` / `output.en` / `output.active` | 当前输出状态、EN 读回与有效亮灯状态（EN 高且至少一路非零计数） |
 | `output.warm_count` / `output.cool_count` / `output.period` | 当前周期 LEDC 暖/冷寄存器回读值与周期（8192） |
 | `power.protocol` / `power.pd_state` | 协商协议与 CH224Q 证据等级（`inferred`、`ambiguous`、`unproven` 等） |

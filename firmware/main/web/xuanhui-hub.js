@@ -484,7 +484,8 @@ async function confirmLampOff(boot) {
         }
         if (view.boot!==boot || view.on!==false) return false;
         const out=view.output;
-        if (view.pending===false && view.fading===false && out?.source==="gpio_ledc" &&
+        const source=state.app_test===true?"simulated":"gpio_ledc";
+        if (view.pending===false && view.fading===false && out?.source===source &&
             out.applied_version===view.version && out.en===false && out.active===false &&
             out.warm_count===0 && out.cool_count===0) return true;
         await delay(100);
@@ -579,7 +580,10 @@ async function inspectFirmware(next) {
         project!==projectId || project!==state.project || state.model!==deviceModel ||
         !/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,30}$/.test(version))
         throw new Error("请选择 xuanhui-hub-v<版本> 对应的 ESP32-C3 应用固件。");
-    if (state.signed_ota && (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-dev-no-pd)?$/.test(version) ||
+    if (version.includes("-app-test-") !== (state.app_test===true) ||
+        (state.app_test && !state.signed_ota))
+        throw new Error("App 测试固件仅适用于 App 测试板。");
+    if (state.signed_ota && (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-dev-no-pd|-app-test-[abr])?$/.test(version) ||
         version.endsWith("-dev-no-pd")!==state.dev_board))
         throw new Error(state.dev_board?"请选择版本以 -dev-no-pd 结尾的开发板固件。":
             "请选择正式版固件。");
@@ -601,6 +605,8 @@ function showFirmware() {
     render("ota",section("固件更新")+firmwareReadout()+
         `<div class="group"><button class="filebox" type="button" id="picker">${icon(selected?"file":"upload")}<span class="copy"><strong>${enc(file?.name || "未选择固件文件")}</strong><small>${selected?enc(imageVersion)+" · "+(file.size/1024).toFixed(1)+" KiB":"ESP32-C3 应用镜像，最大 "+Math.floor(state.capacity/1024)+" KiB"}</small></span></button><small>${selected?"目标分区："+enc(state.target):hint}</small><input type="file" id="file" accept="${accept}" hidden></div>`+
         (unsigned?notice("warn","即将安装未签名的 .bin 固件","请确认文件来源可信。"):"")+
+        (selected && imageVersion.endsWith("-app-test-r")?
+            notice("warn","回滚测试包","写入后会故意触发启动失败，预期自动恢复当前固件。"):"")+
         (selected?notice("warn","更新期间请保持设备供电","设备会先关灯，再写入备用分区并重启。"):"")+
         `<div class="actions">${btn("choose",selected?"更换固件":"选择 "+(signed?".xhota":".bin"))}${btn("install","安装并重启",selected?"primary":"")}</div>`);
     const input=byId("file");

@@ -96,13 +96,18 @@ static bool output_fields(cJSON *root, const light_view_t *v, bool fresh)
 {
     const power_report_t *p = &v->output;
     bool lit = p->feedback.en && (p->feedback.warm || p->feedback.cool);
+#ifdef XH_APP_TEST
+    const char *source = "simulated";
+#else
+    const char *source = "gpio_ledc";
+#endif
     cJSON *o = field(root, "output", cJSON_CreateObject());
     return o && field(o, "applied_version", cJSON_CreateNumber(v->applied_version)) &&
            field(o, "sample_ms", cJSON_CreateNumber(p->updated_ms)) &&
            field(o, "fixture", cJSON_CreateBool(v->fixture)) &&
            field(o, "state", cJSON_CreateString(fresh || p->state == POWER_BOARD_FAULT ?
                                                power_state_name(p->state) : "unavailable")) &&
-           field(o, "source", cJSON_CreateString(fresh ? "gpio_ledc" : "unknown")) &&
+           field(o, "source", cJSON_CreateString(fresh ? source : "unknown")) &&
            field(o, "en", fresh ? cJSON_CreateBool(p->feedback.en) : cJSON_CreateNull()) &&
            field(o, "active", fresh ? cJSON_CreateBool(lit) : cJSON_CreateNull()) &&
            number(o, "warm_count", fresh, p->feedback.warm) &&

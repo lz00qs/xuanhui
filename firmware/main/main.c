@@ -1,4 +1,7 @@
 #include "board.h"
+#ifdef XH_APP_TEST
+#include "app-test.h"
+#endif
 #include "identity.h"
 #ifndef XH_LOAD_BENCH
 #include "homekit.h"
@@ -139,9 +142,19 @@ void app_main(void)
     }
 #endif
     if (pending) {
+#ifdef XH_APP_TEST_ROLLBACK
+        // Exercise the bootloader's real rollback path only after OTA.
+        if (esp_ota_check_rollback_is_possible()) {
+            ESP_LOGW("xh_test", "Injecting failure before confirming the new image");
+            board_err = ESP_FAIL;
+        }
+#endif
         if (board_err != ESP_OK) reject_pending_image(board_err);
         else ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
     }
+#ifdef XH_APP_TEST
+    app_test_console_start();
+#endif
     if (buttons_ready && !control_started) wait_control_restart();
 #ifndef XH_LOAD_BENCH
     if (board_err == ESP_OK) homekit_start();

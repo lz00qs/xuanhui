@@ -19,6 +19,7 @@ done
 # 生产 BLE 客户端与双端验收逻辑（Python 3.11+，无需蓝牙或 ADB）
 python3 -B -m unittest discover -s tests/ble
 python3 -B -m unittest discover -s tests/ble/android
+python -B -m unittest discover -s tests/app-test
 python -B tests/ota/test-ble-sign.py build/xuanhui-hub.bin
 
 # 2. Web 前端逻辑与无头浏览器测试（支持 --mobile-only / --desktop-only / --skip-ota）
@@ -40,9 +41,10 @@ python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.
 
 | 目录 | 主机命令 | ASan/UBSan | 覆盖内容 |
 | --- | --- | :---: | --- |
+| `app-test/` | `sh tests/app-test/run.sh` | 支持 | UART 帧边界、按键时长、十种虚拟供电输入、真实功率控制算法、PWM/PDM 回读与故障锁定 |
 | `ble/` | `sh tests/ble/run.sh` | 支持 | 以 ESP-IDF 6.1 的 NimBLE 头文件运行 GATT/GAP 回调，模拟 GAP 与广播名在线更新及失败重试、限时授权、名额预留、身份延迟解析、身份地址关联的系统名称和备注、绑定列表和逐台删除、存储失败、双订阅、拥塞补发、断开超时与协议栈重置、冷启动、两侧绑定记录及 Flash 一致性 |
 | `board/` | `sh tests/board/run.sh` | 支持 | GPIO/LEDC 安全初值、GPIO6 开漏约束、占空比越界拒绝、PDM 跨周期重采与故障锁存、BOOT/拨轮映射与去抖 |
-| `ble-ota/` | `sh tests/ble-ota/run.sh` | 支持 | 在正式与空载两种配置下执行 Ed25519 和 SHA-256，模拟 Flash、队列与启动槽，验证拒签、开发者模式 BIN 准入、LAN 与 BLE 接收总时限、异常退出和提交边界 |
+| `ble-ota/` | `sh tests/ble-ota/run.sh` | 支持 | 在正式、空载与 App 测试板三种配置下执行 Ed25519 和 SHA-256，模拟 Flash、队列与启动槽，验证拒签、开发者模式 BIN 准入、LAN 与 BLE 接收总时限、异常退出和提交边界 |
 | `network/` | `sh tests/network/run.sh` | 支持 | 设备标识、名称校验与 NVS 读写失败、网络记录损坏、驱动启停失败与恢复、首次配网、管理员开启蓝牙配对、窗口与 OTA 互斥、本地清理和复位停机 |
 | `pd/` | `sh tests/pd/run.sh` | 支持 | CH224Q 能力帧与 CRC-32 解析、3 A / ≥ 30 W 选档策略、证据等级与 I²C 退避恢复，切档前关断超时后的重新采样与确认。验证空载版可独立于 CH224Q 驱动运行，无 PD 请求和供电预算 |
 | `power/` | `sh tests/power/run.sh` | 支持 | 功率预算、10 万组浮点对照、同比限亮、错相防重叠、降档即时压低与滞回恢复 |
@@ -62,6 +64,40 @@ python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.
 ## 二、实机验收指南
 
 多数实机脚本依赖先在 `firmware/` 目录通过 `./ota.py --setup <设备IP>` 绑定目标设备（见[烧录与 OTA 教程](../../README.md#三固件编译与烧录教程)）。管理员会话最多保留 4 个，新登录可能使最久未使用的会话失效。
+
+### CH340 App 测试板
+
+按[构建与操作说明](../README.md#ch340-app-测试板)准备专用裸板。保持串口会话，依次验证 `pair` 后拒绝与同意、手机或桌面端添加设备、管理员设置、功率设置、BLE 控灯、配网和自动重连。关灯后运行 `smoke`。使用 24 W / 0.8 W 配置时，调至 100% 再切 `pd low`，核对 16200 mW 预算和 `pwm_cap` 限制。`pd none` 应关闭虚拟输出。恢复 `pd 15` 后用 `fault` 检查锁定，`restart` 重启并核对管理员、功率、绑定和关灯状态。
+
+从串口读取 `IP` 和 `ID`，无需改动 `./ota.py --setup` 保存的正式灯具。以下电脑端 LAN 脚本在 macOS 上通过系统 ARP 表核对测试板身份并提示输入管理员密码。如果虚拟环境无法读取 ARP 表，使用 `/usr/bin/python3` 启动脚本。选与当前运行镜像不同的 `GOOD`，先关灯。`contract` 测试错误包和中断，`no-lamp` 会写入并验证新槽，`rollback` 会写入 R 并核对回退。另可在开灯时运行 `lit-interrupt` 检查中断后的灯光状态。不要并行执行多条升级。
+
+```sh
+GOOD="build/app-test/ota/xuanhui-hub-v$(cat ../VERSION)-app-test-b.xhota"
+ROLLBACK="build/app-test/ota/xuanhui-hub-v$(cat ../VERSION)-app-test-r.xhota"
+python -B tests/ota/verify.py contract "$GOOD" --app-test "$IP" "$ID"
+python -B tests/ota/verify.py no-lamp "$GOOD" --app-test "$IP" "$ID"
+python -B tests/ota/verify.py rollback "$ROLLBACK" --app-test "$IP" "$ID"
+```
+
+按 [HomeKit 测试](#homekit-实机发现与配对测试)准备 `controller`。以下命令使用真实 HAP 控制器临时配对、控灯、重连，最后移除本次配对。组播不可靠时可加 `--unicast` 向指定测试板发定向 DNS-SD 查询，此结果只能证明定向发现与 HAP 通信，不能计入组播发现通过。
+
+```sh
+python -B tests/homekit/device.py --controller-python "$controller" --app-test "$IP" "$ID" --pair --light --hold 8
+```
+
+加 `--reconnect` 可模拟一次连接不存在的网络，检查原 Wi-Fi 和临时配对能否恢复。加 `--unpair` 会在确认只有本次临时控制器后调用设备端解除配对并重启，重启后需重新登录。仅在专用测试板上组合使用这些参数。
+
+**2026-12-27 裸板实测**　ESP32-C3、4 MiB Flash、CH340，Android 17 真机与 macOS。未装 SW1、SW2、CH224Q 或灯板。以下按实际信号来源区分覆盖范围。
+
+| 验收项目 | 结果 |
+| --- | --- |
+| 实际配对和持久化 | 通过串口模拟按键，验证拒绝申请、Android 系统绑定、BLE 管理员设置、Wi-Fi 扫描与配网、重启重连。恢复出厂实测清除两条旧绑定、Wi-Fi 与管理员，随后重新绑定并配置 |
+| 虚拟供电和输出 | 满亮 24 W、待机 0.8 W。十种供电输入自检通过。100%、3170 K 下 `pd low` 的预算 16200 mW，暖冷回读 3684 / 1752，合计不超过 5437。`pd none` 时 EN 和两路输出归零。`fault` 锁定后实测 SW1 模拟重启，配置保留且保持关灯 |
+| 实际 OTA | 手机 BLE 升至 A（ELF 前缀 `0551f3dfd4`），LAN 升至 B（`d5aaed85e2`）。R 写入后回到 B，App 提示已回滚，串口 `other_invalid=1`。核对了完整 ELF 哈希。错误签名、板型不符、损坏包和中断上传均未切换启动槽 |
+| 实际网络与 HAP | 早期出现手机到板端邻居解析失败、组播漏扫。重启后 Android 连续三次扫描找到测试板，电脑通过常规 mDNS 和定向 DNS-SD 验证服务。`aiohomekit` 实测配对、调光、订阅、加密重连、24 秒并发读取和移除临时控制器。手机页面与外部配对状态同步 |
+| 异常恢复 | 电脑再次验证 Wi-Fi OTA、重复上传拒绝和 R 回退，最后恢复 A、B 两个正常镜像。模拟换网失败后约 5 秒恢复原网络、会话和 HAP 配对。设备端解除临时配对、重启后控制器计数为零，设置码和灯光预设保留 |
+
+未测真实 PD 协商、输入功率、电气保护、PWM 波形、发光和机械按键。本次控制器为 `aiohomekit`，未使用 iPhone 真机或 Apple「家庭」。网络恢复后的结果不能排除其他网络下的发现问题。
 
 ### 首次认领与设备管理
 

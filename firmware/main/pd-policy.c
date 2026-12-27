@@ -22,7 +22,7 @@ static uint32_t le32(const uint8_t *p)
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static uint32_t crc32(const uint8_t *p, size_t length)
+uint32_t pd_crc32(const uint8_t *p, size_t length)
 {
     uint32_t crc = UINT32_MAX;
     while (length--) {
@@ -42,7 +42,7 @@ bool pd_decode(const uint8_t *data, size_t length, pd_caps_t *out)
     unsigned n = (data[1] >> 4) & 7;
     size_t end = 2 + 4 * n;
     if ((data[1] & 0x81) != 1 || (data[0] & 31) != 1 || (data[0] >> 6) == 3 ||
-        !n || length < end + 4 || le32(data + end) != crc32(data, end)) return false;
+        !n || length < end + 4 || le32(data + end) != pd_crc32(data, end)) return false;
 
     pd_caps_t caps = {.count = n};
     uint16_t last_mv = 0;

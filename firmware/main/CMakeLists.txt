@@ -1,4 +1,5 @@
 idf_build_get_property(XH_DEV_BOARD XH_DEV_BOARD)
+idf_build_get_property(XH_APP_TEST XH_APP_TEST)
 idf_build_get_property(XH_LOAD_BENCH XH_LOAD_BENCH)
 idf_build_get_property(XH_BLE_LAB XH_BLE_LAB)
 idf_build_get_property(XH_SCAN_DIAG XH_SCAN_DIAG)
@@ -11,25 +12,41 @@ if(XH_SCAN_USB)
     set(scan_usb_dep esp_driver_usb_serial_jtag http_parser lwip)
 endif()
 
-idf_component_register(SRCS "main.c" "board.c" "network.c" "wifi-scan.c" "web.c" "ota.c"
+if(NOT XH_APP_TEST STREQUAL "off")
+    set(uart_dep esp_driver_uart)
+endif()
+
+idf_component_register(SRCS "main.c" "network.c" "wifi-scan.c" "web.c" "ota.c"
                             "pd-policy.c" "pd.c" "wheel.c" "light-api.c"
                             "settings-policy.c" "settings-store.c" "settings.c"
                             "power-policy.c" "power-control.c" "power-selftest.c" "power.c" "light.c"
     PRIV_REQUIRES app_update esp_http_server esp_wifi esp_netif esp_event nvs_flash
                   esp_driver_gpio esp_driver_ledc esp_driver_i2c esp_timer mbedtls
-                  espressif__cjson espressif__mdns ${full_deps} ${scan_usb_dep})
+                  espressif__cjson espressif__mdns ${full_deps} ${scan_usb_dep} ${uart_dep})
 
-if(XH_DEV_BOARD)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_DEV_BOARD=1)
+if(NOT XH_APP_TEST STREQUAL "off")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_APP_TEST=1)
+    if(XH_APP_TEST STREQUAL "r")
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_APP_TEST_ROLLBACK=1)
+    endif()
+    target_sources(${COMPONENT_LIB} PRIVATE "app-test-board.c" "app-test-console.c")
 else()
-    target_sources(${COMPONENT_LIB} PRIVATE "ch224q.c")
+    target_sources(${COMPONENT_LIB} PRIVATE "board.c")
+    if(XH_DEV_BOARD)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_DEV_BOARD=1)
+    else()
+        target_sources(${COMPONENT_LIB} PRIVATE "ch224q.c")
+    endif()
+    if(NOT XH_LOAD_BENCH)
+        target_sources(${COMPONENT_LIB} PRIVATE "pdm-ledc.c")
+    endif()
 endif()
 
 if(XH_LOAD_BENCH)
     target_sources(${COMPONENT_LIB} PRIVATE "bench.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE XH_LOAD_BENCH=1)
 else()
-    target_sources(${COMPONENT_LIB} PRIVATE "lamp-control.c" "pdm-ledc.c"
+    target_sources(${COMPONENT_LIB} PRIVATE "lamp-control.c"
                    "homekit-policy.c" "homekit-store.c" "homekit.c")
 endif()
 if(NOT XH_BLE_LAB STREQUAL "off")

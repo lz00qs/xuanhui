@@ -165,23 +165,34 @@ def main():
     parser.add_argument("case", choices=("contract", "lit-interrupt", "rollback", "no-lamp"),
                         help="no-lamp requires the operator to physically disconnect the lamp board before running")
     parser.add_argument("image", type=Path, help="signed .xhota or built app .bin with its matching signed package")
+    parser.add_argument("--app-test", nargs=2, metavar=("IP", "ID"),
+                        help="use the dedicated UART test board instead of the saved lamp")
     args = parser.parse_args()
     source = args.image.read_bytes()
     package = source if source[:1] == b"\x01" else ota.signed_package(args.image, source)
     image = ota.signed_image(package)
-    require(len(image) > 8192 and ota.image_version(image), "invalid XuanHui image")
-    bound = json.loads(ota.DEVICE.read_text())
+    require(len(image) > 8192, "invalid XuanHui image")
+    version = ota.image_version(image)
+    bound = ota.fixture_binding(*args.app_test) if args.app_test else json.loads(ota.DEVICE.read_text())
     ip = bound["ip"]
     boot = ota.api(ip, "status")
     require(boot["configured"] and boot["valid"] and not boot["connecting"] and
             len(image) <= boot["capacity"] and ota.mac_at(ip) == bound["mac"], "Hub binding or slot mismatch")
-    password = ota.keychain(bound["mac"], False)
+    if args.app_test:
+        require(boot.get("app_test") is True and boot["device_id"] == args.app_test[1]
+                and ota.matches_board(boot, version), "wrong App test fixture or image")
+        require((args.case == "rollback") == version.endswith("-app-test-r"),
+                "the rollback case requires the R image, all other cases require A or B")
+        password = ota.fixture_password()
+    else:
+        require(not boot.get("app_test"), "use --app-test with the UART identity")
+        password = ota.keychain(bound["mac"], False)
     token = ota.api(ip, "login", {"password": password}, timeout=15)["token"]
     try:
         current = ota.api(ip, "status", token=token)
         require(current.get("authenticated") and current["boot"] == boot["boot"]
                 and current.get("signed_ota") is True
-                and current.get("dev_board") is ota.board_type(ota.image_version(image)),
+                and ota.matches_board(current, version),
                 "device changed, board mismatch or signed OTA unavailable")
         boot = current
         if args.case == "rollback":

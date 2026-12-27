@@ -17,7 +17,9 @@ enum { OWNER = 7, OTHER = 3, COMMIT = 2, CANCEL = 3, HANDLE = 42 };
 enum { STARTING = 1, RECEIVING, VERIFYING, ACCEPTED, FAILED };
 enum trial { BAD_SIG, PREPARE_FAIL, WRONG_CHIP, WRONG_PROJECT, WRONG_BUILD, BAD_VERSION,
              STOP, DROP, RESET, STALL, WRITE_FAIL, DAMAGED, END_FAIL, BOOT_FAIL, COMPLETE };
-#ifdef XH_DEV_BOARD
+#ifdef XH_APP_TEST
+enum { DEV = 2 };
+#elif defined(XH_DEV_BOARD)
 enum { DEV = 1 };
 #else
 enum { DEV = 0 };
@@ -109,7 +111,8 @@ _Noreturn void esp_restart(void)
 {
     assert(sim.test == COMPLETE && sim.delayed && sim.boots == 1 && xh_operation() == XH_UPDATING);
     assert(inspect(ACCEPTED, 0) == sizeof(image));
-    printf("PASS BLE OTA worker (%s, %s)\n", DEV ? "CH340" : "default", raw ? "BIN" : "signed");
+    printf("PASS BLE OTA worker (%s, %s)\n", DEV == 2 ? "App test" : DEV ? "CH340" : "default",
+           raw ? "BIN" : "signed");
     exit(0);
 }
 
@@ -191,8 +194,12 @@ static void run(enum trial test, unsigned error)
     sim.test = test;
     ota_header_t header = {.image = {.magic = ESP_IMAGE_HEADER_MAGIC, .chip_id = ESP_CHIP_ID_ESP32C3},
                            .app = {.magic_word = ESP_APP_DESC_MAGIC_WORD, .project_name = "xuanhui-hub"}};
-    bool dev = test == WRONG_BUILD ? !DEV : DEV;
-    strcpy(header.app.version, dev ? "1.2.3-dev-no-pd" : "1.2.3");
+    const char *const versions[] = {"1.2.3", "1.2.3-dev-no-pd", "1.2.3-app-test-b"};
+    for (unsigned i = 0; i < 3; ++i) {
+        strcpy(header.app.version, versions[i]);
+        assert(xh_ota_header_valid(&header) == (i == DEV));
+    }
+    strcpy(header.app.version, versions[test == WRONG_BUILD ? (DEV + 1) % 3 : DEV]);
     if (test == WRONG_CHIP) header.image.chip_id = ESP_CHIP_ID_ESP32;
     if (test == WRONG_PROJECT) strcpy(header.app.project_name, "xuanhui-ble-lab");
     if (test == BAD_VERSION) header.app.version[0] = 'v';

@@ -2,6 +2,7 @@
 """Build and deploy a XuanHui application over a trusted local network."""
 
 import argparse
+import getpass
 import hashlib
 import http.client
 import ipaddress
@@ -20,6 +21,7 @@ MODEL = "XH-HUB-01"
 IMAGE = ROOT / "build" / f"{PROJECT}.bin"
 LOAD_IMAGE = ROOT / "build-load" / IMAGE.name
 DEV_IMAGE = ROOT / "build" / "ch340" / IMAGE.name
+APP_TEST_IMAGE = ROOT / "build" / "app-test" / IMAGE.name
 KEYS = ROOT / ".ble-ota-keys"
 SERVICE = "com.xuanhui.hub.ota"
 NETWORK_ERRORS = (OSError, http.client.HTTPException)
@@ -39,7 +41,7 @@ def api(ip, path, body=None, token="", timeout=8):
         response = conn.getresponse()
         data = response.read(8192)
         if response.status == 401:
-            raise RuntimeError("登录失败或会话过期。管理密码已变更时请重新运行 --setup IP。")
+            raise RuntimeError("登录失败或会话过期。测试板请重新输入管理密码，已绑定灯具请用 --setup IP 更新密码。")
         if response.status != 200:
             if path == "bench" and response.status in (400, 409):
                 raise RuntimeError(f"测试请求被拒绝，{data[:200].decode('utf-8', errors='replace')}")
@@ -77,11 +79,13 @@ def keychain(mac, setup):
     return result.stdout.decode().removesuffix("\n")
 
 
-def build(load_bench=False, dev_board=False):
+def build(load_bench=False, dev_board=False, app_test=None):
     if load_bench:
         args, source = ["-B", "build-load", "-DXH_LOAD_BENCH=ON"], LOAD_IMAGE
     elif dev_board:
         args, source = ["-B", "build/ch340", "-DXH_DEV_BOARD=ON"], DEV_IMAGE
+    elif app_test:
+        args, source = ["-B", "build/app-test", f"-DXH_APP_TEST={app_test}"], APP_TEST_IMAGE
     else:
         args, source = [], IMAGE
     if shutil.which("idf.py"):
@@ -93,8 +97,10 @@ def build(load_bench=False, dev_board=False):
     subprocess.run(command, check=True, cwd=ROOT)
     image = source.read_bytes()
     version = image_version(image)
-    if (load_bench and not version.startswith("load-bench-")) or (
-            not load_bench and board_type(version) != dev_board):
+    expected = "app-test" if app_test else "dev" if dev_board else "lamp"
+    if ((load_bench and not version.startswith("load-bench-")) or
+            (not load_bench and board_type(version) != expected) or
+            (app_test and not version.endswith(f"-app-test-{app_test}"))):
         raise RuntimeError("镜像与指定的测试模式不符，已停止上传。")
     if package_path(source, version).read_bytes() != image:
         raise RuntimeError("OTA 包与本次构建不符，已停止上传。")
@@ -102,9 +108,26 @@ def build(load_bench=False, dev_board=False):
 
 
 def board_type(version):
-    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-dev-no-pd)?", version):
-        raise RuntimeError("固件版本无法识别为标准版或 CH340 空载开发版。")
-    return version.endswith("-dev-no-pd")
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}(?:-dev-no-pd|-app-test-[abr])?", version):
+        raise RuntimeError("固件版本无法识别为标准版、空载开发版或 App 测试版。")
+    return "app-test" if "-app-test-" in version else "dev" if version.endswith("-dev-no-pd") else "lamp"
+
+
+def matches_board(status, version):
+    kind = board_type(version)
+    return (status.get("dev_board") is (kind == "dev") and
+            status.get("app_test", False) is (kind == "app-test"))
+
+
+def fixture_binding(address, identity):
+    if not re.fullmatch(r"[0-9a-f]{12}", identity):
+        raise RuntimeError("请使用测试板串口返回的 12 位设备 ID。")
+    return {"ip": str(ipaddress.IPv4Address(address)),
+            "mac": ":".join(identity[i:i+2] for i in range(0, 12, 2))}
+
+
+def fixture_password():
+    return getpass.getpass("测试板管理密码：") if sys.stdin.isatty() else input()
 
 
 def image_version(image):
@@ -157,6 +180,15 @@ def signed_image(package):
     return image
 
 
+def signing_config(build):
+    # Use the configured IDF interpreter even when ./ota.py uses macOS Python.
+    cache = (build / "CMakeCache.txt").read_text()
+    python = re.search(r"^PYTHON:[^=]+=(.+)$", cache, re.M)
+    pinned = re.search(r"^XH_BLE_OTA_PUBLIC_KEY:[^=]+=(.+)$", cache, re.M)
+    return (python[1] if python else sys.executable,
+            Path(pinned[1]) if pinned else KEYS / "public.pem")
+
+
 def signed_package(source, image):
     package = package_path(source, image_version(image)).with_suffix(".xhota")
     if not package.is_file():
@@ -164,12 +196,8 @@ def signed_package(source, image):
     data = package.read_bytes()
     if signed_image(data) != image:
         raise RuntimeError("签名包与本次构建不符，已停止上传。")
-    # Use the configured IDF interpreter even when ./ota.py uses macOS Python.
-    cache = (source.parent / "CMakeCache.txt").read_text()
-    python = re.search(r"^PYTHON:[^=]+=(.+)$", cache, re.M)
-    pinned = re.search(r"^XH_BLE_OTA_PUBLIC_KEY:[^=]+=(.+)$", cache, re.M)
-    public = Path(pinned[1]) if pinned else KEYS / "public.pem"
-    subprocess.run([python[1] if python else sys.executable, "-B", ROOT / "ble_ota_sign.py",
+    python, public = signing_config(source.parent)
+    subprocess.run([python, "-B", ROOT / "ble_ota_sign.py",
                     "verify", "--public", public, "--package", package, "--image", source],
                    check=True)
     return data
@@ -184,22 +212,23 @@ def upload_body(image, status, *, legacy_bin=False, developer_bin=False, load_be
                 or status["version"].endswith("-dev-no-pd")):
             raise RuntimeError("带载试验版仅支持旧版试验板 OTA。")
         return image
-    dev = board_type(version)
+    kind = board_type(version)
     if "signed_ota" not in status:
         if not legacy_bin or developer_bin:
             raise RuntimeError("旧设备不支持签名包。确认板型后仅首次迁移可显式指定 --legacy-bin。")
-        if status["version"].endswith("-dev-no-pd") != dev:
+        if (kind == "app-test" or status.get("app_test") or "-app-test-" in status["version"]
+                or status["version"].endswith("-dev-no-pd") != (kind == "dev")):
             raise RuntimeError("旧设备板型与应用镜像不匹配。")
         return image
     if status["signed_ota"] is not True or legacy_bin:
         raise RuntimeError("新版设备禁止旧版迁移模式。")
-    if status.get("dev_board") is not dev:
-        raise RuntimeError("目标板型与应用镜像不匹配，请核对 --dev-board。")
+    if not matches_board(status, version):
+        raise RuntimeError("目标板型与应用镜像不匹配，请核对 --dev-board 或 --app-test。")
     if developer_bin:
         if status.get("authenticated") is not True or status.get("developer") is not True:
             raise RuntimeError("上传原始 BIN 需要登录并开启开发者模式。")
         return image
-    return signed_package(DEV_IMAGE if dev else IMAGE, image)
+    return signed_package({"lamp": IMAGE, "dev": DEV_IMAGE, "app-test": APP_TEST_IMAGE}[kind], image)
 
 
 def verify_boot(ip, mac, before, image):
@@ -229,6 +258,8 @@ def main():
     action.add_argument("--check", action="store_true", help="仅检查设备和钥匙串登录，不烧录")
     action.add_argument("--load-bench", action="store_true", help="仅用于 8 串试验灯板，构建并上传单次带载试验版")
     action.add_argument("--dev-board", action="store_true", help="编译并上传 CH340 空载开发板固件")
+    action.add_argument("--app-test", nargs=3, metavar=("VARIANT", "IP", "ID"),
+                        help="向串口确认的测试板上传 a 或 b 版，不使用已保存的灯具记录")
     raw = parser.add_mutually_exclusive_group()
     raw.add_argument("--legacy-bin", action="store_true", help="仅用于迁移尚不支持签名 OTA 的旧设备")
     raw.add_argument("--developer-bin", action="store_true", help="仅在已开启开发者模式的新版设备上传原始 BIN")
@@ -236,17 +267,25 @@ def main():
     args = parser.parse_args()
     if (args.legacy_bin or args.developer_bin) and (args.setup or args.check or args.ip or
                                                     args.package or args.load_bench):
-        parser.error("BIN 上传参数仅可用于标准版或 --dev-board 更新")
+        parser.error("BIN 上传参数不可用于此操作")
     if args.package:
         package_image(args.package, args.sign_local)
         return
     if args.sign_local:
         parser.error("--sign-local 仅可配合 --package 使用")
-    if not args.setup and not DEVICE.exists():
+    if args.app_test:
+        variant, address, identity = args.app_test
+        if variant not in ("a", "b") or not re.fullmatch("[0-9a-f]{12}", identity) or args.legacy_bin:
+            parser.error("--app-test 需要 a 或 b、IP 和串口回读的 12 位设备 ID，不支持旧版迁移")
+        saved = fixture_binding(address, identity)
+        ip = saved["ip"]
+        image = build(app_test=variant)
+    elif not args.setup and not DEVICE.exists():
         parser.error("请先运行 ./ota.py --setup 设备IP")
-    saved = {} if args.setup else json.loads(DEVICE.read_text())
-    ip = str(ipaddress.IPv4Address(args.setup or args.ip or saved["ip"]))
-    image = None if args.setup or args.check or args.ip else build(args.load_bench, args.dev_board)
+    else:
+        saved = {} if args.setup else json.loads(DEVICE.read_text())
+        ip = str(ipaddress.IPv4Address(args.setup or args.ip or saved["ip"]))
+        image = None if args.setup or args.check or args.ip else build(args.load_bench, args.dev_board)
     try:
         before = api(ip, "status")
     except NETWORK_ERRORS as error:
@@ -255,18 +294,24 @@ def main():
             or {before["slot"], before["target"]} != {"ota_0", "ota_1"}):
         raise RuntimeError("目标设备未完成配网或 OTA 分区不匹配。")
     mac = mac_at(ip)
+    if args.app_test:
+        if (before.get("device_id") != identity or before.get("app_test") is not True or
+                not matches_board(before, image_version(image))):
+            raise RuntimeError("串口和网络的测试板身份不符，未发送密码。")
+    elif before.get("app_test"):
+        raise RuntimeError("App 测试板请直接使用 --app-test 参数，不需要绑定到正式灯具记录。")
     if not args.setup and mac != saved["mac"]:
         raise RuntimeError("设备 MAC 地址与绑定记录不符，已停止，未发送密码。")
     if image and len(image) > before["capacity"]:
         raise RuntimeError("固件超过备用分区容量。")
     print(f"玄晖 {ip}  {mac}  {before['slot']}  {before['version']}", flush=True)
-    password = keychain(mac, args.setup)
+    password = fixture_password() if args.app_test else keychain(mac, args.setup)
     token = api(ip, "login", {"password": password}, timeout=15)["token"]
     try:
         current = api(ip, "status", token=token)
         if (not current["authenticated"] or current["boot"] != before["boot"]
                 or current["target"] != before["target"]
-                or any(k in before and before[k] != current.get(k) for k in ("signed_ota", "dev_board"))):
+                or any(before.get(k) != current.get(k) for k in ("signed_ota", "dev_board", "app_test"))):
             raise RuntimeError("设备状态已改变，请重试。")
         if args.setup or args.ip:
             DEVICE.write_text(json.dumps({"ip": ip, "mac": mac}, indent=2) + "\n")

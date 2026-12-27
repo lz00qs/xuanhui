@@ -71,7 +71,9 @@ int main(int argc, char **argv)
     puts("PASS LAN OTA legacy bench");
 #else
     assert(sodium_init() >= 0);
-#ifdef XH_DEV_BOARD
+#ifdef XH_APP_TEST
+    const char *version = "1.2.3-app-test-a", *other = "1.2.3";
+#elif defined(XH_DEV_BOARD)
     const char *version = "1.2.3-dev-no-pd", *other = "1.2.3";
 #else
     const char *version = "1.2.3", *other = "1.2.3-dev-no-pd";

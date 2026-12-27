@@ -66,6 +66,28 @@ class ImageTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ota.board_type(label)
 
+    def test_app_test_isolation(self):
+        for suffix in "abr":
+            version = "1.2.3-app-test-" + suffix
+            image = fixture(version=version.encode())
+            board = dict(version=version, signed_ota=True, dev_board=False, app_test=True,
+                         authenticated=True, developer=True, capacity=len(image))
+            with patch.object(ota, "signed_package", return_value=b"signed") as read:
+                self.assertEqual(ota.upload_body(image, board), b"signed")
+                read.assert_called_once_with(ota.APP_TEST_IMAGE, image)
+            self.assertEqual(ota.upload_body(image, board, developer_bin=True), image)
+            for dev in (False, True):
+                other = fixture(version=b"1.2.3-dev-no-pd" if dev else b"1.2.3")
+                with self.assertRaises(RuntimeError):
+                    ota.upload_body(other, board, developer_bin=True)
+                with self.assertRaises(RuntimeError):
+                    ota.upload_body(image, dict(board, dev_board=dev, app_test=False), developer_bin=True)
+            with self.assertRaises(RuntimeError):
+                ota.upload_body(image, dict(version="1.0.0", capacity=len(image)), legacy_bin=True)
+        for version in ("1.0.0-app-test", "1.0.0-app-test-rr", "1.0.0-app-test-x"):
+            with self.assertRaises(RuntimeError):
+                ota.board_type(version)
+
     def test_built_packages(self):
         for source in images:
             with self.subTest(source=source):
@@ -79,6 +101,7 @@ class ImageTest(unittest.TestCase):
                 self.assertNotIn(b"xh_scan_diag\0", data)
                 self.assertNotIn(b"/api/scan-diag/ble\0", data)
                 self.assertNotIn(b"xh_scan_usb\0", data)
+                self.assertEqual(b"XHT status" in data, "-app-test-" in version)
                 self.assertEqual(ota.package_path(source, version).read_bytes(), data)
                 if not version.startswith("load-bench-"):
                     self.assertEqual(ota.signed_package(source, data)[101:], data)

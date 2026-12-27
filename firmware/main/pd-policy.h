@@ -56,6 +56,7 @@ typedef struct {
     bool pause_requests;
 } pd_machine_t;
 
+uint32_t pd_crc32(const uint8_t *p, size_t length);
 bool pd_decode(const uint8_t *data, size_t length, pd_caps_t *out);
 int pd_voltage_code(uint16_t mv);
 uint32_t pd_mw(pd_pdo_t pdo);

@@ -17,10 +17,12 @@ enum { IDLE, STARTING, RECEIVING, VERIFYING, ACCEPTED, FAILED };
 enum { OK, CANCELLED, TIMEOUT, SIGNATURE, BUSY, HEADER, WRITE, INTEGRITY, BOOT, MEMORY };
 enum { COMMIT = 2, CANCEL };
 enum { ATT_BUSY = 0x81, ATT_POSITION, ATT_PAYLOAD, ATT_RESOURCES };
-#ifdef XH_DEV_BOARD
-#define XH_OTA_DEV 1
+#ifdef XH_APP_TEST
+#define XH_OTA_BOARD 2
+#elif defined(XH_DEV_BOARD)
+#define XH_OTA_BOARD 1
 #else
-#define XH_OTA_DEV 0
+#define XH_OTA_BOARD 0
 #endif
 
 typedef struct {
@@ -72,7 +74,7 @@ void xh_ble_ota_status(uint8_t out[XH_OTA_STATUS_SIZE])
     memcpy(out + 4, metrics, sizeof(metrics));
     memcpy(out + 28, esp_app_get_description()->app_elf_sha256, 32);
     out[60] = esp_ota_get_state_partition(running, &validity) == ESP_OK && validity == ESP_OTA_IMG_VALID;
-    out[61] = XH_OTA_DEV;
+    out[61] = XH_OTA_BOARD;
     out[62] = 2 | (xh_developer_enabled() ? 1 : 0);
     out[63] = 0;
 }

@@ -22,7 +22,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then
     set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 fi
 set -- "$@" ../../main/ota.c ../../main/settings-policy.c -lsodium
-for board in "" "-DXH_DEV_BOARD=1"; do
+for board in "" "-DXH_DEV_BOARD=1" "-DXH_APP_TEST=1"; do
     "${CC:-cc}" "$@" -DXH_BLE_CONTROL=1 $board ../../main/ble-ota.c test-worker.c -o "$bin"
     "$bin"
     "$bin" raw

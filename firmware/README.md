@@ -49,11 +49,58 @@ idf.py -B build/ch340 -DXH_DEV_BOARD=ON -p "$PORT" flash
 
 两个构建沿用同一分区表、工程名和 OTA 机制。空载构建的 OTA 文件在 `build/ch340/ota/`，只用于这类开发板。给灯具更新请选 `build/ota/` 中的默认镜像。
 
+### CH340 App 测试板
+
+<!-- app-test-kit:start -->
+
+只需一块带 **4 MiB Flash、CH340 和 UART0** 的 ESP32-C3 裸板。请勿连接灯板、驱动电路或实际负载。测试版通过串口模拟 SW1、SW2、CH224Q 供电与 EN、PWM、PDM 回读，不初始化这些外设。手机或电脑使用正常的玄晖控制台，BLE 加密与绑定、Wi-Fi、Web、HomeKit、NVS、OTA 写入和启动回滚都在芯片上运行。默认名为「玄晖 测试板 XXXX」，以串口 `status` 的完整 `id` 核对目标。测试板仅限可信环境，能操作串口的人也能确认配对、确认开发者模式或清空本板。
+
+**使用预编译套件**　解压到同一目录，安装 Python 3，在解压目录运行 `python -m pip install pyserial esptool`。将 `PORT` 换成实际 CH340 端口，例如 macOS 的 `/dev/cu.usbserial-1130` 或 Windows 的 `COM5`。
+
+仅在首次初始化专用裸板时执行以下命令。**合并镜像会覆盖起始区域、分区表和 NVS**。USB 烧录不检查目标板型，请先核对端口。
+
+```sh
+python -m esptool --chip esp32c3 -p PORT write-flash 0x0 xuanhui-app-test-usb-a.bin
+```
+
+已初始化的测试板只需 `pyserial`，运行 `python console.py --port PORT` 即可。控制台默认 115200 波特。只有一个 CH340 时可省略 `--port`。可用 `--id` 指定串口返回的 12 位小写设备 ID。部分转接板在打开串口时自动复位，请保持交互会话，在同一会话内完成确认和观察。**OTA 期间保持供电，避免重新打开串口。** 输入 `help` 查看命令，`quit` 退出。
+
+1. 输入 `pair`，等待约 4 秒，`status` 显示 `pair="open"`。在 App 扫描并选择测试板，等 `pair="pending"` 后输入 `accept` 或 `reject`。若手机出现系统配对框，也需在手机确认。`secure` 和 `bonds` 可核对加密连接和已保存绑定。
+2. 用 App 设置独立管理员密码、虚拟功率和亮度范围。示例为满亮 24 W、待机 0.8 W、1–100%。可在 BLE 下直接控灯和升级。测试 LAN 与 HomeKit 时再通过 App 连接可互访的 2.4 GHz Wi-Fi。串口不接收凭据。
+3. 按需使用下表命令。`warm` / `cool` 为控制值，`read_warm` / `read_cool` 为虚拟寄存器瞬时读数。低亮 PDM 下两者可不同。`image` 为运行镜像的 ELF SHA-256，`valid` 表示已确认启动。
+
+| 交互命令 | 作用 |
+| --- | --- |
+| `status`、`watch` | 单次或连续读取状态，Ctrl+C 结束连续读取。普通串口终端可直接发送 `XHT status` 等带换行的单条板端命令 |
+| `smoke` | 控制台自检。关灯、退出配对后依次检查十种供电输入并恢复原档。已设功率时还模拟开关、核对输出回读并关灯 |
+| `pair`、`accept`、`reject` | SW1 按住 3.6 秒，或对当前配对申请模拟 SW2 中键、左键。不会自动授权 |
+| `key left 150`、`key right 150`、`key middle 150` | 模拟 SW2 调暗、调亮、开关。时长 80–8000 ms，松开后间隔至少 250 ms。长按中键可调色温 |
+| `stop`、`confirm` | 短按 SW1 关灯或退出配对。开发者模式须由管理员先申请，再单独输入 `confirm` |
+| `pd 5`、`pd 9`、`pd 12`、`pd 15`、`pd 20`、`pd low` | 依次为 5 V/1 A、9 V/2 A、12 V/2.5 A、15 V/3 A（启动默认）、20 V/3 A、12 V/1.5 A。前两档仅维护，`low` 用于验证限亮 |
+| `pd none`、`pd bad`、`pd over`、`pd io` | 模拟无 PD、能力帧校验失败、可用电流超过 3 A、I²C 读取失败。用 `pd 15` 恢复 |
+| `fault`、`restart` | 注入一次输出回读错误。仅当 `output="board_fault"` 时可模拟 SW1 长按重启 |
+| `reset 设备ID` | **不可撤回**。核对本板完整 ID、关灯并退出配对后，模拟 SW1 长按恢复出厂，清空实际配置与绑定 |
+
+**升级选择**　使用新版控制台和 `X.Y.Z-app-test-a`、`-b` 交替升级。`-r` 专门验证失败路径，有可回退镜像时在 OTA 首次启动确认前主动报错。预期回到上一个有效槽，`other_invalid=1`。不要用 R 初始化。测试版、`-dev-no-pd` 空载版和正式版 OTA 互相拒绝。虚拟读数无法验收真实功率、发光、按键手感或电气保护。
+
+<!-- app-test-kit:end -->
+
+**从源码构建**　在 `firmware/` 激活 ESP-IDF 后执行下列命令，先把 `PORT` 设为专用裸板串口。
+
+```sh
+tests/app-test/build.sh
+# 首次 USB 完整烧录，之后用 App 或命令行 OTA
+idf.py -B build/app-test -DXH_APP_TEST=a -p "$PORT" flash
+python -B tests/app-test/console.py --port "$PORT"
+```
+
+构建脚本按 B、R、A 顺序编译并校验，最后保留 A。默认使用本地开发密钥，`build/app-test/ota/` 包含三个独立的签名包。`build/app-test/xuanhui-app-test-kit.zip` 只收录 A 版 USB 合并镜像、三份已验签的 `.xhota`、串口工具、使用说明和 SHA-256 校验清单。使用外部公钥时须按[签名说明](#签名和传输)分别提供各版对应的包。分区烧录可能保留原来的设置和绑定。详见[实板验收](tests/README.md#ch340-app-测试板)。
+
 ## BLE 控灯协议
 
 [配对步骤](../docs/user-guide.md#蓝牙控灯) · [Flutter 客户端](../app/README.md) · [管理 API](../docs/http-api.md#get--post-apible) · [macOS 测试工具](tests/ble/README.md) · [Android 与双连接测试](tests/ble/android/README.md)
 
-默认固件和 CH340 空载版使用 NimBLE 外设角色，保留 Wi-Fi 共存、2 条连接、3 个控制器活动位、2 个并发安全过程和 4096 B Host 栈。最多保存 5 份绑定。灯具使用 **LE Secure Connections Just Works**，由 SW1 开启配对、SW2 确认本次申请。无需配对码，Just Works 不提供中间人攻击防护。仅在可信环境中操作，并确认请求来自本人当前选择的设备。
+默认固件、CH340 空载版和 App 测试板使用 NimBLE 外设角色，保留 Wi-Fi 共存、2 条连接、3 个控制器活动位、2 个并发安全过程和 4096 B Host 栈。最多保存 5 份绑定。灯具使用 **LE Secure Connections Just Works**，由 SW1 开启配对、SW2 确认本次申请。无需配对码，Just Works 不提供中间人攻击防护。仅在可信环境中操作，并确认请求来自本人当前选择的设备。
 
 控灯、版本、管理和 OTA 特征仅接受已绑定、使用 16 字节密钥的加密连接。修改[管理设置](../docs/http-api.md#蓝牙设备管理特征-45e70108)另需管理员登录，蓝牙管理会话仅对当前连接有效。已绑定设备可离线重连。连接已满、没有绑定且未开放配对、换网、OTA 或恢复出厂期间暂停广播。恢复出厂同时清除 NimBLE 的 `nimble_bond` 命名空间。
 
@@ -80,7 +127,7 @@ idf.py -B build/ch340 -DXH_DEV_BOARD=ON -p "$PORT" flash
 
 上电满 3 秒后按住 SW1 **3–5 秒**再松开，灯具开启配对窗口并按认领状态临时开放 Wi-Fi 热点。关灯后，管理员也可通过 [`/api/ble`](../docs/http-api.md#get--post-apible) 或蓝牙管理端点 `ble` 发送 `{"pair":true}`，只开启蓝牙配对窗口，保持热点关闭。旧固件未返回 `remote_pairing=true` 时使用 SW1。
 
-两种窗口最长 **180 秒**，供电允许时主灯呼吸。短按 SW1 或发送 `{"pair":false}` 可提前退出。退出后不会自动开灯。每台新客户端都需 SW2 确认。CH340 版本也需使用相应按键，串口不提供授权。
+两种窗口最长 **180 秒**，供电允许时主灯呼吸。短按 SW1 或发送 `{"pair":false}` 可提前退出。退出后不会自动开灯。每台新客户端都需 SW2 确认。`-dev-no-pd` 空载版也需使用相应按键。仅 [App 测试板](#ch340-app-测试板)提供串口模拟按键。
 
 绑定记录完整且绑定数小于 5 时，窗口内为新设备预留 1 条连接，最多接受 1 台已绑定客户端。开窗时若两台已连接，断开本次连接较早的一台，保留其绑定。只有一台已连接则保持连接。窗口内拒绝超出限额的已绑定客户端重连。退出后恢复 2 条连接的上限，新绑定的设备继续占用其连接，旧设备重连须等空位。绑定数已达 5 或绑定记录不完整时，管理接口拒绝启动配对。此时用 SW1 开窗不预留连接，也不主动断开现有设备。
 
@@ -131,7 +178,7 @@ SW2 同意后，[`/api/ble`](../docs/http-api.md#get--post-apible) 的 `pair_mod
 
 ## 局域网 OTA 与命令行
 
-默认版与 CH340 空载版共用一套签名和板型检查。网页和局域网客户端登录后向 [`POST /api/ota`](../docs/http-api.md#post-apiota) 发送完整 `.xhota`。蓝牙分开发送包头和镜像。设备先用固件内的 Ed25519 公钥验证包头，再核对芯片、工程名和版本类型，写备用槽时计算 SHA-256。签名错误、摘要错误或板型不符都会拒绝更新。空载版仅接受 `X.Y.Z-dev-no-pd`，标准版仅接受 `X.Y.Z`。
+默认版、CH340 空载版和 App 测试板共用一套签名和板型检查。网页和局域网客户端登录后向 [`POST /api/ota`](../docs/http-api.md#post-apiota) 发送完整 `.xhota`。蓝牙分开发送包头和镜像。设备先用固件内的 Ed25519 公钥验证包头，再核对芯片、工程名和版本类型，写备用槽时计算 SHA-256。签名错误、摘要错误或板型不符都会拒绝更新。空载版仅接受 `X.Y.Z-dev-no-pd`，标准版仅接受 `X.Y.Z`，App 测试板仅接受 `X.Y.Z-app-test-[abr]`。
 
 LAN 与 BLE 共用 **10 分钟**接收总时限。LAN 从进入上传处理开始计时，包含包头。BLE 从进入接收阶段开始计时，还设有 **20 秒**无数据超时。接收失败时保留当前启动槽，解除更新占用。待验证镜像通过板级检查后启动蓝牙。若 `xh_ble_start()` 返回后 5 秒内 GATT 仍不可用，固件会尝试回滚。
 
@@ -143,6 +190,7 @@ LAN 与 BLE 共用 **10 分钟**接收总时限。LAN 从进入上传处理开�
 | `./ota.py --check` / `./ota.py --ip 新IP` | 验证登录，或核对同一设备后更新 IP |
 | `./ota.py` | 编译标准版，核验对应签名包并上传，重启后验证运行槽、版本、ELF SHA-256 和启动确认位 |
 | `./ota.py --dev-board` | 使用 `build/ch340/` 构建并更新空载开发板 |
+| `./ota.py --app-test a IP 设备ID` | 仅更新 App 测试板，可选 `a` 或 `b`。指定串口状态中的 IPv4 地址和完整 ID，单次输入管理员密码，独立于正式灯具的绑定记录 |
 | `./ota.py --legacy-bin` | 仅用于缺少 `signed_ota` 字段的旧设备，明确允许传原始镜像完成迁移。旧空载板另加 `--dev-board` |
 | `./ota.py --developer-bin` | 仅在新版设备已确认开启开发者模式时传原始镜像。空载板另加 `--dev-board` |
 | `./ota.py --load-bench` | 单次带载试验，沿用台架专用的原始镜像流程 |
@@ -151,7 +199,7 @@ LAN 与 BLE 共用 **10 分钟**接收总时限。LAN 从进入上传处理开�
 
 ## BLE OTA
 
-同一板型的 BLE 和 LAN 升级共用一份签名应用包。默认版和 CH340 空载版分别生成签名包，不能混刷。旧设备缺少升级特征时，通过 USB 或[局域网迁移](#局域网-ota-与命令行)。已绑定后，使用 [Flutter 客户端](../app/README.md)（Android、macOS、Windows）即可[升级和确认重启](../docs/user-guide.md#蓝牙固件升级)，无需路由器或 ADB。台架自动化另提供 [Android 探针与上传工具](tests/ble/android/README.md)。
+同一板型的 BLE 和 LAN 升级共用一份签名应用包。不同板型分别生成签名包，不能混刷。旧设备缺少升级特征时，通过 USB 或[局域网迁移](#局域网-ota-与命令行)。已绑定后，使用 [Flutter 客户端](../app/README.md)（Android、iOS、macOS、Windows）即可[升级和确认重启](../docs/user-guide.md#蓝牙固件升级)，无需路由器或 ADB。台架自动化另提供 [Android 探针与上传工具](tests/ble/android/README.md)。
 
 ### 签名和传输
 
@@ -198,7 +246,7 @@ Flutter 客户端读取 `.xhota` 后检查镜像摘要、项目、芯片、版�
 | 0–3 | 协议版本 1、阶段、错误、运行槽（16 或 17），各 1 B |
 | 4–27 | 6 个 uint32，依次为已处理字节、总字节、空闲堆、历史堆低水位、最大连续空闲块、升级任务栈最小余量 |
 | 28–59 | 当前运行镜像的 ELF SHA-256 |
-| 60 / 61 | 当前槽已确认、CH340 空载构建，各 1 B |
+| 60 / 61 | 当前槽已确认、板型，各 1 B。板型 0 为默认版、1 为 CH340 空载版、2 为 App 测试板 |
 | 62 | 位 0 表示开发者模式已开启，位 1 表示支持开发者模式。旧版返回 0 |
 | 63 | 保留为 0 |
 
