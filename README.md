@@ -14,8 +14,8 @@
 
 - **USB-C PD 供电与动态限亮**：CH224Q 协商 5 / 9 / 12 / 15 / 20 V 固定档位，严格遵循整机 **3 A** 输入红线，根据可用供电预算同比自动限亮。
 - **无频闪高精调光**：2 kHz 13-bit 错相 PWM + 16 周期低亮 PDM，Gamma 2.2 感知亮度曲线与倒色温平滑混光。
-- **多端协同控灯**：实体拨轮按键、内置离线中英文 Web 控制台与 HomeKit 协议接入（**仅用于 Home Assistant 本地配对**；正式接入 Apple 家庭需 Apple IoT / MFi 证书），多端目标状态实时同步。
-- **[蓝牙控灯](docs/user-guide.md#蓝牙控灯)**　当前源码支持两台 BLE 客户端同时连接，最多记住五台。绑定未满时，开启配对窗口会为新设备预留一个连接名额。[玄晖控制台 App](app/README.md) 支持 Android、macOS 和 Windows，配对后可离线控灯，登录后可通过蓝牙配网和管理灯具。桌面端「设备设置 → 蓝牙」可启动或停止配对、查看已配对设备的名称和 MAC 地址、添加备注。通过局域网登录后还能逐台删除或全部解除。
+- **多端协同控灯**：实体拨轮按键、内置离线中文 Web 控制台与 HomeKit 协议接入（**仅用于 Home Assistant 本地配对**；正式接入 Apple 家庭需 Apple IoT / MFi 证书），多端目标状态实时同步。
+- **[蓝牙控灯](docs/user-guide.md#蓝牙控灯)**　当前源码支持两台 BLE 客户端同时连接，最多记住五台。绑定未满时，开启配对窗口会为新设备预留一个连接名额。[玄晖控制台 App](app/README.md) 支持 Android、macOS 和 Windows，配对后可离线控灯，登录后可通过蓝牙配网和管理灯具。桌面端「设备设置 → 蓝牙」和网页「设备管理 → 蓝牙控灯」都可开关蓝牙、启动或停止配对、查看设备名称和 MAC 地址、添加备注。通过局域网登录后还能逐台删除或全部解除。
 - **[设备名称](docs/user-guide.md#桌面-app-的设备设置)**　在桌面 App 的「设备设置 → 通用」改名，蓝牙广播名、HomeKit 配件名和 Bonjour 实例名随之更新，均保留 Wi-Fi MAC 后四位。无需重启或重新配对。
 - **双分区 OTA 与恢复**　当前源码支持[局域网和蓝牙签名升级](firmware/README.md#签名和传输)、启动自检异常自动回滚、离线维护热点与 SW1 按键恢复出厂。
 
@@ -216,7 +216,7 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 | --- | --- |
 | [hardware/](hardware/README.md) | 4 套 KiCad 工程（Hub / Bar / Plug / 拼板）、生产文件、[采购 BOM](hardware/xuanhui-bom.xlsx) 与 [料号选型表](hardware/parts.csv) |
 | [mechanical/](mechanical/README.md) | [双 400 mm 整灯总装](mechanical/lamp-400/README.md)、[170° 桥架](mechanical/bridge-170/README.md)、[Hub 控制板外壳](mechanical/hub-enclosure/README.md)与 [NB-35 参考模型](mechanical/nb-35/README.md) |
-| [firmware/](firmware/README.md) | ESP32-C3 固件源码、离线中英文 Web 控制台、HomeKit 补丁、局域网与蓝牙 OTA 签名工具、[测试套件说明](firmware/tests/README.md) |
+| [firmware/](firmware/README.md) | ESP32-C3 固件源码、离线中文 Web 控制台、HomeKit 补丁、局域网与蓝牙 OTA 签名工具、[测试套件说明](firmware/tests/README.md) |
 | [app/](app/README.md) | Flutter 控制台，支持 Android、macOS 菜单栏和 Windows 托盘，提供 BLE 与 LAN 控灯、设备管理和固件升级 |
 | [docs/user-guide.md](docs/user-guide.md) | 详细使用手册：首次配网、功率配置、拨轮操作、Web 控制台、HomeKit 接入与 SW1 恢复出厂 |
 | [docs/hardware-guide.md](docs/hardware-guide.md) | 硬件系统链路、引脚与实装约束、USB PD 选档策略、2 kHz 错相调光/PDM 规格与器件手册 |

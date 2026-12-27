@@ -18,7 +18,7 @@ async function submit(statuses, {before = old, target = next.ssid, acknowledged 
         return elements.get(key);
     }
     const context = {
-        before, tr: zh => zh, sessionStorage: {getItem: () => null},
+        before, sessionStorage: {getItem: () => null},
         document: {querySelector, getElementById: id => querySelector("#" + id),
             createElement: querySelector},
         fetch: () => new Promise(() => {}), // Keep the automatic startup at loadIcons().

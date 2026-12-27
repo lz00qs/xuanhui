@@ -127,12 +127,12 @@ function bindDial(dial,input,edit) {
 
 function lightControls() {
     const temperatures = [
-        [2700,tr("暖光","Warm"),"#ffb25f"],
-        [4000,tr("自然光","Neutral"),"#fff1d9"],
-        [5000,tr("冷光","Cool"),"#a6d4ff"]
+        [2700,"暖光","#ffb25f"],
+        [4000,"自然光","#fff1d9"],
+        [5000,"冷光","#a6d4ff"]
     ];
-    const brightness=tr("亮度","Brightness");
-    return heading(tr("玄晖","XuanHui"),"dot",btn("manage",tr("设备管理","Settings"),"ghost"))+
+    const brightness="亮度";
+    return heading("玄晖","dot",btn("manage","设备管理","ghost"))+
         `<div id="dial">
             <canvas aria-hidden="true"></canvas>
             <input type="range" id="brightness" min="1" max="100" aria-label="${brightness}" disabled>
@@ -141,7 +141,7 @@ function lightControls() {
                 <div class="percent"><strong id="pct">—</strong>%</div>
                 <span class="minimum mono"></span><span class="maximum mono"></span>
             </div>
-            <button type="button" id="power" role="switch" aria-label="${tr("灯光","Light")}" aria-checked="false" disabled>
+            <button type="button" id="power" role="switch" aria-label="灯光" aria-checked="false" disabled>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
                     <path d="M12 3v9M7 5.9a8 8 0 1 0 10 0"/>
                 </svg>
@@ -150,7 +150,7 @@ function lightControls() {
         </div>
         <div id="condition" role="status"></div>
         <div class="temperature">
-            <div class="line"><label for="cct">${tr("色温","Color temperature")}</label><div class="mono"><span id="kelvin">—</span> K</div></div>
+            <div class="line"><label for="cct">色温</label><div class="mono"><span id="kelvin">—</span> K</div></div>
             <input type="range" id="cct" min="2700" max="5000" step="1" disabled>
             <div class="presets">${temperatures.map(([k,name,swatch])=>
                 `<button type="button" data-k="${k}" disabled><span><i style="background:${swatch}"></i>${name}</span><span class="mono">${k} K</span></button>`).join("")}</div>
@@ -162,15 +162,15 @@ function lightControls() {
 }
 
 function brightnessCapText(pct) {
-    return pct===null?"":pct===0?tr("低于 1%","below 1%"):tr("约 ","about ")+pct+"%";
+    return pct===null?"":pct===0?"低于 1%":"约 "+pct+"%";
 }
 
 function supplyText(view,info) {
     const {volts,amps,state:kind,capPct}=info;
     const pd=view?.power.protocol;
-    const protocol=({pd:"USB PD",epr:"USB PD EPR",qc2:"QC 2.0",qc3:"QC 3.0",bc:"USB BC"})[pd] || tr("未知","Unknown");
-    const request=volts?(pd==="pd"?"PD ":"")+tr("请求 ","Request ")+volts+" V"+(amps?" · "+amps+" A":""):
-        tr("请求档位未知","Request unknown");
+    const protocol=({pd:"USB PD",epr:"USB PD EPR",qc2:"QC 2.0",qc3:"QC 3.0",bc:"USB BC"})[pd] || "未知";
+    const request=volts?(pd==="pd"?"PD ":"")+"请求 "+volts+" V"+(amps?" · "+amps+" A":""):
+        "请求档位未知";
     // Output feedback can describe the previous target during a drag or fade.
     // At the rounded ceiling (or without an estimate), trust the device.
     const limited=view?.on && (capPct===null || view.brightness===capPct ?
@@ -178,34 +178,33 @@ function supplyText(view,info) {
     const cap=brightnessCapText(capPct);
     const lowRail=info.sample && volts && volts<12;
     const notes={
-        normal:[tr("供电正常","Power OK")],
-        limited: limited?[tr("已限亮","Dimmed"),"warn",
-            cap?tr("供电受限，预计亮度","Limited power. Estimated brightness is ")+cap:
-                tr("供电受限，已自动限亮","Limited power. The light dimmed automatically."),
-            tr(`已保留 ${view?.brightness}% 设定，供电恢复后自动调亮。`,
-                `Brightness will return to ${view?.brightness}% when power recovers.`)]:
-            [tr("供电受限","Limited power"),"warn",
-                cap?tr("供电受限，亮度上限","Limited power. Brightness limit is ")+cap:tr("供电受限","Limited power"),
-                tr("当前设定已保留，供电恢复后将解除限制。","Your setting is saved. The limit will lift when power recovers.")],
-        weak:[tr("仅维护","Maintenance only"),"warn",
-            lowRail?tr("当前电源仅支持设备维护","This supply only supports maintenance"):
-                tr("供电不满足点亮条件或保护已触发","Insufficient power or output protection is active"),
-            info.sample?tr("请接入 12 V、15 V 或 20 V PD 电源。","Connect a 12 V, 15 V or 20 V PD power supply."):
-                tr("请检查电源和连接线。","Check the power supply and cable.")],
-        unset:[tr("待设置","Not set"),"",tr("请先设置灯具功率","Set lamp power first"),
-            tr("设备会根据灯具和电源的功率限制亮度。","The lamp and power supply ratings determine the brightness limit.")],
-        waiting:[tr("等待供电","Waiting"),"",tr("正在等待供电稳定","Waiting for stable power"),
-            view?.on?tr("灯光已暂停，电源稳定后会重新核对功率。","The light is paused. The device will recheck power once it stabilizes."):
-                tr("电源稳定后即可调节灯光。","You can adjust the light once power stabilizes.")],
-        fault:[tr("输出异常","Output fault"),"bad",tr("灯光输出保护已触发","Output protection triggered"),
-            tr("请断电检查灯具和接线。","Disconnect power before checking the lamp and wiring.")],
-        unavailable:[tr("状态未知","Unknown"),"warn",tr("灯光输出暂不可用","Light output unavailable"),
-            view?.power.reason==="uncalibrated"?tr("本固件尚未标定功率。","Power is uncalibrated in this firmware."):
-                tr("等待设备返回有效的供电信息。","Waiting for valid power data from the device.")],
-        offline:[tr("离线","Offline"),"bad",tr("与设备的连接中断","Device disconnected"),
-            tr("当前显示上次的设置，请检查 Wi-Fi。","Showing the last known settings. Check your Wi-Fi.")],
-        loading:[tr("正在连接","Connecting"),"",tr("正在读取灯光状态","Reading light status"),
-            tr("正在同步设备当前的灯光设置。","Syncing light settings with the device.")]
+        normal:["供电正常"],
+        limited: limited?["已限亮","warn",
+            cap?"供电受限，预计亮度"+cap:
+                "供电受限，已自动限亮",
+            `已保留 ${view?.brightness}% 设定，供电恢复后自动调亮。`]:
+            ["供电受限","warn",
+                cap?"供电受限，亮度上限"+cap:"供电受限",
+                "当前设定已保留，供电恢复后将解除限制。"],
+        weak:["仅维护","warn",
+            lowRail?"当前电源仅支持设备维护":
+                "供电不满足点亮条件或保护已触发",
+            info.sample?"请接入 12 V、15 V 或 20 V PD 电源。":
+                "请检查电源和连接线。"],
+        unset:["待设置","","请先设置灯具功率",
+            "设备会根据灯具和电源的功率限制亮度。"],
+        waiting:["等待供电","","正在等待供电稳定",
+            view?.on?"灯光已暂停，电源稳定后会重新核对功率。":
+                "电源稳定后即可调节灯光。"],
+        fault:["输出异常","bad","灯光输出保护已触发",
+            "请断电检查灯具和接线。"],
+        unavailable:["状态未知","warn","灯光输出暂不可用",
+            view?.power.reason==="uncalibrated"?"本固件尚未标定功率。":
+                "等待设备返回有效的供电信息。"],
+        offline:["离线","bad","与设备的连接中断",
+            "当前显示上次的设置，请检查 Wi-Fi。"],
+        loading:["正在连接","","正在读取灯光状态",
+            "正在同步设备当前的灯光设置。"]
     };
     const [name,tone,title,detail]=notes[kind];
     return {protocol,request,name,tone,note:title?notice(tone,title,detail):""};
@@ -213,28 +212,28 @@ function supplyText(view,info) {
 
 function supplyDetails() {
     const lamp=state.lamp_power;
-    const unset=tr("待设置","Not set");
-    return section(tr("供电详情","Power supply"))+
+    const unset="待设置";
+    return section("供电详情")+
         '<div class="stack" id="source"></div>'+
-        (lamp?'<div class="details"><div class="sub">'+tr("灯具设置","Lamp settings")+'</div><div class="panel">'+
-            pair(tr("满亮","Full brightness"),lamp.full_mw?lamp.full_mw/1000+" W":unset)+
-            pair(tr("待机","Standby"),lamp.full_mw?lamp.idle_mw/1000+" W":unset)+
-            pair(tr("亮度范围","Brightness range"),rangeText(lamp),"mono range-summary")+'</div></div>':"")+
+        (lamp?'<div class="details"><div class="sub">灯具设置</div><div class="panel">'+
+            pair("满亮",lamp.full_mw?lamp.full_mw/1000+" W":unset)+
+            pair("待机",lamp.full_mw?lamp.idle_mw/1000+" W":unset)+
+            pair("亮度范围",rangeText(lamp),"mono range-summary")+'</div></div>':"")+
         '<div id="condition" role="status"></div>'+
-        (lamp?btn("lamp-power",tr("修改功率与亮度","Edit power and brightness")):"");
+        (lamp?btn("lamp-power","修改功率与亮度"):"");
 }
 function updateSupply(info,copy) {
     const limited=info.state==="limited", weak=info.state==="weak";
-    const unknown=tr("未知","Unknown");
-    const budget=info.budgetW?info.budgetW+" W":weak?tr("仅供维护","Maintenance only"):unknown;
-    const hint=weak?tr("当前档位可用于配网和更新固件。","This power level supports Wi-Fi setup and firmware updates."):
+    const unknown="未知";
+    const budget=info.budgetW?info.budgetW+" W":weak?"仅供维护":unknown;
+    const hint=weak?"当前档位可用于配网和更新固件。":
         info.sample && info.budgetW?
-            tr("按请求档位和可用电流估算，已预留 10% 余量。","Estimated from the requested voltage and available current, with 10% held in reserve."):
-            tr("依据协议估算，未测量实际电压和电流。","Estimates use protocol data. Actual voltage and current were not measured.");
-    const html='<div class="details"><div class="sub">'+tr("当前电源","Current supply")+'</div><div class="panel">'+
-        pair(tr("供电协议","Protocol"),copy.protocol)+pair(tr("请求电压","Requested voltage"),info.volts?info.volts+" V":unknown)+
-        pair(tr("可用电流","Available current"),info.amps?info.amps+" A":unknown)+
-        pair(tr("预计可用功率","Power estimate"),budget,"mono "+(limited||weak?"amber":"cyan"))+
+            "按请求档位和可用电流估算，已预留 10% 余量。":
+            "依据协议估算，未测量实际电压和电流。";
+    const html='<div class="details"><div class="sub">当前电源</div><div class="panel">'+
+        pair("供电协议",copy.protocol)+pair("请求电压",info.volts?info.volts+" V":unknown)+
+        pair("可用电流",info.amps?info.amps+" A":unknown)+
+        pair("预计可用功率",budget,"mono "+(limited||weak?"amber":"cyan"))+
         '</div><span class="sub">'+hint+'</span></div>';
     if (byId("source").innerHTML!==html) byId("source").innerHTML=html;
     const range=card.querySelector(".range-summary");
@@ -310,15 +309,15 @@ function showLights(details=false) {
             toggle.setAttribute("aria-checked",on);
             toggle.setAttribute("aria-busy",busy);
             toggle.setAttribute("aria-disabled",toggle.disabled || busy);
-            let label=on?tr("已开","On"):tr("已关","Off");
-            if (offline) label=tr("离线","Offline");
+            let label=on?"已开":"已关";
+            if (offline) label="离线";
             else if (!view || busy) label="…";
-            else if (on && locked) label=tr("暂停","Paused");
-            else if (on && !view.output.active) label=tr("开启中","Starting");
-            else if (!on && view.output.en) label=tr("关闭中","Stopping");
+            else if (on && locked) label="暂停";
+            else if (on && !view.output.active) label="开启中";
+            else if (!on && view.output.en) label="关闭中";
             byId("power-label").textContent=label;
-            byId("caption").textContent=locked?tr("上次亮度","Last brightness"):!on?tr("预设亮度","Preset brightness"):
-                info.state==="limited"?tr("设定亮度","Target brightness"):tr("亮度","Brightness");
+            byId("caption").textContent=locked?"上次亮度":!on?"预设亮度":
+                info.state==="limited"?"设定亮度":"亮度";
             const k=view?.cct_k, pct=view?.brightness;
             if (view) {
                 const {min,max}=brightnessBounds(view.power), slider=byId("brightness");
@@ -341,8 +340,7 @@ function showLights(details=false) {
                 button.disabled=locked;
                 button.setAttribute("aria-pressed",Number(button.dataset.k)===k);
             });
-            if (!note && !on && info.localStart) note='<p class="sub">'+
-                tr("短按拨轮中键，按预设亮度开灯","Press the center of the wheel to turn on the light at the preset brightness.")+'</p>';
+            if (!note && !on && info.localStart) note='<p class="sub">短按拨轮中键，按预设亮度开灯</p>';
             if (copy.note && !offline && view) {
                 note=`<button class="notice-link" type="button">${note}</button>`;
             }
@@ -353,7 +351,7 @@ function showLights(details=false) {
             byId("request").textContent=copy.request;
             const action=byId("action");
             action.hidden=!byId("supply").hidden;
-            action.textContent=offline?tr("重新连接","Reconnect"):tr("设置灯具功率","Set lamp power");
+            action.textContent=offline?"重新连接":"设置灯具功率";
             action.onclick=offline?client.refresh:navigate(()=>showLampPower(()=>showLights()));
         } else {
             updateSupply(info,copy);

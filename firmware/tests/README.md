@@ -52,7 +52,7 @@ python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.
 | `load/` | `sh tests/load/run.sh` | 支持 | 单次带载台架准入、急停与占空比硬上限（819/8192）状态机 |
 | `api/` | `sh tests/api/run.sh` | 支持 | JSON 严格解析和响应分配失败清理、LAN 与 BLE 状态中的客户端身份隔离、会话鉴权、部分更新合并、配对按键时序、输出故障重启与网页开灯互斥 |
 | `scan/` | `sh tests/scan/run.sh` | 支持 | 模拟 Wi-Fi 驱动：热点逐信道扫描与间隔、纯 STA 单次扫描、结果合并和错误清理，不测空口 |
-| `web/` | `node --test tests/web/*.test.mjs` & `browser.mjs` | — | 双语、配网、供电、HomeKit、蓝牙配对、连接开关、开发者确认与 OTA 流程模拟 |
+| `web/` | `node --test tests/web/*.test.mjs` & `browser.mjs` | — | 中文控制台、配网、供电、HomeKit、蓝牙配对、设备备注与删除、连接开关、开发者确认与 OTA 流程模拟 |
 | `ota/` | `python3 -B tests/ota/test-image.py <bins...>` | — | 镜像与导出物一致性、签名包校验、板型隔离、旧版迁移和开发者模式授权 |
 | `ram-study/` | `python3 -B -m unittest discover -s tests/ram-study -v` | — | 不打开实体串口、不扫描蓝牙、不连接手机：整片备份/确认/恢复边界、HomeKit 堆采样、BLE 模拟灯与串口扫描验收 |
 | `homekit/` | `sh tests/homekit/run.sh` | 支持 | Lightbulb 特征与 mired ↔ K 换算、NVS 命名空间隔离、改名保配对与故障注入 |
@@ -69,7 +69,7 @@ python3 -B tests/ota/test-image.py build/xuanhui-hub.bin build-load/xuanhui-hub.
 
 - **首次热点**　默认版和 CH340 空载版在开机及长期离线时均不应自动开热点。上电满 3 秒后按住 SW1 3–5 秒再松开。没有管理员和绑定时应出现开放热点 `XuanHui-XXXX`。分别核对短按 SW1 退出、180 秒超时和配网成功后关闭热点。首次提交成功后，匿名请求不能再次配置网络。
 - **先绑定蓝牙**　新客户端先核对身份并读取[配对特征](../README.md#按键配对特征-45e70109)。只在明确添加时发送一次申请，分别核对竞争申请、SW2 朝 Type-C 拒绝、超时和中键同意。确认同意后加密绑定不超过 30 秒且不延长总窗口。保存绑定后重启，确认已有客户端可静默重连。检查串口和未登录的客户端均无法开启配对。
-- **管理员启动配对**　分别通过 LAN 和已绑定的蓝牙连接登录，核对 [`remote_pairing`](../../docs/http-api.md#get--post-apible) 和桌面端「设备设置 → 蓝牙」。关灯后点「启动配对」，确认 `ble_enabled=true`、`pair_mode=true`、`pair_ap=false`、无热点，配对申请仍需 SW2 确认。分别核对「停止配对」、短按 SW1 和 180 秒超时，退出后保持关灯。带载时核对亮灯下直接请求开窗返回 `409`，桌面端提示「关灯并启动配对」，取消时保持灯态，确认后关灯再开窗。旧固件保留 SW1 操作提示。
+- **管理员启动配对**　分别通过 LAN 和已绑定的蓝牙连接登录，核对 [`remote_pairing`](../../docs/http-api.md#get--post-apible)、网页「设备管理 → 蓝牙控灯」和桌面端「设备设置 → 蓝牙」。关灯后点「启动配对」，确认 `ble_enabled=true`、`pair_mode=true`、`pair_ap=false`、无热点，配对申请仍需 SW2 确认。分别核对「停止配对」、短按 SW1 和 180 秒超时，退出后保持关灯。带载时核对亮灯下直接请求开窗返回 `409`，网页和桌面端提示「关灯并启动配对」，取消时保持灯态，确认后关灯再开窗。旧固件保留 SW1 操作提示。
 - **已配对设备名称**　让同名客户端分别连接，核对各自的蓝牙身份地址和上报的系统名称。分别经 LAN 和蓝牙管理添加备注，断电重启后核对两项内容。更改客户端系统名称后重新连接，确认保留备注，清空备注后显示新名称。解除绑定再配对，确认不继承旧备注。
 - **本机配对身份**　分别在两台已绑定的加密客户端上通过 BLE 读取 `status`，登录前后各自的 `ble_peer_id` 应与灯具配对列表中的对应 `id` 一致。通过 LAN 读取 `/api/status` 时，无论是否登录，均不得返回该字段。删除其中一台，核对其 App 能识别配对失效，另一台仍可重连。
 - **仅 BLE 恢复**　断开测试灯具的 LAN，核对暂时离线时保留灯具记录。配对失效后，自动重连只读取配对特征，应保留侧边栏灯具。按[重新配对步骤](../../docs/user-guide.md#解除蓝牙配对)在原灯具上完成配对，确认没有新增重复灯具。

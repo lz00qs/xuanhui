@@ -197,7 +197,7 @@ async function mockAPI(h, req, route, reply) {
     if (post && req.headers["x-xh-request"] !== "1") return reply(403, "missing guard");
     const body = post && route !== "ota" ? JSON.parse(data.toString()) : null;
     const lang = req.headers["x-xh-language"];
-    assert(["zh", "en"].includes(lang));
+    assert.equal(lang, "zh");
     const log = {view: view.id, route, method: req.method, auth, lang};
     if (route === "light" && post) log.body = body;
     report.traffic.push(log);
@@ -214,7 +214,7 @@ async function mockAPI(h, req, route, reply) {
         ...(auth && h.access ? {...h.access, ble_bonds: h.ble.bonds} : {})});
     if (route === "status") return status();
     if (route === "login" && post) {
-        if (body.password !== password) return reply(401, lang === "en" ? "Incorrect admin password." : "密码不正确");
+        if (body.password !== password) return reply(401, "密码不正确");
         h.session = true;
         return reply(200, {token});
     }
@@ -254,16 +254,44 @@ async function mockAPI(h, req, route, reply) {
         return reply(200, {});
     }
     if (route === "ble" && h.ble) {
+        const ble = h.ble;
         if (post) {
+            (h.blePosts ??= []).push(body);
             if (typeof body.pair === "boolean") {
-                assert.deepEqual(body, {pair: false});
+                assert.deepEqual(body, {pair:body.pair});
+                if (body.pair) {
+                    assert(ble.remote_pairing && ble.bonds < 5 && !ble.incomplete_bonds && !h.light.on);
+                    assert(!h.shutdown || h.shutdown.reads > h.shutdown.frames, "still fading");
+                }
+                Object.assign(ble, {pair_mode:body.pair, remaining_s:body.pair ? 180 : 0,
+                    pending:false, securing:false});
+            } else if (body.id) {
+                assert.deepEqual(body, {id:body.id, note:body.note});
+                assert(ble.peer_labels && Buffer.byteLength(body.note) <= 48);
+                const client = ble.devices.find(c => c.id === body.id);
+                assert(client && !client.labels_error);
+                client.note = body.note;
             } else {
-                assert.deepEqual(body, {clear: true, confirm: true});
-                Object.assign(h.ble, {bonds: 0, connections: 0});
+                assert(!ble.pair_mode && !ble.securing && h.access?.lan_enabled !== false);
+                if (body.remove) {
+                    assert.deepEqual(body, {remove:body.remove, confirm:true});
+                    const client = ble.devices.find(c => c.id === body.remove);
+                    if (!client) return reply(404, "未找到已配对设备，请刷新列表");
+                    ble.devices.splice(ble.devices.indexOf(client), 1);
+                    if (client.connected) ble.connections--;
+                    ble.bonds--;
+                } else {
+                    assert.deepEqual(body, {clear:true, confirm:true});
+                    Object.assign(ble, {bonds:0, connections:0, incomplete_bonds:false});
+                    if (ble.devices) ble.devices = [];
+                }
             }
-            Object.assign(h.ble, {remaining_s: 0, pending: false, pair_mode: false});
+            if (h.dropBleReply) {
+                h.dropBleReply = false;
+                return req.socket.destroy();
+            }
         }
-        return reply(200, h.ble);
+        return reply(200, {...ble, ble_enabled:h.access && (h.access.ble_enabled || ble.pair_mode || !!ble.securing)});
     }
     if (route === "homekit") {
         if (post && body.language) {
@@ -359,6 +387,10 @@ function onMessage(event) {
         inflight.delete(id);
         if (error) job.reject(Error(error.message));
         else job.resolve(result);
+    } else if (method === "Network.requestWillBeSent" && params.request.url === origin + "/api/ble") {
+        // Count page requests separately from Chrome's transport-level retry
+        // when the server closes a reused connection before sending headers.
+        (hub.bleRequests ??= []).push(params.request.method);
     } else if (method === "Runtime.exceptionThrown") {
         const details = params.exceptionDetails;
         const reason = details.exception?.description || details.text;
@@ -472,13 +504,13 @@ async function shot(label, size = view) {
     assert.equal(png.readUInt32BE(20), size.height, "PNG height: " + key);
 }
 
-async function openFresh(options = {}, locale = "#zh") {
+async function openFresh(options = {}, fragment = "") {
     await send("Page.navigate", {url: "about:blank"});
     await send("Storage.clearDataForOrigin", {origin, storageTypes: "all"});
     hub = Object.assign(newHub(), options);
     hub.settings = {min_pct: 1, max_pct: 100, ...hub.settings};
     await viewport(view);
-    await send("Page.navigate", {url: origin + "/" + locale});
+    await send("Page.navigate", {url: origin + "/" + fragment});
     await seen((hub.status.admin_set ?? hub.configured) ? ".login #admin" :
         hub.status.setup_allowed === false ? "#retry" : "#networks");
 }
@@ -895,13 +927,13 @@ async function bluetooth() {
     await enabled("#ble-cancel");
     await click("#back");
     pass("temporary recovery access cannot clear bonds with LAN disabled");
-    await openFresh({}, view.mobile ? "#zh" : "#en");
+    await openFresh({});
     await login();
     await management();
     await click("#ble");
     await expectText(/XuanHui 1a2b/);
     await expectText(/SW1.*3–5/);
-    assert(!await page(() => !!document.querySelector("#ble-code,#ble-pair")));
+    assert(!await page(() => !!document.querySelector("#ble-code,#ble-pair:not([hidden])")));
     assert(await page(() => document.querySelector("#ble-cancel").hidden));
     Object.assign(hub.ble, {pair_mode:true, remaining_s:178});
     await enabled("#ble-cancel");
@@ -912,19 +944,19 @@ async function bluetooth() {
     assert.doesNotMatch(await pageText(), /配对码|passkey|允许配对|Allow pairing/i);
     await click("#ble-cancel");
     await until(() => !hub.ble.remaining_s, "stop pairing");
-    await expectText(/SW1.*(较早连接|earlier connection)/s);
+    await expectText(/SW1.*较早连接/s);
     assert.doesNotMatch(await pageText(), /先断开其中一台|Disconnect one to pair another/i);
     assert(await page(() => document.querySelector("#ble-window").hidden));
     Object.assign(hub.ble, {securing:true});
-    await expectText(/加密绑定|Finish system pairing/);
+    await expectText(/加密绑定/);
     assert(await page(() => document.querySelector("#ble-clear").disabled));
     Object.assign(hub.ble, {securing:false,bonds:0,local_bond_clear:true,incomplete_bonds:true});
-    await expectText(/记录不完整|Incomplete Bluetooth/);
+    await expectText(/记录不完整/);
     await enabled("#ble-clear");
     Object.assign(hub.ble, {bonds:5,incomplete_bonds:false});
-    await expectText(/远离 Type-C|away from USB-C/);
+    await expectText(/远离 Type-C/);
     Object.assign(hub.ble, {bonds: 2});
-    await expectText(/SW1.*(较早连接|earlier connection)/s);
+    await expectText(/SW1.*较早连接/s);
     await expectText(/2 \/ 2/);
     await enabled("#ble-clear");
     await page(() => { window.confirm = () => false; });
@@ -942,18 +974,158 @@ async function bluetooth() {
     pass("BLE physical pairing, pending authorization, cancellation, two connections, confirmed removal and expiry");
 }
 
+async function bluetoothManagement() {
+    const mac = "112233445566";
+    const peers = [
+        {id:"0-" + mac, connected:true, name:"书房的 MacBook Air", note:""},
+        {id:"1-" + mac, connected:false, name:"书房的 MacBook Air", note:"平板"}
+    ];
+    const ble = {...newHub().ble, name:"玄晖 1A2B", remote_pairing:true, peer_labels:true,
+        bonds:2, connections:1, devices:peers};
+    await openFresh({access:{...accessFields}, ble});
+    await login();
+    await management();
+    await click("#ble");
+    await expectText(/书房的 MacBook Air.*已连接.*11:22:33:44:55:66.*公共地址.*平板.*未连接.*随机地址/s);
+    await shot("bluetooth-management");
+    // A passive poll must not replace the focused action.
+    await page(() => document.querySelector(".ble-edit").focus());
+    await until(() => hub.bleRequests.length >= 2, "automatic BLE refresh");
+    await enabled("#ble-refresh");
+    assert(await page(() => document.activeElement.matches(".ble-edit")));
+    const toggle = value => seen(`#ble_enabled[aria-checked=${value}]`);
+    await page(() => { window.confirm = () => false; });
+    await click("#ble_enabled");
+    assert(hub.access.ble_enabled);
+    await page(() => { window.confirm = () => true; });
+    await click("#ble_enabled");
+    await toggle(false);
+    await click("#back");
+    await click("#ble");
+    await toggle(false);
+    await click("#ble_enabled");
+    await toggle(true);
+    pass("Bluetooth can be re-enabled on the same page after a confirmed disable");
+
+    const edit = ".ble-peer:nth-child(2) .ble-edit";
+    await click(edit);
+    await seen("dialog[open]");
+    assert.equal(await page(() => document.querySelector("#ble-note").value), "平板");
+    await fill("#ble-note", "灯".repeat(17));
+    await expectText(/不能超过 48/);
+    assert(await page(() => document.querySelector("#ble-save").disabled));
+    await fill("#ble-note", "灯".repeat(16));
+    await enabled("#ble-save");
+    await fill("#ble-note", "  客厅 <b>平板</b>  ");
+    await shot("bluetooth-note");
+    await click("#ble-save");
+    await expectText(/客厅 <b>平板<\/b>/);
+    assert.deepEqual(hub.blePosts, [{id:peers[1].id, note:"客厅 <b>平板</b>"}]);
+    assert(!await page(() => !!document.querySelector("#ble-devices b")));
+    await click(edit);
+    await fill("#ble-note", "");
+    await submit("#ble-note");
+    await until(() => peers[1].note === "", "clear note");
+    await seen("dialog:not([open])");
+    await click(edit);
+    await fill("#ble-note", "不覆盖其他客户端的修改");
+    peers[1].note = "新备注";
+    await click("#ble-save");
+    await expectText(/备注已变化/);
+    await click("#ble-dismiss");
+    await expectText(/新备注/);
+    assert.equal(hub.blePosts.length, 2);
+    pass("typed address, escaped note, UTF-8 limit, clear and concurrent edit");
+
+    const reread = async () => {
+        await click("#ble-refresh");
+        await enabled("#ble-refresh");
+    };
+    peers[0].name = "A".repeat(48);
+    peers[1].labels_error = true;
+    await reread();
+    await expectText(/名称读取失败/);
+    assert(await page(s => document.querySelector(s).disabled, edit));
+    const narrow = {id:"narrow", width:320, height:690, mobile:true};
+    if (view.mobile) {
+        await viewport(narrow);
+        await shot("bluetooth-long-name", narrow);
+        await viewport(view);
+    }
+    peers[1].labels_error = false;
+    Object.assign(ble, {bonds:5});
+    await reread();
+    await expectText(/请先删除一台/);
+    assert(await page(() => document.querySelector("#ble-pair").disabled));
+    Object.assign(ble, {bonds:2, connections:2});
+    await reread();
+    pressWheel({on:true});
+    await page(() => { window.confirm = text => { window.question = text; return false; }; });
+    await click("#ble-pair");
+    await until(() => page(() => !!window.question), "start confirmation");
+    assert.match(await page(() => window.question), /关灯.*较早连接/s);
+    assert(hub.light.on && !hub.patches.length);
+    await page(() => { window.confirm = () => true; });
+    hub.shutdown = {reads:0, frames:2};
+    await click("#ble-pair");
+    await enabled("#ble-cancel");
+    await expectText(/剩余 .* 秒/);
+    assert.deepEqual(hub.patches, [{on:false}]);
+    assert.deepEqual(hub.blePosts.at(-1), {pair:true});
+    assert(await page(() => ["#ble_enabled", ".ble-edit", ".ble-remove", "#ble-clear"]
+        .every(s => document.querySelector(s).disabled)));
+    Object.assign(ble, {securing:true, pair_mode:false, remaining_s:0});
+    await reread();
+    await expectText(/正在完成加密绑定/);
+    await click("#ble-cancel");
+    await enabled("#ble-pair");
+    assert.deepEqual(hub.blePosts.at(-1), {pair:false});
+    pass("full bonds, two-connection warning, cancel, confirmed fade-out and stop while securing");
+
+    const second = ".ble-peer:nth-child(2) .ble-remove";
+    await page(() => { window.confirm = text => { window.question = text; return false; }; });
+    await click(second);
+    assert.match(await page(() => window.question), /新备注.*随机地址/);
+    assert.equal(ble.bonds, 2);
+    await page(() => { window.confirm = () => true; });
+    hub.dropBleReply = true;
+    hub.bleRequests = [];
+    await click(second);
+    await expectText(/1 \/ 5/);
+    assert.equal(peers[0].id, "0-" + mac);
+    assert.deepEqual(hub.bleRequests.slice(0, 2), ["POST", "GET"]);
+    assert.equal(hub.bleRequests.filter(m => m === "POST").length, 1);
+    assert.deepEqual(hub.blePosts.at(-1), {remove:"1-" + mac, confirm:true});
+    assert(!await page(() => !!document.querySelector("#feedback")));
+    await click("#ble-clear");
+    await expectText(/暂无已配对设备/);
+    assert.deepEqual(hub.blePosts.at(-1), {clear:true, confirm:true});
+    assert(!ble.bonds && !ble.devices.length);
+    pass("targeted removal, read after lost reply without application retry, and clear all");
+    await click("#ble-pair");
+    await enabled("#ble-cancel");
+    assert.deepEqual(hub.patches, [{on:false}], "already dark, no additional light command");
+    await click("#ble-cancel");
+    await enabled("#ble-pair");
+    await click("#back");
+    await seen(".management");
+    pass("start on dark lamp and return to management");
+}
+
 async function access() {
-    await openFresh({access: {...accessFields}, dropReply: view.mobile}, view.mobile ? "#zh" : "#en");
+    const previousWrites = report.traffic.filter(r => r.route === "manage").length;
+    await openFresh({access: {...accessFields}, dropReply: view.mobile});
     await login();
     await management();
     await click("#access");
     await enabled("#ble_enabled");
     assert(await page(() => document.querySelector("#lan_enabled").disabled));
     const checked = (key, on) => seen(`#${key}[aria-checked=${on}]`);
+    await page(() => { window.confirm = () => true; });
     await click("#ble_enabled");
     await checked("ble_enabled", false);
     await click("#back");
-    assert(!await page(() => !!document.querySelector("#ble")));
+    await enabled("#ble");
     hub.ble.bonds = 1;
     await click("#access");
     await click("#ble_enabled");
@@ -961,7 +1133,7 @@ async function access() {
     await page(() => { window.confirm = () => false; });
     await click("#developer");
     await click("#lan_enabled");
-    assert.equal(report.traffic.filter(r => r.view === view.id && r.route === "manage").length, 2);
+    assert.equal(report.traffic.filter(r => r.route === "manage").length, previousWrites + 2);
     await page(() => { window.confirm = () => true; });
     await click("#developer");
     await seen("#cancel-dev");
@@ -974,7 +1146,7 @@ async function access() {
     await click("#developer");
     await seen("#cancel-dev");
     hub.access.developer_pending = false;
-    await expectText(/未确认开启|not confirmed/);
+    await expectText(/未确认开启/);
     await click("#developer");
     await seen("#cancel-dev");
     Object.assign(hub.access, {developer: true, developer_pending: false});
@@ -986,7 +1158,7 @@ async function access() {
     assert(hub.access.lan_enabled);
     hub.ble.connections = 1;
     await click("#lan_enabled");
-    await expectText(view.mobile ? /局域网可能已停用/ : /LAN disabled/);
+    await expectText(view.mobile ? /局域网可能已停用/ : /局域网已停用/);
     assert(!hub.access.lan_enabled);
     assert(!await page(() => sessionStorage.getItem("xh-session")));
     pass("authenticated access, connected BLE guard, LAN disconnect and developer confirmation lifecycle");
@@ -1098,14 +1270,13 @@ async function setup() {
     const scanCount = () => report.traffic.filter(r => r.route === "scan").length;
     let scans = scanCount();
     await openFresh({configured:false, status:{...newHub().status, ssid:"", ip:"", recovery_ap:true,
-        pair_ap:true, pair_mode:true, admin_set:false, setup_allowed:false}}, view.mobile?"#zh":"#en");
-    await expectText(/已配对的蓝牙客户端|paired Bluetooth client/);
+        pair_ap:true, pair_mode:true, admin_set:false, setup_allowed:false}});
+    await expectText(/已配对的蓝牙客户端/);
     assert(!await page(() => !!document.querySelector("#wifi,#admin,#rescan")));
     await shot("setup-ble-first");
     hub.status.admin_set=true;
     await click("#retry");
     await seen(".login #admin");
-    if (!view.mobile) await click("#language");
     await login();
     await management();
     await click("#edit");
@@ -1198,51 +1369,40 @@ async function setup() {
     pass("recovery hotspot default manual entry, back button and scan session expiry");
 }
 
-async function languages() {
-    await openFresh({paired:true});
+async function consoleLanguage() {
+    await openFresh({paired:true}, "#en");
+    await page(() => { localStorage.setItem("xh-language", "en"); });
+    await send("Page.reload");
+    await until(() => page(() => performance.getEntriesByType("navigation")[0].type === "reload"), "reload");
+    await seen(".login #admin");
     assert.equal(await page(() => document.title), "玄晖控制台");
-    await click("#language");
-    await expectText(/Admin password/);
-    assert.equal(await page(() => document.title), "XuanHui Console");
-    assert.equal(await page(() => localStorage.getItem("xh-language")), "en");
-    await fill("#admin", "wrong");
-    await submit("#admin");
-    await expectText(/Incorrect admin password/);
-    await login();
-    await expectText(/XuanHui/);
-    assert.doesNotMatch(await page(() => document.querySelector("main").innerText), /[\u4e00-\u9fff]/);
-    await shot("english-light");
+    assert.equal(await page(() => document.documentElement.lang), "zh-CN");
+    assert(!await page(() => !!document.querySelector('#language,script[src="/language.js"]')));
+    await login(true);
+    await expectText(/设备管理/);
     await management();
-    await click("#lamp-power");
-    await expectText(/Brightness range/);
-    await shot("english-power");
-    await click("#back");
     await click("#homekit");
-    await expectText(/HomeKit paired/);
-    await expectText(/玄晖/);
-    await shot("english-accessory");
+    await expectText(/HomeKit 已配对/);
+    await expectText(/切换为 XuanHui/);
     assert(!hub.language, "web language must not change the accessory name");
     await page(() => { window.confirm = () => false; });
     await click("#hk-language");
     assert(!hub.language && hub.session);
     await page(() => { window.confirm = () => true; });
     await click("#hk-language");
-    await expectText(/Accessory name saved/);
+    await expectText(/配件名称已保存/);
     assert.equal(hub.language, "en");
     assert(hub.paired && !hub.session);
     await click("#retry");
     await login();
     await management();
     await click("#homekit");
-    await expectText(/Change to 玄晖/);
+    await expectText(/切换为 玄晖/);
     assert.equal(await page(() => document.querySelector(".panel .name").textContent), "XuanHui");
     await click("#hk-language");
-    await expectText(/Accessory name saved/);
+    await expectText(/配件名称已保存/);
     assert.equal(hub.language, "zh");
     assert(hub.paired && !hub.session);
-    await click("#language");
-    await expectText(/管理密码/);
-    assert.equal(await page(() => localStorage.getItem("xh-language")), "zh");
     const instance = '书房 "<b>灯</b>" & 1A2B';
     await openFresh({paired:true, status:{...newHub().status, name_sync:true, instance_name:instance}});
     await login();
@@ -1256,9 +1416,8 @@ async function languages() {
     assert(hub.session && hub.paired);
     pass("live accessory name is escaped and refreshed without restarting or unpairing");
     await openFresh({configured:false}, "#en");
-    await expectText(/Nearby networks not scanned/);
-    await expectText(/Network name \(SSID\)/);
-    await shot("english-setup");
+    await expectText(/尚未扫描附近网络/);
+    await expectText(/网络名称（SSID）/);
     pass("console language independent of accessory, cancel, paired rename in both directions");
 }
 
@@ -1361,11 +1520,13 @@ try {
     await launch();
     for (view of views) {
         if (flags.has("--pairing-only")) {
+            await scenario("Bluetooth management", bluetoothManagement);
             await scenario("Bluetooth", bluetooth);
             await scenario("setup", setup);
             continue;
         }
-        await scenario("languages", languages);
+        await scenario("Chinese console", consoleLanguage);
+        await scenario("Bluetooth management", bluetoothManagement);
         await scenario("Bluetooth", bluetooth);
         await scenario("access", access);
         await scenario("brightness range", brightnessRange);

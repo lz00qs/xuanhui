@@ -1,6 +1,6 @@
 # 玄晖 · XuanHui 固件
 
-面向 [Hub 主控板](../hardware/xuanhui-hub/xuanhui-hub.kicad_pro)（ESP32-C3-FH4，4 MB Flash）的 ESP-IDF 固件工程，内置离线中英文 Web 控制台与本地二维码生成器，支持实体拨轮控制、双客户端 BLE 控灯、动态功率限亮、HomeKit 协议（仅用于 Home Assistant 配对，正式接入 Apple 家庭需 Apple IoT 证书）与局域网、蓝牙双分区签名 OTA。
+面向 [Hub 主控板](../hardware/xuanhui-hub/xuanhui-hub.kicad_pro)（ESP32-C3-FH4，4 MB Flash）的 ESP-IDF 固件工程，内置离线中文 Web 控制台与本地二维码生成器，支持实体拨轮控制、双客户端 BLE 控灯、动态功率限亮、HomeKit 协议（仅用于 Home Assistant 配对，正式接入 Apple 家庭需 Apple IoT 证书）与局域网、蓝牙双分区签名 OTA。
 
 相关文档：[使用与首次点灯指南](../docs/user-guide.md) · [烧录与 OTA 教程](../README.md#三固件编译与烧录教程) · [HTTP API 参考](../docs/http-api.md) · [硬件架构与电气规格](../docs/hardware-guide.md) · [测试套件说明](tests/README.md)
 

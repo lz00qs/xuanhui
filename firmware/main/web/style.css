@@ -191,18 +191,43 @@ progress::-webkit-progress-bar {background:var(--subtle)} progress::-webkit-prog
 #hk-copy {flex-shrink:0}
 #hk-hint {color:var(--secondary)}
 #hk-qr {align-self:center;border-radius:8px;max-width:100%}
-#hk-unpair,#ble-clear:not(:disabled) {color:var(--error)}
-#ble-code {text-align:center;font-size:28px;line-height:36px;letter-spacing:4px}
-
-#language {position:absolute;right:max(12px,env(safe-area-inset-right));top:2px;font-size:13px}
+#hk-unpair,.bluetooth .danger:not(:disabled) {color:var(--error)}
 #hk-language {padding:5px 10px;min-height:36px}
-#hk-language:lang(en) {word-break:keep-all}
-:lang(en) .heading {gap:8px}
-:lang(en) .heading button {padding-inline:8px}
-:lang(en) .line > span {min-width:0}
-:lang(en) .limit-fields label {min-height:40px}
+
+main.bluetooth {width:min(640px,100%)}
+.bluetooth .panel {padding:14px 18px}
+.bluetooth .tools {gap:12px;flex-wrap:nowrap}
+.bluetooth .tools strong {font-size:15px}
+.bluetooth .sub {font-size:13px;line-height:20px}
+.bluetooth .tools button {flex:none;padding:6px 12px}
+.bluetooth .tools button[role=switch] {padding:3px;min-height:26px}
+.bluetooth svg {flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.bluetooth .panel .ghost {padding:6px;min-height:36px}
+.bluetooth .ghost:disabled {background:none}
+.bluetooth .ghost:hover:not(:disabled) {background:var(--button)}
+#ble-summary,.ble-peer,#ble-clear,#ble-lan {border-top:1px solid var(--border)}
+#ble-summary {margin-block:12px;padding-block:10px;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--border)}
+#ble-summary svg,#ble-window {color:var(--action)}
+#ble-window,#ble-hint,#ble-devices p {margin-top:8px}
+#ble-policy {margin-top:2px}
+#ble-count {margin-left:4px;font-weight:400}
+.ble-peer {display:flex;align-items:center;gap:10px;margin-top:8px;padding-block:12px 4px}
+.ble-peer svg {color:var(--secondary)}
+.ble-peer bdi {font-weight:600}
+.ble-peer .sub {font-size:12px}
+.ble-peer .mono {font-size:12px;white-space:nowrap}
+.ble-link {flex:none}
+.ble-link::before {content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;vertical-align:2px;margin-right:5px}
+.ble-link.online {color:var(--success)}
+#ble-clear,#ble-lan {margin-top:12px;padding-top:12px}
+#ble-clear {width:100%;text-align:right;border-radius:0}
+#ble-editor {background:var(--surface);border:1px solid var(--strong);border-radius:16px;width:min(400px,94%);padding:22px;color:var(--text)}
+#ble-editor::backdrop {background:#0009}
+#ble-editor form>.row {justify-content:flex-end}
 @media(max-width:600px) {
- body {padding-top:48px}
- :lang(en) .config h2 {font-size:15px}
- :lang(en) .management .line {gap:10px}
+ .bluetooth .panel {padding:12px}
+ .ble-peer {flex-direction:column;align-items:flex-end;gap:4px;padding-bottom:0}
+ .ble-peer>.copy {width:100%}
+ .bluetooth .tools strong {font-size:14px}
+ .bluetooth .panel .ghost {min-height:40px}
 }
