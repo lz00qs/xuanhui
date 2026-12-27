@@ -67,7 +67,8 @@ jobs:
   macos:
     name: macOS PKG
     if: inputs.macos
-    runs-on: macos-26
+    # Use a separate runner pool on the first retry if arm64 capacity runs out.
+    runs-on: ${{ github.run_attempt == '2' && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +84,11 @@ jobs:
         run: |
           flutter build macos --release --no-pub
           app=build/macos/Build/Products/Release/XuanHui.app
+          for arch in arm64 x86_64; do
+            lipo "$app/Contents/MacOS/XuanHui" -verify_arch "$arch"
+            lipo "$app/Contents/Frameworks/App.framework/App" -verify_arch "$arch"
+            lipo "$app/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" -verify_arch "$arch"
+          done
           codesign --verify --deep --strict "$app"
           version="$(awk '/^version:/ {print $2}' pubspec.yaml)"
           pkg="xuanhui-macos-v$version.pkg"
