@@ -4,13 +4,13 @@
 
 ## 安装
 
-从 [v2.0.0 发布页](https://github.com/lz00qs/xuanhui/releases/tag/v2.0.0)选择对应平台的文件。App 版本独立于灯具固件。
+控制台 **0.1.0** 随 [玄晖 v2.0.0](https://github.com/lz00qs/xuanhui/releases/tag/v2.0.0) 发布。请选择自己的系统下载。
 
-| 平台 | 安装与启动 |
+| 平台和下载 | 安装与启动 |
 | --- | --- |
-| Android 12 及以上 | 安装 `.apk`，扫描蓝牙时允许「附近设备」 |
-| macOS 12 及以上 | 打开 `.dmg`，把 XuanHui 拖入「应用程序」。启动后从菜单栏打开 |
-| Windows x64 | 完整解压 Windows ZIP，保留同目录的 DLL 和 data 文件夹。双击 `xuanhui_app.exe`，从任务栏托盘打开 |
+| [Android 12 及以上 · APK](https://github.com/lz00qs/xuanhui/releases/download/v2.0.0/xuanhui-android-v0.1.0-build1.apk) | 安装后打开「玄晖控制台」，扫描蓝牙时允许「附近设备」 |
+| [macOS 12 及以上 · ZIP](https://github.com/lz00qs/xuanhui/releases/download/v2.0.0/xuanhui-macos-v0.1.0-build1.zip) | 解压后把 XuanHui 拖入「应用程序」。打开后看菜单栏。支持 Apple 芯片和 Intel，应用已通过 Apple 公证 |
+| [Windows x64 · ZIP](https://github.com/lz00qs/xuanhui/releases/download/v2.0.0/xuanhui-windows-x64-v0.1.0-build1.zip) | 完整解压，保留 DLL 和 data 文件夹。双击 `xuanhui_app.exe`，从任务栏托盘打开。此包未签名 |
 | iOS 15 及以上 | 暂需用 Xcode [自行构建](#运行)。使用时按连接方式允许「蓝牙」或「本地网络」 |
 
 Windows 启动时若提示缺少 `VCRUNTIME140` 或 `MSVCP140`，请安装微软的 [Visual C++ v14 运行库（x64）](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)。

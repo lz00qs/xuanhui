@@ -2,7 +2,7 @@
 
 玄晖是一盏可以自己做的开源桌灯。两段 40 cm 的灯条装在可调支架上，灯头横跨约 90 cm。用拨轮就能调亮度和色温，从 2700 K 暖光调到 5000 K 冷光。也可以通过蓝牙、手机浏览器或 Home Assistant 控制。
 
-**[下载 v2.0.0 制作包](https://github.com/lz00qs/xuanhui/releases/download/v2.0.0/xuanhui-v2.0.0-diy-kit.zip)** · [安装控制台 App](app/README.md) · [首次点灯](docs/user-guide.md) · [从 v1 升级](firmware/README.md#从制作包固件升级)
+**[下载 v2.0.0 制作包](https://github.com/lz00qs/xuanhui/releases/download/v2.0.0/xuanhui-v2.0.0-diy-kit.zip)** · [下载控制台 App](app/README.md#安装) · [首次点灯](docs/user-guide.md) · [从 v1 升级](firmware/README.md#从制作包固件升级)
 
 ![玄晖点亮后的桌面实拍，右侧桌夹支架托住两段灯条](docs/images/lamp-installed.jpg)
 
