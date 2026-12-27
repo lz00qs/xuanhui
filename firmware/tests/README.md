@@ -4,6 +4,8 @@
 
 ## 一、主机离线回归
 
+改动 `firmware/` 的分支推送和拉取请求会触发 [Firmware CI](https://github.com/lz00qs/xuanhui/actions/workflows/firmware-ci.yml)。CI 用 `idf.py reconfigure` 准备组件和 HomeKit 补丁，并行运行主机回归和 Web 控制台测试。自动检查使用模拟 OTA 数据，手动构建时另行验证生成的 ESP32-C3 镜像和签名包。两者都不连接实机。
+
 BLE OTA 主机测试需要 libsodium 开发库，非标准位置可设置 `SODIUM_PREFIX`。Python 签名测试使用带 `cryptography` 的 ESP-IDF Python 环境。
 
 先运行 `idf.py build`，准备好 `managed_components/` 中的 cJSON 与已打补丁的 HomeKit SDK。按需另建 [CH340 空载版](../README.md#ch340-空载开发板)和单次带载版（`build-load`）。使用外部公钥时先[补齐对应签名包](../README.md#签名和传输)。无头浏览器测试需 Node.js 22.4+ 及 Chrome / Chromium（可用 `CHROME_BIN` 指定路径）。

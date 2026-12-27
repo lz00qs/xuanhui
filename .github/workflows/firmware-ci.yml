@@ -1,0 +1,74 @@
+name: Firmware CI
+
+on:
+  push:
+    branches: ['**']
+    paths: ['firmware/**']
+  pull_request:
+    paths: ['firmware/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: firmware
+
+jobs:
+  host:
+    name: Host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: espressif/idf:v6.1@sha256:81893c71bb5e570088901f21def8684c25cd2a9020281bd01b843a7655edb18c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: firmware
+      - name: Prepare host tools and ESP-IDF components
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends clang libsodium-dev default-jdk-headless
+          source "$IDF_PATH/export.sh"
+          idf.py reconfigure
+      - name: C regression tests
+        env:
+          CC: clang
+        run: |
+          for suite in tests/*/run.sh; do
+            echo "::group::$suite"
+            sh "$suite"
+            echo "::endgroup::"
+          done
+      - name: Python, JVM and OTA regression tests
+        env:
+          JAVA_HOME: /usr/lib/jvm/default-java
+        run: |
+          source "$IDF_PATH/export.sh"
+          for suite in tests/ble tests/ble/android tests/app-test tests/ram-study; do
+            python -B -m unittest discover -s "$suite"
+          done
+          python -B tests/ota/test-ble-sign.py
+          python -B tests/ota/test-image.py
+
+  web:
+    name: Web console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: firmware
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: node --test tests/web/*.test.mjs
+      - run: node tests/web/browser.mjs
+        env:
+          CHROME_BIN: google-chrome
