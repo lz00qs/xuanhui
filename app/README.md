@@ -138,6 +138,17 @@ cd app && test -n "$KEY" && flutter build apk --debug --dart-define="XH_BLE_OTA_
 
 使用 `flutter run -d <设备 ID>` 调试时也可加同一个 `--dart-define` 参数。OTA 私钥只由签名方保管，勿放入应用或传给 Flutter。
 
+## 自动检查
+
+改动 `app/` 的分支推送和拉取请求会触发 [App CI](https://github.com/lz00qs/xuanhui/actions/workflows/app-ci.yml)。在本目录依次运行以下命令可复现检查，Flutter 版本见[工作流配置](../.github/actions/setup-flutter/action.yml)。
+
+```sh
+flutter pub get --enforce-lockfile
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze --no-pub
+flutter test --no-pub
+```
+
 ## Figma 设计稿
 
 [桌面深色迭代](https://www.figma.com/design/nzkECTQTH3OIPZijbMHmBt/aureveil-light-hub-web?node-id=136-425)已同步到原设计文件，包含快捷控灯的正常和离线状态、本机设置及设备概览四个可编辑画板。
