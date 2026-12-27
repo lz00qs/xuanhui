@@ -23,7 +23,7 @@ Future<LampController> _show(
   final display = tester.binding.platformDispatcher;
   display.textScaleFactorTestValue = 2;
   addTearDown(display.clearTextScaleFactorTestValue);
-  final c = LampController(const PanelPreferences());
+  final c = LampController(const PanelPreferences(demo: true));
   addTearDown(c.dispose);
   await tester.pumpWidget(
     MaterialApp(

@@ -544,13 +544,32 @@ class _ManagementViewState extends State<_ManagementView>
                   Icon(Icons.tune_rounded, size: 14, color: color),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      page.label,
-                      style: t.type(
-                        12,
-                        color: color,
-                        weight: selected ? FontWeight.w600 : FontWeight.w400,
-                      ),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          page.label,
+                          style: t.type(
+                            12,
+                            color: color,
+                            weight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                        if (appBuildName case final version?)
+                          Text(
+                            'v$version',
+                            semanticsLabel: '应用版本 $version',
+                            style: t.type(
+                              11,
+                              color: selected ? t.secondary : t.muted,
+                              mono: true,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -646,24 +665,11 @@ class _ManagementViewState extends State<_ManagementView>
 
   Widget _pageBody(LampController controller, DesktopLamp? device) {
     if (_page == DevicePage.preferences) {
-      const t = DeskTokens();
       return Align(
         alignment: Alignment.topLeft,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                header: true,
-                child: Text('连接偏好', style: t.type(20, weight: FontWeight.w600)),
-              ),
-              const SizedBox(height: 5),
-              Text('仅影响这台电脑，不会修改灯具配置。', style: t.type(12, color: t.secondary)),
-              const SizedBox(height: 14),
-              ConnectionPreferenceControls(controller),
-            ],
-          ),
+          child: DesktopPreferencesForm.local(controller),
         ),
       );
     }

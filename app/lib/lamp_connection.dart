@@ -76,7 +76,7 @@ class SavedLamp {
 class PanelPreferences {
   const PanelPreferences({
     this.mode = LinkMode.automatic,
-    this.demo = true,
+    this.demo = false,
     this.address = '',
     this.devices = const [],
   });
@@ -88,7 +88,7 @@ class PanelPreferences {
         final records = json['devices'];
         return PanelPreferences(
           mode: LinkMode.values.asNameMap()[json['mode']] ?? LinkMode.automatic,
-          demo: json['demo'] != false,
+          demo: json['demo'] == true,
           address: json['address'] is String ? json['address'] as String : '',
           devices: [
             if (records is List)

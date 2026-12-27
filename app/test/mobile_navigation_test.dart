@@ -296,7 +296,7 @@ void main() {
   }, variant: _phones);
 
   testWidgets('大字号可完整显示灯具名称，切换箭头和色温按钮留在点击区域内', (tester) async {
-    final c = LampController(const PanelPreferences());
+    final c = LampController(const PanelPreferences(demo: true));
     await _mount(tester, c);
     await tester.binding.setSurfaceSize(const Size(320, 568));
     final display = tester.binding.platformDispatcher;

@@ -779,7 +779,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('本机连接偏好切至仅 LAN 并关闭模拟后可从添加弹窗手动输入 IP 登录', (tester) async {
+  testWidgets('本机设置切至仅 LAN 并关闭模拟后可从添加弹窗手动输入 IP 登录', (tester) async {
     final prevOverrides = HttpOverrides.current;
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = prevOverrides);
@@ -793,7 +793,7 @@ void main() {
 
     PanelPreferences? saved;
     final controller = LampController(
-      const PanelPreferences(),
+      const PanelPreferences(demo: true),
       savePreferences: (p) async => saved = p,
       discoverLan: () async => throw const SocketException('mDNS unavailable'),
       pollInterval: const Duration(seconds: 30),
@@ -807,22 +807,22 @@ void main() {
     await tester.pump();
 
     // Switch off demo and choose 仅 LAN.
-    await tester.tap(find.text('连接偏好'));
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey(DevicePage.preferences)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('仅 LAN'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DeskToggle));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('保存并返回控灯'));
+    await tester.tap(find.text('保存设置'));
     await tester.pumpAndSettle();
 
     expect(saved?.mode, LinkMode.lan);
     expect(saved?.demo, isFalse);
-    expect(find.text('未添加设备'), findsOneWidget);
+    expect(find.text('我的灯具 (0)'), findsOneWidget);
 
-    // Open management window -> Add Lamp -> mDNS fails -> manual IP still works.
-    await tester.tap(find.byTooltip('设备管理'));
-    await tester.pumpAndSettle();
+    // Add Lamp -> mDNS fails -> manual IP still works.
     await tester.tap(find.text('添加灯具').first);
     await tester.pumpAndSettle();
 

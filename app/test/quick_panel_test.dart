@@ -54,6 +54,50 @@ class _PowerRadio extends _PanelRadio {
 }
 
 void main() {
+  test('本机偏好缺失、损坏或未明确开启模拟时，默认使用实机', () {
+    expect(const PanelPreferences().demo, isFalse);
+    for (final value in [
+      null,
+      '{',
+      '{}',
+      '{"demo":false}',
+      '{"demo":"true"}',
+    ]) {
+      expect(PanelPreferences.decode(value).demo, isFalse, reason: value);
+    }
+    final legacy = PanelPreferences.decode('{"mode":"lan"}');
+    expect(legacy.mode, LinkMode.lan);
+    expect(legacy.demo, isFalse);
+  });
+
+  testWidgets('首次启动显示添加灯具引导，手动开启并保存后才使用模拟设备', (tester) async {
+    String? saved;
+    final controller = LampController(
+      PanelPreferences.decode(null),
+      savePreferences: (preferences) async => saved = preferences.encode(),
+    );
+    await tester.pumpWidget(
+      XuanHuiApp(controller: controller, useDesktopHost: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('未添加设备'), findsOneWidget);
+    expect(find.text('在设备管理中添加灯具。'), findsOneWidget);
+    await tester.tap(find.byTooltip('设备管理'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加灯具').hitTestable(), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey(DevicePage.preferences)));
+    await tester.pumpAndSettle();
+    final toggle = find.byType(DeskToggle);
+    expect(tester.widget<DeskToggle>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(controller.devices, isEmpty);
+    await tester.tap(find.text('保存设置'));
+    await tester.pumpAndSettle();
+    expect(controller.current?.demo, isTrue);
+    expect(PanelPreferences.decode(saved).demo, isTrue);
+  });
+
   testWidgets('系统使用浅色外观时，玄晖仍使用深色主题', (tester) async {
     tester.binding.platformDispatcher.platformBrightnessTestValue =
         Brightness.light;
@@ -77,7 +121,7 @@ void main() {
   testWidgets('保持上次亮度，关灯时禁用滑杆', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 246));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final controller = LampController(const PanelPreferences());
+    final controller = LampController(const PanelPreferences(demo: true));
     await tester.pumpWidget(
       XuanHuiApp(controller: controller, useDesktopHost: false),
     );
@@ -203,12 +247,12 @@ void main() {
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets('保存 BLE 模式及模拟偏好', (tester) async {
+  testWidgets('快捷连接偏好只修改连接方式，保留已开启的模拟模式', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 420));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     PanelPreferences? saved;
     final controller = LampController(
-      const PanelPreferences(),
+      const PanelPreferences(demo: true),
       savePreferences: (preferences) async => saved = preferences,
     );
     await tester.pumpWidget(
@@ -217,8 +261,12 @@ void main() {
 
     await tester.tap(find.text('连接偏好'));
     await tester.pumpAndSettle();
+    expect(find.text('调试'), findsNothing);
+    expect(find.text('模拟设备'), findsNothing);
+    expect(find.byType(DeskToggle), findsNothing);
     await tester.tap(find.text('仅 BLE'));
     await tester.pumpAndSettle();
+    expect(find.text('首次蓝牙配对'), findsNothing);
     await tester.tap(find.text('保存并返回控灯'));
     await tester.pumpAndSettle();
 
@@ -264,7 +312,7 @@ void main() {
   testWidgets('按选中设备保存功率与亮度', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1080, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final controller = LampController(const PanelPreferences());
+    final controller = LampController(const PanelPreferences(demo: true));
     await tester.pumpWidget(
       XuanHuiApp(controller: controller, useDesktopHost: false),
     );
@@ -293,7 +341,7 @@ void main() {
   testWidgets('快捷面板按实际内容上报高度且铺满底色', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 480));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final controller = LampController(const PanelPreferences());
+    final controller = LampController(const PanelPreferences(demo: true));
     addTearDown(controller.dispose);
     final heights = <int>[];
     var showPreferences = false;
@@ -373,26 +421,27 @@ void main() {
     expect(find.byTooltip('设备管理').hitTestable(), findsOneWidget);
     expect(heights.last, collapsedHeight);
 
-    // Open connection preferences
+    // Real lamps need pairing instructions when switching to BLE.
+    await controller.updatePreferences(LinkMode.automatic, false);
+    await tester.pump();
     await tester.tap(find.text('连接偏好'));
     await tester.pump();
     expect(heights.last, (contentHeight() - 0.01).ceil());
     final prefsHeight = heights.last;
 
-    // Toggle BLE + disable demo inside ConnectionPreferenceControls -> BLE notice appears
     await tester.tap(find.text('仅 BLE'));
     await tester.pump();
-    await tester.tap(find.byType(DeskToggle));
-    await tester.pump();
+    expect(find.byType(DeskToggle), findsNothing);
+    expect(find.text('首次蓝牙配对'), findsOneWidget);
     expect(heights.last, (contentHeight() - 0.01).ceil());
     expect(heights.last, greaterThan(prefsHeight));
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.desktop());
 
-  testWidgets('模拟模式下不显示单条移除按钮，右键可跳转至本机连接偏好', (tester) async {
+  testWidgets('模拟灯具不可单独移除，右键可跳转至本机设置的独立调试区', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1080, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final controller = LampController(const PanelPreferences());
+    final controller = LampController(const PanelPreferences(demo: true));
     await tester.pumpWidget(
       XuanHuiApp(controller: controller, useDesktopHost: false),
     );
@@ -418,6 +467,34 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('仅影响这台电脑，不会修改灯具配置。'), findsOneWidget);
+    final connection = find.ancestor(
+      of: find.text('连接方式'),
+      matching: find.byType(DeskCard),
+    );
+    final debug = find.ancestor(
+      of: find.text('模拟设备'),
+      matching: find.byType(DeskCard),
+    );
+    expect(
+      tester.getBottomLeft(connection).dy,
+      lessThan(tester.getTopLeft(find.text('调试')).dy),
+    );
+    expect(
+      tester.getBottomLeft(find.text('调试')).dy,
+      lessThan(tester.getTopLeft(debug).dy),
+    );
+    expect(
+      find.descendant(of: debug, matching: find.byType(DeskToggle)),
+      findsOneWidget,
+    );
+    await tester.tap(find.byType(DeskToggle));
+    await tester.pumpAndSettle();
+    expect(controller.preferences.demo, isTrue);
+    await tester.tap(find.text('保存设置'));
+    await tester.pumpAndSettle();
+    expect(controller.preferences.demo, isFalse);
+    expect(controller.preferences.mode, LinkMode.automatic);
+    expect(find.text('已保存'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -481,6 +558,7 @@ void main() {
     await tester.pump();
     expect(find.byType(QuickPanel), findsOneWidget);
     expect(find.text('连接偏好'), findsOneWidget);
+    expect(find.text('模拟设备'), findsNothing);
     expect(find.text('添加玄晖灯具'), findsNothing);
 
     // Reopen ManagementWindow -> open AddDialog -> Escape closes dialog first, then ManagementWindow.
@@ -534,7 +612,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final controller = LampController(const PanelPreferences());
+    final controller = LampController(const PanelPreferences(demo: true));
     final address = controller.current!.address;
     await tester.pumpWidget(XuanHuiApp(controller: controller));
     await tester.pumpAndSettle();
@@ -569,7 +647,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final actions = <String>[];
-    final controller = LampController(const PanelPreferences());
+    final controller = LampController(const PanelPreferences(demo: true));
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -593,6 +671,20 @@ void main() {
     final preferences = find.byKey(const ValueKey(DevicePage.preferences));
     expect(tester.getRect(preferences).bottom, closeTo(440 - 12, 1));
     expect(tester.getRect(preferences).right, lessThanOrEqualTo(192));
+    expect(appBuildName, isNotEmpty);
+    final version = find.descendant(
+      of: preferences,
+      matching: find.text('v$appBuildName'),
+    );
+    final label = find.text(DevicePage.preferences.label);
+    expect(
+      tester.getCenter(version).dy,
+      closeTo(tester.getCenter(label).dy, 1),
+    );
+    expect(
+      tester.getTopLeft(version).dx,
+      greaterThan(tester.getTopRight(label).dx),
+    );
 
     final headerStatus = find.text(controller.linkLabel).first;
     expect(tester.getRect(headerStatus).right, closeTo(680 - 16, 1));
@@ -653,6 +745,7 @@ void main() {
     await tester.tap(preferences);
     await tester.pumpAndSettle();
     expect(tabs, findsNothing);
+    expect(version.hitTestable(), findsOneWidget);
     expect(tester.widget<Text>(title).data, DevicePage.preferences.label);
 
     // Dragging empty header space triggers window drag.
@@ -695,7 +788,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    final controller = LampController(const PanelPreferences());
+    final controller = LampController(const PanelPreferences(demo: true));
     await tester.pumpWidget(
       XuanHuiApp(controller: controller, useDesktopHost: false),
     );

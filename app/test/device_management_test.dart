@@ -462,7 +462,7 @@ void main() {
   });
 
   testWidgets('网络名称输入框聚焦和编辑时高度稳定，光标与边框保持间距', (tester) async {
-    final c = LampController(const PanelPreferences());
+    final c = LampController(const PanelPreferences(demo: true));
     addTearDown(c.dispose);
     await tester.pumpWidget(
       MaterialApp(

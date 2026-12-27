@@ -29,14 +29,12 @@ Future<void> main() async {
   try {
     value = await storage.getString(_preferencesKey);
   } on PlatformException {
-    // First launch can still use the demo if platform storage is unavailable.
+    // Start with the default preferences if platform storage is unavailable.
   }
   runApp(
     XuanHuiApp(
       controller: LampController(
-        value == null && _mobile
-            ? const PanelPreferences(demo: false)
-            : PanelPreferences.decode(value),
+        PanelPreferences.decode(value),
         savePreferences: (p) => storage.setString(_preferencesKey, p.encode()),
         credentialStore: const DesktopCredentialStore(),
       ),

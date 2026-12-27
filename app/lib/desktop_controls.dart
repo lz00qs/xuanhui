@@ -404,24 +404,27 @@ class ModeSegments extends StatelessWidget {
   }
 }
 
-class ConnectionPreferenceControls extends StatefulWidget {
-  const ConnectionPreferenceControls(
+class DesktopPreferencesForm extends StatefulWidget {
+  const DesktopPreferencesForm.local(this.controller, {super.key})
+    : onReturn = null;
+
+  const DesktopPreferencesForm.quick(
     this.controller, {
     super.key,
-    this.onSaved,
+    required VoidCallback this.onReturn,
   });
+
   final LampController controller;
-  final VoidCallback? onSaved;
+  final VoidCallback? onReturn;
 
   @override
-  State<ConnectionPreferenceControls> createState() =>
-      _ConnectionPreferenceControlsState();
+  State<DesktopPreferencesForm> createState() => _DesktopPreferencesFormState();
 }
 
-class _ConnectionPreferenceControlsState
-    extends State<ConnectionPreferenceControls> {
+class _DesktopPreferencesFormState extends State<DesktopPreferencesForm> {
   late LinkMode _mode = widget.controller.preferences.mode;
-  late bool _demo = widget.controller.preferences.demo;
+  bool? _demoOverride;
+  bool get _demo => _demoOverride ?? widget.controller.preferences.demo;
   bool _saving = false;
   bool? _saved;
 
@@ -438,7 +441,7 @@ class _ConnectionPreferenceControlsState
       _saving = false;
       _saved = saved;
     });
-    if (saved) widget.onSaved?.call();
+    if (saved) widget.onReturn?.call();
   }
 
   @override
@@ -448,35 +451,71 @@ class _ConnectionPreferenceControlsState
     final dirty =
         _saved == false || _mode != current.mode || _demo != current.demo;
     final editable = !_saving && !widget.controller.busy;
-    return DeskCard(
-      padding: EdgeInsets.all(widget.onSaved == null ? 16 : 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('连接方式', style: t.type(13, weight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          ModeSegments(
-            _mode,
-            onChanged: editable
-                ? (value) => setState(() => _mode = value)
-                : null,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '为同一盏灯添加 LAN 和蓝牙后，自动模式优先使用 LAN。LAN 不可用时切换到蓝牙，恢复后自动切回。可选择「仅 LAN」手动登录。',
-            style: t.type(12, color: t.secondary),
-          ),
-          if (_mode == LinkMode.ble && !_demo) ...[
-            const SizedBox(height: 8),
-            const Notice(
-              '首次蓝牙配对',
-              '$blePairingWindowHint 选择「添加灯具」，点选目标灯具后按提示操作 SW2。',
+    final quick = widget.onReturn != null;
+    final connection = ConnectionPreferenceControls(
+      mode: _mode,
+      showPairingHint: _mode == LinkMode.ble && !_demo,
+      onChanged: editable ? (value) => setState(() => _mode = value) : null,
+    );
+    final actions = Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              _saved == false
+                  ? '已应用，但未能保存。请重试。'
+                  : _saved == true && !dirty && !_saving
+                  ? '已保存'
+                  : '',
+              style: t.type(
+                11,
+                color: t
+                    .tone(_saved == false ? Tone.error : Tone.success)
+                    .foreground,
+              ),
             ),
-          ],
-          const SizedBox(height: 12),
-          Divider(height: 1, color: t.line),
-          const SizedBox(height: 12),
-          Row(
+          ),
+        ),
+        const SizedBox(width: 8),
+        DeskButton(
+          _saving
+              ? '正在保存…'
+              : quick
+              ? '保存并返回控灯'
+              : '保存设置',
+          primary: true,
+          onPressed: editable && dirty ? _save : null,
+        ),
+      ],
+    );
+    if (quick) {
+      return DeskCard(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [connection, const SizedBox(height: 16), actions],
+        ),
+      );
+    }
+
+    Widget heading(String title) => Semantics(
+      header: true,
+      child: Text(title, style: t.type(20, weight: FontWeight.w600)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        heading('连接偏好'),
+        const SizedBox(height: 5),
+        Text('仅影响这台电脑，不会修改灯具配置。', style: t.type(12, color: t.secondary)),
+        const SizedBox(height: 14),
+        DeskCard(child: connection),
+        const SizedBox(height: 20),
+        heading('调试'),
+        const SizedBox(height: 10),
+        DeskCard(
+          child: Row(
             children: [
               Expanded(
                 child: Column(
@@ -493,46 +532,53 @@ class _ConnectionPreferenceControlsState
                 value: _demo,
                 label: '模拟设备',
                 onChanged: editable
-                    ? (value) => setState(() => _demo = value)
+                    ? (value) => setState(() => _demoOverride = value)
                     : null,
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _saved == false
-                        ? '已应用，但未能保存。请重试。'
-                        : _saved == true && !dirty && !_saving
-                        ? '已保存'
-                        : '',
-                    style: t.type(
-                      11,
-                      color: t
-                          .tone(_saved == false ? Tone.error : Tone.success)
-                          .foreground,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              DeskButton(
-                _saving
-                    ? '正在保存…'
-                    : widget.onSaved == null
-                    ? '保存设置'
-                    : '保存并返回控灯',
-                primary: true,
-                onPressed: editable && dirty ? _save : null,
-              ),
-            ],
+        ),
+        const SizedBox(height: 16),
+        actions,
+      ],
+    );
+  }
+}
+
+class ConnectionPreferenceControls extends StatelessWidget {
+  const ConnectionPreferenceControls({
+    super.key,
+    required this.mode,
+    required this.showPairingHint,
+    required this.onChanged,
+  });
+
+  final LinkMode mode;
+  final bool showPairingHint;
+  final ValueChanged<LinkMode>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const t = DeskTokens();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('连接方式', style: t.type(13, weight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        ModeSegments(mode, onChanged: onChanged),
+        const SizedBox(height: 8),
+        Text(
+          '为同一盏灯添加 LAN 和蓝牙后，自动模式优先使用 LAN。LAN 不可用时切换到蓝牙，恢复后自动切回。可选择「仅 LAN」手动登录。',
+          style: t.type(12, color: t.secondary),
+        ),
+        if (showPairingHint) ...[
+          const SizedBox(height: 8),
+          const Notice(
+            '首次蓝牙配对',
+            '$blePairingWindowHint 选择「添加灯具」，点选目标灯具后按提示操作 SW2。',
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -640,9 +686,9 @@ class _QuickPanelState extends State<QuickPanel> {
                           style: t.type(12, color: t.secondary),
                         ),
                         const SizedBox(height: 12),
-                        ConnectionPreferenceControls(
+                        DesktopPreferencesForm.quick(
                           controller,
-                          onSaved: () => _preferences(false),
+                          onReturn: () => _preferences(false),
                         ),
                       ],
                     )
