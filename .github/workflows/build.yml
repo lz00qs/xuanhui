@@ -1,5 +1,5 @@
 name: Build
-run-name: Build · ${{ inputs.android && 'Android ' || '' }}${{ inputs.macos && 'macOS ' || '' }}${{ inputs.esp32c3 && 'ESP32-C3' || '' }}
+run-name: Build · ${{ inputs.android && 'Android ' || '' }}${{ inputs.macos && 'macOS ' || '' }}${{ inputs.windows && 'Windows ' || '' }}${{ inputs.esp32c3 && 'ESP32-C3' || '' }}
 
 on:
   workflow_dispatch:
@@ -12,6 +12,10 @@ on:
         description: macOS · DMG
         type: boolean
         default: true
+      windows:
+        description: Windows x64 · ZIP
+        type: boolean
+        default: false
       esp32c3:
         description: ESP32-C3 · 灯具固件
         type: boolean
@@ -22,7 +26,7 @@ permissions:
 
 jobs:
   no-target:
-    if: ${{ !(inputs.android || inputs.macos || inputs.esp32c3) }}
+    if: ${{ !(inputs.android || inputs.macos || inputs.windows || inputs.esp32c3) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -105,6 +109,52 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: app/xuanhui-macos-v*.dmg
+          archive: false
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64 ZIP
+    if: inputs.windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/setup-flutter
+            app
+            firmware
+      - uses: ./.github/actions/setup-flutter
+      - name: Build with the release OTA public key
+        working-directory: app
+        shell: bash
+        run: |
+          key="$(openssl pkey -pubin -in ../firmware/xuanhui-ota-public.pem -outform DER | tail -c 32 | openssl base64 -A)"
+          test "${#key}" -eq 44
+          flutter build windows --release --no-pub --dart-define="XH_BLE_OTA_PUBLIC_KEY=$key"
+      - name: Verify and package the portable application
+        working-directory: app
+        shell: pwsh
+        run: |
+          $version = ((Select-String -Path pubspec.yaml -Pattern '^version: (.+)$').Matches[0].Groups[1].Value).Trim()
+          $dir = "build/windows/x64/runner/Release"
+          foreach ($file in 'xuanhui_app.exe','flutter_windows.dll','universal_ble_plugin.dll','url_launcher_windows_plugin.dll','data/app.so','data/icudtl.dat','data/flutter_assets/AssetManifest.bin') {
+            if (!(Test-Path "$dir/$file" -PathType Leaf)) { throw "Missing $file" }
+          }
+          $stage = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/XuanHui"
+          Copy-Item "$dir/*.exe","$dir/*.dll","$dir/data","../LICENSE" -Destination $stage -Recurse
+          $app = Start-Process -FilePath "$stage/xuanhui_app.exe" -WorkingDirectory $stage -PassThru
+          try {
+            if ($app.WaitForExit(10000)) { throw "Startup failed ($($app.ExitCode))" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+          }
+          $zip = Join-Path $PWD "xuanhui-windows-x64-v$version.zip"
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($stage.FullName, $zip, 'Optimal', $true)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: app/xuanhui-windows-x64-v*.zip
           archive: false
           if-no-files-found: error
 
