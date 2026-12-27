@@ -312,6 +312,27 @@ void main() {
     expect(tester.widget<DeskButton>(_install).onPressed, isNull);
   });
 
+  testWidgets('重启后已读到目标镜像，恢复蓝牙状态时不误报校验失败', (tester) async {
+    final c = await _open(tester, bleRoute);
+    await _selectPackage(tester);
+    c.firmwareRun = FirmwareRun(
+      c.current!,
+      FirmwareImage.fromPackage(_Package()),
+      c.current!.status,
+      UpdateStage.reconnecting,
+      progress: 0.99,
+    );
+    c.show(bleRoute, image: 0x42);
+    await tester.pump(); // The reconnection spinner runs until the next status.
+    expect(find.text('固件校验失败'), findsNothing);
+    expect(find.text('设备已运行此镜像'), findsNothing);
+    expect(tester.widget<DeskButton>(_install).onPressed, isNull);
+    c.firmwareRun = null;
+    c.show(bleRoute, image: 0x42);
+    await tester.pumpAndSettle();
+    expect(find.text('设备已运行此镜像'), findsOneWidget);
+  });
+
   testWidgets('蓝牙升级使用统一进度，恢复 LAN 后保留结果，其他灯具不显示', (tester) async {
     final c = await _open(tester, bleRoute);
     final run = FirmwareRun(

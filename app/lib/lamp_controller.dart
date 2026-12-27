@@ -506,6 +506,14 @@ class LampController extends ChangeNotifier {
     if (usingBle && reconnecting && !connected) return '正在恢复蓝牙连接，请稍候';
     if (_error case final error?) return error;
     if (operation case final label?) return label;
+    // A protection trip also clears the power target. Keep showing its
+    // cause when the controls are disabled, until a fresh report clears it.
+    final supply = current?.supply;
+    if (connected &&
+        (!usingBle || supply?.version != null) &&
+        supply?.supplyKind == SupplyKind.fault) {
+      return '灯光输出保护已触发';
+    }
     if (usingBle) {
       if (!connected) return '蓝牙已断开，可重新连接';
       if (bleStatus?.dev == true) return '空载开发板，暂不可开灯';
@@ -2130,6 +2138,54 @@ class LampController extends ChangeNotifier {
     }, retryOnSessionExpired: true);
   }
 
+  // Another controller can pair or unpair while the setup code is visible.
+  // Serialize reads with the radio and light polls without putting the whole
+  // UI into a busy state or discarding an in-progress edit.
+  Future<void> pollHomeKit() async {
+    final device = current;
+    if (_disposed ||
+        !_visible ||
+        busy ||
+        _requestInFlight ||
+        _scanning ||
+        !adminAvailable ||
+        device == null ||
+        device.demo ||
+        device.status['homekit'] != true) {
+      return;
+    }
+    final generation = _generation;
+    final previous = device.homeKit;
+    _requestInFlight = true;
+    try {
+      final result = device.isBle
+          ? await _bleRequest(device, 'homekit')
+          : await device.session!.homeKit();
+      if (!_disposed &&
+          generation == _generation &&
+          adminAvailable &&
+          !mapEquals(previous, result)) {
+        device.homeKit = result;
+      }
+    } catch (_) {
+      // Hide stale credentials. A failed foreground read must not stop
+      // future polls or erase the error from a failed settings change.
+      if (generation == _generation) device.homeKit = null;
+    } finally {
+      if (!_disposed && generation == _generation) {
+        _requestInFlight = false;
+        if (!identical(previous, device.homeKit)) _emit();
+        if (_pollTimer?.isActive != true ||
+            _wakePending ||
+            _queuedBrightness != null ||
+            _queuedCct != null ||
+            _queuedPower != null) {
+          unawaited(_drain());
+        }
+      }
+    }
+  }
+
   Future<bool> loadHomeKit([Json? change]) async {
     final device = current;
     if (device == null || !adminAvailable || device.status['homekit'] != true) {
@@ -2157,6 +2213,8 @@ class LampController extends ChangeNotifier {
           device.light = device.light?.change(on: false);
         }
       } else {
+        // Never keep an old pairing code if a manual refresh times out.
+        if (change == null) device.homeKit = null;
         final result = device.isBle
             ? await _bleRequest(device, 'homekit', body: change)
             : await device.session!.homeKit(change);

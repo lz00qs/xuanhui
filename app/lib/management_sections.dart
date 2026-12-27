@@ -1058,7 +1058,13 @@ class _NetworkPageState extends State<NetworkPage> {
                       onTap: busy
                           ? null
                           : () => setState(() {
+                              if (_ssid.text != network['ssid']) {
+                                _password.clear();
+                              }
                               _ssid.text = network['ssid'].toString();
+                              _networks = null;
+                              _validation = null;
+                              _result = null;
                             }),
                       borderRadius: BorderRadius.circular(6),
                       child: Container(
@@ -1268,11 +1274,23 @@ class HomeKitPage extends StatefulWidget {
 
 class _HomeKitPageState extends State<HomeKitPage> {
   DesktopLamp? _requested;
+  late final Timer _poll;
 
   @override
   void initState() {
     super.initState();
     _readIfNeeded();
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (ModalRoute.of(context)?.isCurrent != false) {
+        unawaited(widget.controller.pollHomeKit());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll.cancel();
+    super.dispose();
   }
 
   @override
@@ -1347,7 +1365,18 @@ class _HomeKitPageState extends State<HomeKitPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('服务状态与配件名称', style: t.type(15, weight: FontWeight.w500)),
+                sectionTitle(
+                  '服务状态与配件名称',
+                  trailing: DeskButton(
+                    '刷新状态',
+                    quiet: true,
+                    accent: true,
+                    height: 36,
+                    onPressed: busy
+                        ? null
+                        : () => widget.controller.loadHomeKit(),
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   children: [

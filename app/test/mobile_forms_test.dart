@@ -133,6 +133,22 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: _phones);
 
+  testWidgets('重新选择相同 Wi-Fi 保留输入，切换网络后清空旧密码并收起列表', (tester) async {
+    await _show(tester, (c) => NetworkPage(c, onReconnect: () {}));
+    final password = tester.widget<SecretField>(find.byType(SecretField).first);
+    await _tap(tester, '扫描网络');
+    await _tap(tester, 'Studio_2.4G');
+    password.controller.text = 'test-password';
+    await _tap(tester, '扫描网络');
+    await _tap(tester, 'Studio_2.4G');
+    expect(password.controller.text, 'test-password');
+    await _tap(tester, '扫描网络');
+    await _tap(tester, 'Home_Main_2.4G');
+    expect(password.controller.text, isEmpty);
+    expect(find.text('Studio_2.4G'), findsNothing);
+    expect(find.text('Home_Main_2.4G'), findsOneWidget);
+  }, variant: _phones);
+
   testWidgets('手机蓝牙页可编辑备注，解除单个绑定须在对应平台弹窗确认', (tester) async {
     final c = await _show(
       tester,

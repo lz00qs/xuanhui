@@ -127,7 +127,7 @@ class _Lan extends LanLamp {
     }
     if (!rig.available || !rig.readable) throw const SocketException('读取失败');
     if (!authenticated) throw const LampException('需登录', status: 401);
-    return const LampState(on: true, brightness: 71);
+    return rig.lanState;
   }
 
   @override
@@ -140,6 +140,7 @@ class _Lan extends LanLamp {
 
 class RoutingFixture {
   final radio = RoutingRadio();
+  LampState lanState = const LampState(on: true, brightness: 71);
   final store = MemoryCredentialStore();
   bool available = true, readable = true;
   String reportedMac = routeMac;

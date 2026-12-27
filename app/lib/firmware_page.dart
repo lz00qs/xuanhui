@@ -212,7 +212,6 @@ class _FirmwarePageState extends State<FirmwarePage> {
     final device = target.device;
     final status = target.status;
     final file = _file;
-    final error = _fileError ?? target.check(file);
     final run = c.firmwareRun;
     final showRun =
         run != null &&
@@ -223,6 +222,12 @@ class _FirmwarePageState extends State<FirmwarePage> {
         (run.stage == UpdateStage.uploading ||
             run.stage == UpdateStage.installing ||
             run.stage == UpdateStage.reconnecting);
+    // After reboot the new image is already running while BLE restores the
+    // light state. Reapplying the pre-install check here reports a false error.
+    final installing =
+        updating ||
+        (_confirming && showRun && run.stage == UpdateStage.success);
+    final error = _fileError ?? (installing ? null : target.check(file));
     final busy =
         updating || c.busy || _confirming || target.unavailable != null;
     final metrics = device.isBle ? c.transferMetrics : null;

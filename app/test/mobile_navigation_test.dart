@@ -21,6 +21,8 @@ class _PowerRadio extends RoutingRadio {
   var state = const LampState(on: true, brightness: 54, version: 1);
   var reason = 'none';
   var failDetails = false;
+  var paired = false;
+  int homeReads = 0;
 
   @override
   Future<LampState> read() async => state;
@@ -41,6 +43,16 @@ class _PowerRadio extends RoutingRadio {
       return {
         ...await super.manage(endpoint, body: body, token: token),
         'lan_enabled': true,
+        'homekit': true,
+      };
+    }
+    if (endpoint == 'homekit' && body == null && token == 'radio') {
+      homeReads++;
+      return {
+        'enabled': true,
+        'online': true,
+        'paired': paired,
+        if (!paired) 'code': '123-45-678',
       };
     }
     if (endpoint == 'setup') {
@@ -328,6 +340,92 @@ void main() {
     await check();
     await _tap(tester, find.text('体验模拟设备'));
     await check();
+  }, variant: _phones);
+
+  testWidgets('LAN 触发输出保护并关灯后仍显示故障，恢复后清除', (tester) async {
+    final rig = RoutingFixture();
+    final c = await rig.start(devices: const [lanRoute]);
+    await _mount(tester, c);
+    rig.lanState = LampState.fromJson({
+      'on': false,
+      'brightness': 100,
+      'output': {'state': 'board_fault', 'en': false, 'active': false},
+      'power': {
+        'pd_state': 'inferred',
+        'web_start_ready': false,
+        'pwm_cap_counts': 8192,
+      },
+    });
+    await c.refresh();
+    await tester.pumpAndSettle();
+    expect(c.canToggle, isFalse);
+    expect(find.text('灯光输出保护已触发'), findsOneWidget);
+    expect(find.text('当前供电条件暂不可开灯'), findsNothing);
+    rig.lanState = const LampState(on: false, brightness: 100);
+    await c.refresh();
+    await tester.pumpAndSettle();
+    expect(c.canToggle, isTrue);
+    expect(find.text('灯光输出保护已触发'), findsNothing);
+    expect(find.text('灯已关闭，保留亮度与色温'), findsOneWidget);
+  }, variant: _phones);
+
+  testWidgets('蓝牙保护关灯时只采信匹配当前版本的故障回读', (tester) async {
+    final radio = _PowerRadio()
+      ..state = const LampState(on: false, brightness: 90, version: 1)
+      ..reason = 'board_fault';
+    final c = LampController(
+      const PanelPreferences(
+        demo: false,
+        mode: LinkMode.ble,
+        devices: [bleRoute],
+      ),
+      bleLink: radio,
+    );
+    await _mount(tester, c);
+    expect(await c.loginBleManager('test'), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('灯光输出保护已触发'), findsOneWidget);
+    radio.state = const LampState(on: false, brightness: 90, version: 2);
+    await c.refresh(details: true);
+    await tester.pumpAndSettle();
+    expect(find.text('灯光输出保护已触发'), findsNothing);
+  }, variant: _phones);
+
+  testWidgets('蓝牙智能家居页跟踪外部配对，退入后台和离开页面后停止读取', (tester) async {
+    final radio = _PowerRadio();
+    final c = LampController(
+      const PanelPreferences(
+        demo: false,
+        mode: LinkMode.ble,
+        devices: [bleRoute],
+      ),
+      bleLink: radio,
+    );
+    await _mount(tester, c);
+    expect(await c.loginBleManager('test'), isTrue);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('设备'));
+    await _tap(tester, find.text('智能家居'));
+    expect(find.text('123-45-678'), findsOneWidget);
+    radio.paired = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('123-45-678'), findsNothing);
+    expect(find.text('已配对'), findsOneWidget);
+    final reads = radio.homeReads;
+    c.setVisible(false);
+    radio.paired = false;
+    await tester.pump(const Duration(seconds: 6));
+    expect(radio.homeReads, reads);
+    c.setVisible(true);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('123-45-678'), findsOneWidget);
+    await _back(tester);
+    final before = radio.homeReads;
+    await tester.pump(const Duration(seconds: 6));
+    expect(radio.homeReads, before);
   }, variant: _phones);
 
   testWidgets('LAN 灯态轮询后仍能看到网络保存错误，主动刷新详情清除提示', (tester) async {

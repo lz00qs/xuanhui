@@ -66,6 +66,7 @@ class _Lan extends LanLamp {
   int reads = 0;
   final changes = <Json>[];
   bool paired = false;
+  bool homeKitUnavailable = false;
   final peers = _Peers();
 
   @override
@@ -95,6 +96,7 @@ class _Lan extends LanLamp {
   @override
   Future<Json> homeKit([Json? change]) async {
     reads++;
+    if (homeKitUnavailable) throw const SocketException('HomeKit 读取超时');
     if (change != null) changes.add(change);
     return {
       'enabled': true,
@@ -328,6 +330,42 @@ void main() {
     expect(find.byType(TextField, skipOffstage: false), findsNothing);
     await desk.restore(tester);
     expect(_values(tester), ['', '']);
+  }, variant: _macOS);
+
+  testWidgets('LAN 外部配对后自动隐藏设置码，用户可刷新解除配对后的状态', (tester) async {
+    final desk = _Desk();
+    await desk.open(tester, '智能家居');
+    expect(find.text('123-45-678'), findsOneWidget);
+    desk.lan.paired = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('123-45-678'), findsNothing);
+    expect(find.text('灯具已配对。'), findsOneWidget);
+    desk.lan.paired = false;
+    await tester.tap(find.text('刷新状态'));
+    await tester.pumpAndSettle();
+    expect(find.text('123-45-678'), findsOneWidget);
+    expect(desk.lan.changes, isEmpty);
+  }, variant: _macOS);
+
+  testWidgets('刷新 HomeKit 超时后隐藏旧码，网络恢复后自动读回配对状态', (tester) async {
+    final desk = _Desk();
+    await desk.open(tester, '智能家居');
+    expect(find.text('123-45-678'), findsOneWidget);
+    desk.lan.homeKitUnavailable = true;
+    await tester.tap(find.text('刷新状态'));
+    await tester.pumpAndSettle();
+    expect(find.text('123-45-678'), findsNothing);
+    expect(desk.controller.error, isNotNull);
+    final reads = desk.lan.reads;
+    await tester.pump(const Duration(seconds: 1));
+    expect(desk.lan.reads, reads);
+    desk.lan.homeKitUnavailable = false;
+    desk.lan.paired = true;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('灯具已配对。'), findsOneWidget);
+    expect(desk.lan.changes, isEmpty);
   }, variant: _macOS);
 
   testWidgets('切回 LAN 后读回当前 HomeKit 状态，旧配对码和旧连接的操作确认均失效', (tester) async {
