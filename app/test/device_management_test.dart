@@ -1285,7 +1285,9 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(
         MaterialApp(
-          theme: const DeskTokens().theme(),
+          theme: mobile
+              ? const DeskTokens().mobileTheme()
+              : const DeskTokens().theme(),
           home: mobile
               ? MobileConsole(c)
               : ManagementWindow(
@@ -1299,19 +1301,18 @@ void main() {
       if (mobile) {
         await tester.tap(find.text('设备'));
         await tester.pumpAndSettle();
-        expect(find.byType(DeviceAccessCard), findsOneWidget);
-      } else {
-        expect(find.byType(OverviewPage), findsOneWidget);
-        expect(find.byType(DeviceAccessCard), findsNothing);
-        expect(find.byType(TextField), findsNothing);
-        await _tap(tester, '创建管理员');
-        expect(find.byType(AlertDialog), findsOneWidget);
-        expect(find.text('记住此设备密码'), findsOneWidget);
-        await tester.enterText(find.byType(TextField).first, _password);
-        await _tap(tester, '创建管理员并登录');
-        expect(find.text('两次输入的管理密码不一致'), findsOneWidget);
-        expect(radio.calls, isNot(contains('manage')));
+        await _tap(tester, '设备概览');
       }
+      expect(find.byType(OverviewPage), findsOneWidget);
+      expect(find.byType(DeviceAccessCard), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      await _tap(tester, '创建管理员');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('记住此设备密码'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, _password);
+      await _tap(tester, '创建管理员并登录');
+      expect(find.text('两次输入的管理密码不一致'), findsOneWidget);
+      expect(radio.calls, isNot(contains('manage')));
       expect(find.text('设置设备管理密码'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, _password);
       await tester.enterText(find.byType(TextField).last, _password);
@@ -1320,7 +1321,12 @@ void main() {
       await tester.tap(find.text('创建管理员并登录'));
       await tester.pumpAndSettle();
       expect(c.adminAvailable, isTrue);
-      if (!mobile) {
+      if (mobile) {
+        expect(find.text('退出登录'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await _tap(tester, '通用');
+      } else {
         expect(find.text('开发者模式'), findsNothing);
         expect(find.text('蓝牙配对'), findsNothing);
         await tester.tap(find.text('设备设置'));
@@ -1331,20 +1337,11 @@ void main() {
       expect(find.text('开发者模式'), findsOneWidget);
       expect(find.text('局域网管理'), findsOneWidget);
       expect(find.text('退出蓝牙管理'), findsNothing);
-      if (mobile) expect(find.text('退出设备登录'), findsOneWidget);
-      final networkPage = find.text(mobile ? '网络设置' : '网络');
       if (mobile) {
-        await tester.dragUntilVisible(
-          networkPage,
-          find.byType(ListView),
-          const Offset(0, -250),
-        );
-      } else {
-        await tester.ensureVisible(networkPage);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
       }
-      await tester.pumpAndSettle();
-      await tester.tap(networkPage);
-      await tester.pumpAndSettle();
+      await _tap(tester, '网络');
       final scan = find.text('扫描网络');
       await tester.ensureVisible(scan);
       await tester.pumpAndSettle();

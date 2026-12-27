@@ -22,7 +22,8 @@ SavedLamp? discoveredLampFromService(String target, int port, {String? name}) {
 }
 
 Future<List<SavedLamp>> discoverLanLamps() async {
-  if (Platform.isMacOS) {
+  final ios = defaultTargetPlatform == TargetPlatform.iOS;
+  if (defaultTargetPlatform == TargetPlatform.macOS || ios) {
     try {
       final raw = await desktopChannel.invokeMethod<List<Object?>>(
         'discoverLan',
@@ -41,12 +42,16 @@ Future<List<SavedLamp>> discoverLanLamps() async {
         return found.values.toList();
       }
     } on MissingPluginException {
-      // Fall back to direct mDNS lookup when the macOS host channel is absent.
+      // macOS can use direct mDNS lookup without the host channel.
     } on FlutterError {
       // Fall back when called outside an initialized Flutter binding.
     }
+    // iOS uses the declared Bonjour service, without raw multicast sockets.
+    if (ios) return [];
   }
-  if (!Platform.isAndroid) return _discoverWithMdnsClient();
+  if (defaultTargetPlatform != TargetPlatform.android) {
+    return _discoverWithMdnsClient();
+  }
   // Reopening the dialog while scanning must not release another scan's Wi-Fi lock.
   return _androidScan ??= _discoverAndroid().whenComplete(
     () => _androidScan = null,
@@ -54,6 +59,31 @@ Future<List<SavedLamp>> discoverLanLamps() async {
 }
 
 Future<List<SavedLamp>> _discoverAndroid() async {
+  // Some Wi-Fi chipsets filter replies to the first NSD query. Hold one lock
+  // for both native discovery and its direct mDNS fallback.
+  final locked = await _androidMulticast(true);
+  try {
+    final lamps = await _discoverNsd();
+    if (lamps.isNotEmpty) return lamps;
+    return await _discoverWithMdnsClient();
+  } finally {
+    if (locked) await _androidMulticast(false);
+  }
+}
+
+Future<bool> _androidMulticast(bool enabled) async {
+  try {
+    await desktopChannel.invokeMethod<void>('setMulticastEnabled', enabled);
+    return true;
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    // NSD may still work, and a release failure must not discard its results.
+    return false;
+  }
+}
+
+Future<List<SavedLamp>> _discoverNsd() async {
   try {
     // NSD checks the model TXT record. LanLamp.status still verifies the HTTP
     // identity before accepting a device or requesting its password.
@@ -76,23 +106,13 @@ Future<List<SavedLamp>> _discoverAndroid() async {
         found[address] = SavedLamp(name, address, ip: host);
       }
     }
-    if (found.isNotEmpty) return found.values.toList();
+    return found.values.toList();
   } on MissingPluginException {
     // Older hosts only provide the multicast lock.
+    return [];
   } on PlatformException {
     // An unavailable NSD service can still permit direct multicast.
-  }
-  try {
-    await desktopChannel.invokeMethod<void>('setMulticastEnabled', true);
-  } on MissingPluginException {
-    return _discoverWithMdnsClient();
-  } on PlatformException {
-    return _discoverWithMdnsClient();
-  }
-  try {
-    return await _discoverWithMdnsClient();
-  } finally {
-    await desktopChannel.invokeMethod<void>('setMulticastEnabled', false);
+    return [];
   }
 }
 

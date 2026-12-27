@@ -5,6 +5,7 @@ import 'dart:io';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credential_store.dart';
@@ -19,6 +20,7 @@ import 'native_panel.dart';
 export 'native_panel.dart' show desktopChannel;
 
 const _preferencesKey = 'quick_panel.preferences';
+bool get _mobile => Platform.isAndroid || Platform.isIOS;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +34,7 @@ Future<void> main() async {
   runApp(
     XuanHuiApp(
       controller: LampController(
-        value == null && Platform.isAndroid
+        value == null && _mobile
             ? const PanelPreferences(demo: false)
             : PanelPreferences.decode(value),
         savePreferences: (p) => storage.setString(_preferencesKey, p.encode()),
@@ -55,8 +57,17 @@ class XuanHuiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: '玄晖控制台',
     debugShowCheckedModeBanner: false,
-    theme: const DeskTokens().theme(),
-    home: Platform.isAndroid
+    theme: _mobile
+        ? const DeskTokens().mobileTheme()
+        : const DeskTokens().theme(),
+    localizationsDelegates: _mobile
+        // ignore: deprecated_member_use
+        ? GlobalMaterialLocalizations.delegates
+        : null,
+    supportedLocales: _mobile
+        ? const [Locale('zh', 'CN')]
+        : const [Locale('en', 'US')],
+    home: _mobile
         ? MobileConsole(controller)
         : _Desktop(controller: controller, useDesktopHost: useDesktopHost),
   );

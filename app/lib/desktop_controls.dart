@@ -90,8 +90,8 @@ String supplyLabel(LampState? lamp) {
   }
 }
 
-class _LightTrack extends SliderTrackShape with BaseSliderTrackShape {
-  const _LightTrack({required this.spectrum});
+class LightTrack extends SliderTrackShape with BaseSliderTrackShape {
+  const LightTrack({required this.spectrum});
   final bool spectrum;
 
   @override
@@ -193,7 +193,7 @@ class _LightSlider extends StatelessWidget {
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   trackHeight: 6,
-                  trackShape: _LightTrack(spectrum: spectrum),
+                  trackShape: LightTrack(spectrum: spectrum),
                   thumbShape: const RoundSliderThumbShape(
                     enabledThumbRadius: 6,
                     disabledThumbRadius: 6,

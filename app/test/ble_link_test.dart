@@ -565,6 +565,32 @@ void main() {
     expect(radio.calls, isNot(contains('permissions')));
   });
 
+  test('iOS 重连先查权限，授权后等待 CoreBluetooth 就绪，旧固件暂停通知后回读', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    const uuid = '00000000-1111-2222-3333-444444444444';
+    radio.permitted = false;
+    await expectLater(link.reconnectKnown(uuid), failure);
+    expect(radio.adapterQueried.isCompleted, isFalse);
+    expect(radio.calls, isEmpty);
+
+    radio.permitted = true;
+    radio.available = AvailabilityState.unknown;
+    radio.legacy = true;
+    final opening = link.reconnectKnown(uuid);
+    await radio.adapterQueried.future;
+    await Future<void>.delayed(Duration.zero);
+    expect(radio.targets, isEmpty);
+    radio.updateAvailability(AvailabilityState.poweredOn);
+    await opening;
+    expect(radio.targets, [uuid]);
+    expect(radio.calls, isNot(contains('permissions')));
+    expect(radio.bondChecks, 0);
+    expect(radio.nativeRetry, isFalse);
+    radio.calls.clear();
+    await link.read();
+    expect(radio.calls, ['disabled', 'read 4', 'notification']);
+  });
+
   test('wrong identity never reaches pairing, control or OTA', () async {
     radio.pairing.add(Uint8List.fromList([1]));
     radio.identity = 'XH-HUB-01/2';

@@ -16,6 +16,17 @@ function inset(pixels) {
 }
 
 async function exportIcons() {
+  // iOS masks the full square itself. Supply a single opaque 1024 px master.
+  const [defs] = icon.match(/<defs>.*<\/defs>/s);
+  const iosIcon = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+    width="1024" height="1024" viewBox="0 0 512 512">
+    ${defs}<rect width="512" height="512" fill="url(#back)"/><use xlink:href="#lamp"/></svg>`;
+  await sharp(Buffer.from(iosIcon), { density: 144 })
+    .resize(1024)
+    .removeAlpha()
+    .png()
+    .toFile(resolve(app, 'ios/Runner/Assets.xcassets/AppIcon.appiconset/AppIcon.png'));
+
   const master = await sharp(Buffer.from(icon), { density: 216 }).png().toBuffer();
   // Retain the existing macOS icon's 1/16 inset on each side.
   for (const size of [16, 32, 64, 128, 256, 512, 1024]) {
@@ -35,7 +46,6 @@ async function exportIcons() {
   // Android masks the central 72 dp of a 108 dp layer. Keep the full glow
   // outside that window for launcher motion, without the desktop tile.
   mkdirSync(android, { recursive: true });
-  const [defs] = icon.match(/<defs>.*<\/defs>/s);
   const layer = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
     width="432" height="432" viewBox="-128 -128 768 768">
     ${defs}<use xlink:href="#lamp"/></svg>`;

@@ -48,6 +48,7 @@ class _Controller extends LampController {
 
   final installs = <(String, String, bool)>[];
   bool lanRecovered = false;
+  bool rollback = false;
 
   void show(
     SavedLamp route, {
@@ -107,6 +108,17 @@ class _Controller extends LampController {
   @override
   Future<bool> install(FirmwareImage firmware) async {
     installs.add(('LAN', firmware.name, false));
+    if (rollback) {
+      firmwareRun = FirmwareRun(
+        current!,
+        firmware,
+        current!.status,
+        UpdateStage.rollback,
+        detail: '设备已回退到更新前的固件',
+      );
+      notifyListeners();
+      return false;
+    }
     return true;
   }
 }
@@ -182,6 +194,41 @@ Future<void> _checkStaleConfirmation(
 }
 
 void main() {
+  testWidgets(
+    '手机从页底确认安装后能直接看到升级结果',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 540));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final c = _Controller()
+        ..show(lanRoute)
+        ..rollback = true;
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: const DeskTokens().mobileTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (_, _) => FirmwarePage(c),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _selectPackage(tester);
+      await _confirmDialog(tester);
+      await tester.tap(find.text('安装并重启').last);
+      await tester.pumpAndSettle();
+      expect(c.installs, hasLength(1));
+      expect(find.text('设备已回滚').hitTestable(), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   testWidgets('LAN 与已绑定蓝牙共用设备固件页，显示相同的身份、版本、分区与校验信息', (tester) async {
     final c = await _open(tester, lanRoute);
     final page = tester.state(find.byType(FirmwarePage));

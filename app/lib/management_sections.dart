@@ -37,7 +37,7 @@ class SectionPair extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, size) {
-      if (size.maxWidth < 490) {
+      if (size.maxWidth < 490 || isMobileLayout(context)) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [left, const SizedBox(height: 12), right],
@@ -63,7 +63,18 @@ Widget sectionTitle(String title, {Widget? trailing}) {
     spacing: 8,
     runSpacing: 6,
     children: [
-      Text(title, style: t.type(15, weight: FontWeight.w700)),
+      Semantics(
+        header: true,
+        child: Builder(
+          builder: (context) => Text(
+            title,
+            style: t.type(
+              isMobileLayout(context) ? 17 : 15,
+              weight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
       ?trailing,
     ],
   );
@@ -71,9 +82,14 @@ Widget sectionTitle(String title, {Widget? trailing}) {
 
 Widget fieldLabel(String label) => Padding(
   padding: const EdgeInsets.only(bottom: 4),
-  child: Text(
-    label,
-    style: const DeskTokens().type(12, color: const DeskTokens().secondary),
+  child: Builder(
+    builder: (context) => Text(
+      label,
+      style: const DeskTokens().type(
+        isMobileLayout(context) ? 14 : 12,
+        color: const DeskTokens().secondary,
+      ),
+    ),
   ),
 );
 
@@ -82,33 +98,63 @@ Widget readout(List<(String, String)> rows) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
     decoration: t.box(color: t.subtle, radius: 6),
-    child: Column(
-      children: [
-        for (var index = 0; index < rows.length; index++) ...[
-          if (index > 0) Divider(height: 1, color: t.line),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
+    child: Builder(
+      builder: (context) {
+        final mobile = isMobileLayout(context);
+        final fontSize = mobile ? 14.0 : 12.0;
+        final stacked =
+            mobile && MediaQuery.textScalerOf(context).scale(fontSize) >= 18;
+        Widget entry(String label, String value) {
+          final keyText = Text(
+            label,
+            style: t.type(fontSize, color: t.secondary),
+          );
+          final valueText = Text(
+            value,
+            textAlign: mobile ? TextAlign.start : TextAlign.right,
+            style: t.type(fontSize, mono: true),
+          );
+          final Widget pair;
+          if (!mobile) {
+            pair = Row(
               children: [
-                Expanded(
-                  child: Text(
-                    rows[index].$1,
-                    style: t.type(12, color: t.secondary),
-                  ),
-                ),
+                Expanded(child: keyText),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    rows[index].$2,
-                    textAlign: TextAlign.right,
-                    style: t.type(12, mono: true),
-                  ),
-                ),
+                Expanded(child: valueText),
               ],
+            );
+          } else if (stacked) {
+            pair = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [keyText, const SizedBox(height: 4), valueText],
+            );
+          } else {
+            pair = Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 4,
+              children: [keyText, valueText],
+            );
+          }
+          return MergeSemantics(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: mobile ? 10 : 6),
+              child: pair,
             ),
-          ),
-        ],
-      ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var index = 0; index < rows.length; index++) ...[
+              if (index > 0) Divider(height: 1, color: t.line),
+              entry(rows[index].$1, rows[index].$2),
+            ],
+          ],
+        );
+      },
     ),
   );
 }
@@ -128,6 +174,7 @@ class OverviewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const t = DeskTokens();
+    final mobile = isMobileLayout(context);
     final device = controller.current!;
     final state = device.light;
     final supply = device.supply;
@@ -191,7 +238,12 @@ class OverviewPage extends StatelessWidget {
           child: Text(device.name, style: t.type(20, weight: FontWeight.w600)),
         ),
         const SizedBox(height: 5),
-        Text('控制灯光，查看连接和供电状态。', style: t.type(12, color: t.secondary)),
+        if (mobile && controller.connected && state != null)
+          Caption(
+            '${state.on ? '已开灯' : '已关灯'} · ${state.brightness}% · ${state.cct} K',
+          )
+        else if (!mobile)
+          Text('控制灯光，查看连接和供电状态。', style: t.type(12, color: t.secondary)),
         if (showOverviewNotice) ...[
           const SizedBox(height: 12),
           Notice(
@@ -217,65 +269,70 @@ class OverviewPage extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DeskCard(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    sectionTitle('灯光控制', trailing: LampPowerButton(controller)),
-                    const SizedBox(height: 10),
-                    // Preserve the overview, but end drags on the old link.
-                    LightControlGroup(
-                      controller,
-                      key: ValueKey(device.address),
-                      compact: true,
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        for (final (label, glyph, cct) in const [
-                          ('暖光', 'warm', 2700),
-                          ('自然光', 'natural', 4000),
-                          ('冷光', 'cool', 5000),
-                        ]) ...[
-                          if (label != '暖光') const SizedBox(width: 6),
-                          Expanded(
-                            child: Tooltip(
-                              message: '$cct K',
-                              child: DeskButton(
-                                label,
-                                icon: Glyph(glyph),
-                                onPressed: controller.canAdjust
-                                    ? () => controller.commitCct(cct)
-                                    : null,
+              if (!mobile)
+                DeskCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      sectionTitle(
+                        '灯光控制',
+                        trailing: LampPowerButton(controller),
+                      ),
+                      const SizedBox(height: 10),
+                      // Preserve the overview, but end drags on the old link.
+                      LightControlGroup(
+                        controller,
+                        key: ValueKey(device.address),
+                        compact: true,
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          for (final (label, glyph, cct) in const [
+                            ('暖光', 'warm', 2700),
+                            ('自然光', 'natural', 4000),
+                            ('冷光', 'cool', 5000),
+                          ]) ...[
+                            if (label != '暖光') const SizedBox(width: 6),
+                            Expanded(
+                              child: Tooltip(
+                                message: '$cct K',
+                                child: DeskButton(
+                                  label,
+                                  icon: Glyph(glyph),
+                                  onPressed: controller.canAdjust
+                                      ? () => controller.commitCct(cct)
+                                      : null,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Caption(
-                      !controller.connected
-                          ? '连接设备后可调节灯光。'
-                          : rangeKnown && state != null
-                          ? '${controller.lightMessage} · 亮度范围 ${state.min}%–${state.max}%'
-                          : controller.lightMessage,
-                    ),
-                    if (device.demo && !controller.adminAvailable) ...[
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: DeskButton('切换至 LAN', onPressed: connect),
                       ),
+                      const SizedBox(height: 8),
+                      Caption(
+                        !controller.connected
+                            ? '连接设备后可调节灯光。'
+                            : rangeKnown && state != null
+                            ? '${controller.lightMessage} · 亮度范围 ${state.min}%–${state.max}%'
+                            : controller.lightMessage,
+                      ),
+                      if (device.demo && !controller.adminAvailable) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: DeskButton('切换至 LAN', onPressed: connect),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
               if (!device.demo) ...[
-                const SizedBox(height: 12),
+                if (!mobile) const SizedBox(height: 12),
                 DeviceLoginCard(controller, device, connect: connect),
-              ],
+              ] else if (mobile && !controller.adminAvailable)
+                DeskButton('切换至 LAN', onPressed: connect),
             ],
           ),
           DeskCard(
@@ -287,6 +344,11 @@ class OverviewPage extends StatelessWidget {
                 const SizedBox(height: 8),
                 readout([
                   ('连接状态', controller.linkLabel),
+                  if (mobile && rangeKnown && state != null)
+                    ('亮度范围', '${state.min}%–${state.max}%'),
+                  if (mobile && device.isBle) ('蓝牙标识', device.bleId),
+                  if (mobile && device.status['ble_bonds'] != null)
+                    ('蓝牙绑定', "${device.status['ble_bonds']}/5"),
                   (
                     'Wi-Fi 网络',
                     ssid != null && ssid.isNotEmpty
@@ -300,6 +362,8 @@ class OverviewPage extends StatelessWidget {
                     '运行固件',
                     [version ?? '—', if (slot != null) '($slot)'].join(' '),
                   ),
+                  if (mobile && ota != null)
+                    (ota.dev ? '空载开发板' : '启动状态', ota.valid ? '已确认' : '未确认'),
                 ]),
                 const SizedBox(height: 10),
                 sectionTitle(
@@ -547,7 +611,10 @@ class _PowerPageState extends State<PowerPage> {
       TextField(
         controller: text,
         enabled: !widget.controller.busy,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        keyboardType: TextInputType.numberWithOptions(decimal: suffix != '%'),
+        textInputAction: text == _max
+            ? TextInputAction.done
+            : TextInputAction.next,
         onChanged: (_) => setState(() {
           _edited = true;
           _result = null;
@@ -556,6 +623,7 @@ class _PowerPageState extends State<PowerPage> {
           hintText: hint,
           suffixText: suffix,
           errorText: error,
+          errorMaxLines: 4,
         ),
       ),
     ],
@@ -564,8 +632,9 @@ class _PowerPageState extends State<PowerPage> {
   @override
   Widget build(BuildContext context) {
     const t = DeskTokens();
-    final full = double.tryParse(_full.text);
-    final idle = double.tryParse(_idle.text);
+    // Some mobile decimal keyboards only offer a comma.
+    final full = double.tryParse(_full.text.replaceAll(',', '.'));
+    final idle = double.tryParse(_idle.text.replaceAll(',', '.'));
     final min = int.tryParse(_min.text);
     final max = int.tryParse(_max.text);
     final device = widget.controller.current!;
@@ -631,14 +700,11 @@ class _PowerPageState extends State<PowerPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '亮度范围',
-                        style: t.type(15, weight: FontWeight.w500),
-                      ),
-                    ),
+                    Text('亮度范围', style: t.type(15, weight: FontWeight.w500)),
                     DeskButton(
                       '恢复 1%–100%',
                       quiet: true,
@@ -657,14 +723,20 @@ class _PowerPageState extends State<PowerPage> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: input('最低亮度', _min, suffix: '%')),
-                    const SizedBox(width: 8),
-                    Expanded(child: input('最高亮度', _max, suffix: '%')),
-                  ],
-                ),
+                if (isMobileLayout(context) &&
+                    MediaQuery.textScalerOf(context).scale(16) > 20) ...[
+                  input('最低亮度', _min, suffix: '%'),
+                  const SizedBox(height: 8),
+                  input('最高亮度', _max, suffix: '%'),
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: input('最低亮度', _min, suffix: '%')),
+                      const SizedBox(width: 8),
+                      Expanded(child: input('最高亮度', _max, suffix: '%')),
+                    ],
+                  ),
                 const SizedBox(height: 4),
                 if (!validRange)
                   Text(
@@ -715,7 +787,10 @@ class _PowerPageState extends State<PowerPage> {
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerRight,
-            child: DeskButton('返回快捷控灯', onPressed: widget.onQuick),
+            child: DeskButton(
+              isMobileLayout(context) ? '返回灯光' : '返回快捷控灯',
+              onPressed: widget.onQuick,
+            ),
           ),
         ],
       ],
@@ -755,6 +830,8 @@ class _SecretFieldState extends State<SecretField> {
         obscureText: _hidden,
         autocorrect: false,
         enableSuggestions: false,
+        smartDashesType: SmartDashesType.disabled,
+        smartQuotesType: SmartQuotesType.disabled,
         onSubmitted: widget.onSubmitted == null
             ? null
             : (_) => widget.onSubmitted!(),
@@ -945,13 +1022,13 @@ class _NetworkPageState extends State<NetworkPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(
-                        child: Text(
-                          '1. 选择 2.4 GHz Wi-Fi',
-                          style: t.type(15, weight: FontWeight.w500),
-                        ),
+                      Text(
+                        '1. 选择 2.4 GHz Wi-Fi',
+                        style: t.type(15, weight: FontWeight.w500),
                       ),
                       DeskButton(
                         _scanning ? '扫描中…' : '扫描网络',
@@ -1030,6 +1107,11 @@ class _NetworkPageState extends State<NetworkPage> {
                   TextField(
                     controller: _ssid,
                     enabled: !busy,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    smartDashesType: SmartDashesType.disabled,
+                    smartQuotesType: SmartQuotesType.disabled,
+                    textInputAction: TextInputAction.next,
                     onChanged: (_) => setState(() => _validation = null),
                     decoration: const InputDecoration(
                       hintText: '输入或选择 2.4 GHz 网络',
@@ -1221,23 +1303,14 @@ class _HomeKitPageState extends State<HomeKitPage> {
 
   Future<void> _confirm(String title, String detail, Json change) async {
     final target = widget.controller.current;
-    final accepted = await showDialog<bool>(
-      context: context,
-      useRootNavigator: false,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(detail),
-        actions: [
-          DeskButton('取消', onPressed: () => Navigator.pop(context, false)),
-          DeskButton(
-            '确认并重启',
-            primary: true,
-            onPressed: () => Navigator.pop(context, true),
-          ),
-        ],
-      ),
+    final accepted = await confirmDeviceAction(
+      context,
+      title: title,
+      detail: detail,
+      action: '确认并重启',
+      destructive: change['unpair'] == true,
     );
-    if (accepted == true && mounted && widget.controller.current == target) {
+    if (accepted && mounted && widget.controller.current == target) {
       await widget.controller.loadHomeKit(change);
     }
   }
@@ -1357,17 +1430,13 @@ class _HomeKitPageState extends State<HomeKitPage> {
                 sectionTitle('配对码与二维码', trailing: const DeskBadge('仅在线且未配对可见')),
                 const SizedBox(height: 8),
                 if (visible && code.isNotEmpty) ...[
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(
-                        child: Text(
-                          code,
-                          style: t.type(
-                            16,
-                            mono: true,
-                            weight: FontWeight.w700,
-                          ),
-                        ),
+                      Text(
+                        code,
+                        style: t.type(16, mono: true, weight: FontWeight.w700),
                       ),
                       DeskButton(
                         '复制',
@@ -1385,7 +1454,9 @@ class _HomeKitPageState extends State<HomeKitPage> {
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Center(
                         child: CustomPaint(
-                          size: const Size.square(128),
+                          size: Size.square(
+                            isMobileLayout(context) ? 184 : 128,
+                          ),
                           painter: _PairingCodePainter(payload),
                         ),
                       ),

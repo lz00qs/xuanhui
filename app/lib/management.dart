@@ -170,52 +170,6 @@ class _ManagementViewState extends State<_ManagementView>
     }
   }
 
-  Future<void> _pairLan(DesktopLamp source) async {
-    final c = widget.controller;
-    final target = await c.identifyPairedLan(source);
-    if (target == null) return;
-    try {
-      if (!mounted || c.current != source) return;
-      if (target.signedIn) {
-        await c.activate(target);
-      } else {
-        await _login(target);
-      }
-    } finally {
-      if (!c.devices.contains(target)) target.session?.close();
-    }
-  }
-
-  Widget _withLanShortcut(DesktopLamp source, Widget child) {
-    final c = widget.controller;
-    if (_section != DeviceSetting.network ||
-        !source.isBle ||
-        !c.canPairOtherRoute(source)) {
-      return child;
-    }
-    final disabled = source.status['lan_enabled'] == false;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DeskCard(
-          child: QuickPairRow(
-            c,
-            hint: disabled
-                ? '请先在「通用」中启用局域网管理。'
-                : !source.configured
-                ? '请先将灯具连接到 Wi-Fi，再添加本机的 LAN 连接。'
-                : '请将电脑和灯具连接到同一局域网。配对后优先使用 LAN。',
-            onPair: disabled || !source.configured
-                ? null
-                : () => _pairLan(source),
-          ),
-        ),
-        const SizedBox(height: 12),
-        child,
-      ],
-    );
-  }
-
   Future<void> _add() async {
     final controller = widget.controller;
     if (controller.bleOnly) return _addBle();
@@ -241,7 +195,7 @@ class _ManagementViewState extends State<_ManagementView>
         _go(DevicePage.overview);
       }
     } else {
-      final connected = await _login(device);
+      final connected = await showLampLogin(context, controller, device);
       if (!connected &&
           !device.demo &&
           !widget.controller.devices.contains(device)) {
@@ -254,26 +208,6 @@ class _ManagementViewState extends State<_ManagementView>
         );
       }
     }
-  }
-
-  Future<bool> _login(DesktopLamp device) async {
-    if (!mounted) return false;
-    final c = widget.controller;
-    final source = c.current;
-    if (c.canReusePassword(device) &&
-        (!device.isBle || device.status['admin_set'] == true)) {
-      if (await c.activateWithSavedPassword(device)) return true;
-      // A transient connection error or rate limit isn't a password error.
-      if (!mounted || c.current != source || c.canReusePassword(device)) {
-        return false;
-      }
-    }
-    return await showDialog<bool>(
-          context: context,
-          useRootNavigator: false,
-          builder: (_) => _LoginDialog(c, device),
-        ) ==
-        true;
   }
 
   Future<void> _confirmRemove(DesktopLamp lamp) async {
@@ -370,53 +304,6 @@ class _ManagementViewState extends State<_ManagementView>
       _setPage(DevicePage.overview);
     } else {
       _setPage(DevicePage.settings, DeviceSetting.network);
-    }
-  }
-
-  Future<void> _connectCurrent({bool afterWifiChange = false}) async {
-    final controller = widget.controller;
-    if (controller.preferences.demo &&
-        controller.preferences.mode == LinkMode.ble) {
-      await controller.updatePreferences(
-        LinkMode.lan,
-        controller.preferences.demo,
-      );
-    }
-    if (!mounted) return;
-    final device = controller.current;
-    if (device == null) {
-      await _add();
-    } else if (device.isBle) {
-      if (controller.connected) await controller.refreshManagement();
-    } else {
-      await controller.refresh(details: true);
-      if (!mounted || controller.current != device) return;
-      if (afterWifiChange &&
-          !device.demo &&
-          !device.online &&
-          device.host.endsWith('.local') &&
-          device.host != device.address) {
-        final target = await controller.identify(
-          device.host,
-          expectedDeviceId: device.deviceId,
-        );
-        if (!mounted) return;
-        if (target != null && target.host == device.host) {
-          if (target.requiresLogin && !target.signedIn) {
-            final ok = await _login(target);
-            if (!ok && !controller.devices.contains(target)) {
-              target.session?.close();
-            }
-            if (ok && mounted) _go(DevicePage.overview);
-          } else {
-            await controller.activate(target);
-          }
-          return;
-        }
-      }
-      if (device.online && !device.signedIn && device.requiresLogin) {
-        await _login(device);
-      }
     }
   }
 
@@ -801,6 +688,136 @@ class _ManagementViewState extends State<_ManagementView>
         ),
       );
     }
+    return LampDetails(
+      controller,
+      section: _page == DevicePage.overview ? null : _section,
+      onQuick: widget.onQuick,
+      onReconnected: () => _go(DevicePage.overview),
+    );
+  }
+}
+
+/// One set of capability checks and editors for the desktop tabs and
+/// mobile detail routes. A null section shows the overview.
+class LampDetails extends StatelessWidget {
+  const LampDetails(
+    this.controller, {
+    super.key,
+    required this.section,
+    required this.onQuick,
+    required this.onReconnected,
+  });
+  final LampController controller;
+  final DeviceSetting? section;
+  final VoidCallback onQuick;
+  final VoidCallback onReconnected;
+
+  Future<void> _pairLan(BuildContext context, DesktopLamp source) async {
+    final c = controller;
+    final target = await c.identifyPairedLan(source);
+    if (target == null) return;
+    try {
+      if (!context.mounted || c.current != source) return;
+      if (target.signedIn) {
+        await c.activate(target);
+      } else {
+        await showLampLogin(context, controller, target);
+      }
+    } finally {
+      if (!c.devices.contains(target)) target.session?.close();
+    }
+  }
+
+  Widget _withLanShortcut(
+    BuildContext context,
+    DesktopLamp source,
+    Widget child,
+  ) {
+    final c = controller;
+    if (section != DeviceSetting.network ||
+        !source.isBle ||
+        !c.canPairOtherRoute(source)) {
+      return child;
+    }
+    final disabled = source.status['lan_enabled'] == false;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DeskCard(
+          child: QuickPairRow(
+            c,
+            hint: disabled
+                ? '请先在「通用」中启用局域网管理。'
+                : !source.configured
+                ? '请先将灯具连接到 Wi-Fi，再添加本机的 LAN 连接。'
+                : '请将本机和灯具连接到同一局域网。配对后优先使用 LAN。',
+            onPair: disabled || !source.configured
+                ? null
+                : () => _pairLan(context, source),
+          ),
+        ),
+        const SizedBox(height: 12),
+        child,
+      ],
+    );
+  }
+
+  Future<void> _connectCurrent(
+    BuildContext context, {
+    bool afterWifiChange = false,
+  }) async {
+    if (controller.preferences.demo &&
+        controller.preferences.mode == LinkMode.ble) {
+      await controller.updatePreferences(
+        LinkMode.lan,
+        controller.preferences.demo,
+      );
+    }
+    if (!context.mounted) return;
+    final device = controller.current;
+    if (device == null) return;
+    if (device.isBle) {
+      if (controller.connected) await controller.refreshManagement();
+    } else {
+      await controller.refresh(details: true);
+      if (!context.mounted || controller.current != device) return;
+      if (afterWifiChange &&
+          !device.demo &&
+          !device.online &&
+          device.host.endsWith('.local') &&
+          device.host != device.address) {
+        final target = await controller.identify(
+          device.host,
+          expectedDeviceId: device.deviceId,
+        );
+        if (target == null) return;
+        if (!context.mounted ||
+            controller.current != device ||
+            target.host != device.host) {
+          if (!controller.devices.contains(target)) target.session?.close();
+          return;
+        }
+        if (target.requiresLogin && !target.signedIn) {
+          final ok = await showLampLogin(context, controller, target);
+          if (!ok && !controller.devices.contains(target)) {
+            target.session?.close();
+          }
+          if (ok && context.mounted) onReconnected();
+        } else {
+          await controller.activate(target);
+        }
+        return;
+      }
+      if (device.online && !device.signedIn && device.requiresLogin) {
+        await showLampLogin(context, controller, device);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final device = controller.current;
+    if (device == null) return const SizedBox.shrink();
     if (controller.missingRoute) {
       return DeskCard(
         child: sectionTitle(
@@ -816,36 +833,37 @@ class _ManagementViewState extends State<_ManagementView>
       );
     }
     Future<void> connect() async {
-      if (!device.isBle) return _connectCurrent();
-      if (mounted &&
+      if (!device.isBle) return _connectCurrent(context);
+      if (context.mounted &&
           controller.current == device &&
           controller.supportsManagement) {
-        await _login(device);
+        await showLampLogin(context, controller, device);
       }
     }
 
-    if (_page == DevicePage.overview) {
+    if (section == null) {
       return OverviewPage(controller, connect: connect);
     }
     final key = ValueKey(device.deviceId ?? device.address);
     final firstSetup =
-        _section == DeviceSetting.network &&
+        section == DeviceSetting.network &&
         !device.isBle &&
         !device.requiresLogin &&
         !controller.bleOnly;
     final editable =
         !firstSetup &&
         device.deviceId != null &&
-        (_section == DeviceSetting.general ||
-            _section == DeviceSetting.network ||
-            _section == DeviceSetting.power);
+        (section == DeviceSetting.general ||
+            section == DeviceSetting.network ||
+            section == DeviceSetting.power);
     if (!controller.adminAvailable &&
         !firstSetup &&
-        _section != DeviceSetting.firmware) {
+        section != DeviceSetting.firmware) {
       if (device.demo) {
         return DeskButton('切换至 LAN', onPressed: connect);
       }
       final login = _withLanShortcut(
+        context,
         device,
         DeviceLoginCard(controller, device, connect: connect, title: '设备管理'),
       );
@@ -860,18 +878,14 @@ class _ManagementViewState extends State<_ManagementView>
       }
       return login;
     }
-    final page = switch (_section) {
+    final page = switch (section!) {
       DeviceSetting.general => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DeviceNameCard(controller, key: ValueKey(('name', key.value))),
           if (controller.supportsManagement) ...[
             const SizedBox(height: 12),
-            DeviceAccessCard(
-              controller,
-              key: ValueKey(device.address),
-              showBluetooth: false,
-            ),
+            DeviceAccessCard(controller, key: ValueKey(device.address)),
           ],
         ],
       ),
@@ -886,13 +900,14 @@ class _ManagementViewState extends State<_ManagementView>
       DeviceSetting.power =>
         device.powerConfig == null
             ? const Notice('功率与亮度暂不可用', '当前固件未提供这项设备配置。')
-            : PowerPage(controller, key: key, onQuick: widget.onQuick),
+            : PowerPage(controller, key: key, onQuick: onQuick),
       DeviceSetting.network => _withLanShortcut(
+        context,
         device,
         NetworkPage(
           controller,
           key: key,
-          onReconnect: () => _connectCurrent(afterWifiChange: true),
+          onReconnect: () => _connectCurrent(context, afterWifiChange: true),
         ),
       ),
       DeviceSetting.homeKit =>
@@ -1216,6 +1231,14 @@ class _LampListItemState extends State<_LampListItem> {
   }
 }
 
+Future<DesktopLamp?> showLanPicker(
+  BuildContext context,
+  LampController controller,
+) => showDialog<DesktopLamp>(
+  context: context,
+  builder: (_) => _AddDialog(controller),
+);
+
 class _AddDialog extends StatefulWidget {
   const _AddDialog(this.controller);
   final LampController controller;
@@ -1260,9 +1283,14 @@ class _AddDialogState extends State<_AddDialog> {
             ]
           : await widget.controller.discoverLan();
       if (mounted) setState(() => _found = devices);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _scanError = '当前网络环境暂不支持自动发现，请直接手动输入主机名或 IP 地址。');
+        setState(
+          () => _scanError =
+              error is PlatformException && error.code == 'local_network_denied'
+              ? '请在系统设置中允许「玄晖控制台」访问本地网络，再重新扫描。'
+              : '当前网络环境暂不支持自动发现，请直接手动输入主机名或 IP 地址。',
+        );
       }
     } finally {
       if (mounted) setState(() => _scanning = false);
@@ -1300,88 +1328,110 @@ class _AddDialogState extends State<_AddDialog> {
   @override
   Widget build(BuildContext context) {
     const t = DeskTokens();
+    final mobile = isMobileLayout(context);
     return AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: t.accent),
-      ),
-      title: Row(
-        children: [
-          Expanded(
-            child: Text('添加玄晖灯具', style: t.type(15, weight: FontWeight.w700)),
-          ),
-          DeskButton(
-            _scanning ? '正在扫描…' : '重新扫描局域网',
-            quiet: true,
-            accent: true,
-            icon: const Glyph('refresh'),
-            onPressed: _scanning || _connecting ? null : _scan,
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Caption('局域网发现（mDNS · XH-HUB-01）'),
-              const SizedBox(height: 8),
-              for (final device in _found) ...[
-                InkWell(
-                  onTap: _connecting
-                      ? null
-                      : () => setState(() => _address.text = device.address),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: t.box(
-                      color: _address.text == device.address
-                          ? t.accentSoft
-                          : t.subtle,
-                      stroke: _address.text == device.address
-                          ? t.accent
-                          : t.border,
-                      radius: 6,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [Text(device.name), Caption(device.address)],
-                    ),
+      scrollable: true,
+      shape: mobile
+          ? null
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(color: t.accent),
+            ),
+      title: mobile
+          ? const Text('添加局域网灯具')
+          : Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '添加玄晖灯具',
+                    style: t.type(15, weight: FontWeight.w700),
                   ),
                 ),
-                const SizedBox(height: 8),
+                DeskButton(
+                  _scanning ? '正在扫描…' : '重新扫描局域网',
+                  quiet: true,
+                  accent: true,
+                  icon: const Glyph('refresh'),
+                  onPressed: _scanning || _connecting ? null : _scan,
+                ),
               ],
-              if (_scanError case final scanError?) ...[
-                Notice('局域网自动发现不可用', scanError, tone: Tone.warning),
-                const SizedBox(height: 8),
-              ] else if (_found.isEmpty && !_scanning)
-                const Caption('暂未发现灯具，可以手动输入地址。'),
-              const SizedBox(height: 8),
-              fieldLabel('局域网主机名 / IP 地址'),
-              TextField(
-                controller: _address,
-                enabled: !_connecting,
-                autocorrect: false,
-                onChanged: (_) => setState(() => _error = null),
-                onSubmitted: (_) => _connecting ? null : unawaited(_connect()),
-                decoration: const InputDecoration(
-                  hintText: 'xuanhui-hub-a1b2.local 或 IP 地址',
+            ),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (mobile)
+              sectionTitle(
+                '附近的灯具',
+                trailing: DeskButton(
+                  _scanning ? '正在扫描…' : '重新扫描',
+                  quiet: true,
+                  accent: true,
+                  onPressed: _scanning || _connecting ? null : _scan,
+                ),
+              )
+            else
+              const Caption('局域网发现（mDNS · XH-HUB-01）'),
+            const SizedBox(height: 8),
+            for (final device in _found) ...[
+              InkWell(
+                onTap: _connecting
+                    ? null
+                    : () => setState(() => _address.text = device.address),
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: t.box(
+                    color: _address.text == device.address
+                        ? t.accentSoft
+                        : t.subtle,
+                    stroke: _address.text == device.address
+                        ? t.accent
+                        : t.border,
+                    radius: 6,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [Text(device.name), Caption(device.address)],
+                  ),
                 ),
               ),
-              const SizedBox(height: 4),
-              const Caption('管理接口使用明文 HTTP，请在可信局域网中使用。'),
-              if (_error case final error?) ...[
-                const SizedBox(height: 8),
-                Notice('无法连接灯具', error, tone: Tone.error),
-              ],
+              const SizedBox(height: 8),
             ],
-          ),
+            if (_scanError case final scanError?) ...[
+              Notice('局域网自动发现不可用', scanError, tone: Tone.warning),
+              const SizedBox(height: 8),
+            ] else if (_found.isEmpty && !_scanning)
+              const Caption('暂未发现灯具，可以手动输入地址。'),
+            const SizedBox(height: 8),
+            if (!mobile) fieldLabel('局域网主机名 / IP 地址'),
+            TextField(
+              controller: _address,
+              enabled: !_connecting,
+              autocorrect: false,
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => _connecting ? null : unawaited(_connect()),
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              decoration: InputDecoration(
+                labelText: mobile ? '主机名或 IP 地址' : null,
+                hintText: 'xuanhui-hub-a1b2.local 或 IP 地址',
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Caption('管理接口使用明文 HTTP，请在可信局域网中使用。'),
+            if (_error case final error?) ...[
+              const SizedBox(height: 8),
+              Notice('无法连接灯具', error, tone: Tone.error),
+            ],
+          ],
         ),
       ),
       actions: [
-        if (!widget.controller.preferences.demo &&
+        if (!mobile &&
+            !widget.controller.preferences.demo &&
             widget.controller.preferences.mode == LinkMode.automatic)
           DeskButton(
             '扫描蓝牙',
@@ -1396,7 +1446,11 @@ class _AddDialogState extends State<_AddDialog> {
           onPressed: _connecting ? null : () => Navigator.pop(context),
         ),
         DeskButton(
-          _connecting ? '正在连接…' : '连接并验证身份 →',
+          _connecting
+              ? '正在连接…'
+              : mobile
+              ? '连接'
+              : '连接并验证身份 →',
           primary: true,
           onPressed: _connecting ? null : _connect,
         ),
@@ -1482,54 +1536,52 @@ class _LoginDialogState extends State<_LoginDialog> {
       if (version != null && version.isNotEmpty) version,
     ].join(' · ');
     return AlertDialog(
+      scrollable: true,
       title: Text(_create ? '创建管理员' : '设备登录'),
       content: SizedBox(
         width: 400,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Caption(identity),
-              if (_create) ...[
-                const SizedBox(height: 8),
-                const Caption('设置 8–64 字节的设备管理密码，局域网和蓝牙共用。'),
-              ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Caption(identity),
+            if (_create) ...[
+              const SizedBox(height: 8),
+              const Caption('设置 8–64 字节的设备管理密码，局域网和蓝牙共用。'),
+            ],
+            const SizedBox(height: 8),
+            SecretField(
+              label: _create ? '设置设备管理密码' : '设备管理密码',
+              controller: _password,
+              enabled: !_saving,
+              onSubmitted: _saving || _create ? null : _login,
+            ),
+            if (_create) ...[
               const SizedBox(height: 8),
               SecretField(
-                label: _create ? '设置设备管理密码' : '设备管理密码',
-                controller: _password,
+                label: '确认管理密码',
+                controller: _confirmation,
                 enabled: !_saving,
-                onSubmitted: _saving || _create ? null : _login,
+                onSubmitted: _saving ? null : _login,
               ),
-              if (_create) ...[
-                const SizedBox(height: 8),
-                SecretField(
-                  label: '确认管理密码',
-                  controller: _confirmation,
-                  enabled: !_saving,
-                  onSubmitted: _saving ? null : _login,
-                ),
-              ],
-              if (!device.demo &&
-                  (!device.isBle || device.deviceId != null)) ...[
-                const SizedBox(height: 8),
-                RememberPassword(
-                  value: _remember,
-                  onChanged: _saving
-                      ? null
-                      : (value) => setState(() => _remember = value),
-                ),
-              ] else if (device.demo) ...[
-                const SizedBox(height: 8),
-                const Notice('模拟设备', '演示灯具可以直接登录。'),
-              ],
-              if (_error case final error?) ...[
-                const SizedBox(height: 8),
-                Notice('登录失败', error, tone: Tone.error),
-              ],
             ],
-          ),
+            if (!device.demo && (!device.isBle || device.deviceId != null)) ...[
+              const SizedBox(height: 8),
+              RememberPassword(
+                value: _remember,
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _remember = value),
+              ),
+            ] else if (device.demo) ...[
+              const SizedBox(height: 8),
+              const Notice('模拟设备', '演示灯具可以直接登录。'),
+            ],
+            if (_error case final error?) ...[
+              const SizedBox(height: 8),
+              Notice('登录失败', error, tone: Tone.error),
+            ],
+          ],
         ),
       ),
       actions: [
@@ -1542,6 +1594,8 @@ class _LoginDialogState extends State<_LoginDialog> {
               ? '正在登录…'
               : _create
               ? '创建管理员并登录'
+              : isMobileLayout(context)
+              ? '登录并管理'
               : '登录并管理 →',
           primary: true,
           onPressed: _saving ? null : _login,
@@ -1553,11 +1607,23 @@ class _LoginDialogState extends State<_LoginDialog> {
 
 Future<bool> showLampLogin(
   BuildContext context,
-  LampController controller,
+  LampController c,
   DesktopLamp device,
-) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (_) => _LoginDialog(controller, device),
-    ) ??
-    false;
+) async {
+  if (!context.mounted) return false;
+  final source = c.current;
+  if (c.canReusePassword(device) &&
+      (!device.isBle || device.status['admin_set'] == true)) {
+    if (await c.activateWithSavedPassword(device)) return true;
+    // A transient connection error or rate limit isn't a password error.
+    if (!context.mounted || c.current != source || c.canReusePassword(device)) {
+      return false;
+    }
+  }
+  return await showDialog<bool>(
+        context: context,
+        useRootNavigator: false,
+        builder: (_) => _LoginDialog(c, device),
+      ) ==
+      true;
+}

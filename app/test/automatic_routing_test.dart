@@ -7,9 +7,60 @@ import 'package:xuanhui_app/lamp_controller.dart';
 
 import 'routing_fixture.dart';
 
-final _macOS = TargetPlatformVariant.only(TargetPlatform.macOS);
+const _platforms = TargetPlatformVariant({
+  TargetPlatform.android,
+  TargetPlatform.iOS,
+  TargetPlatform.macOS,
+  TargetPlatform.windows,
+});
 
 void main() {
+  testWidgets('单一连接模式保留缺少该连接的当前灯具，切回自动后恢复连接', (tester) async {
+    final rig = RoutingFixture();
+    final c = await rig.start(
+      mode: LinkMode.lan,
+      devices: const [otherRoute, bleRoute],
+    );
+    addTearDown(c.dispose);
+    await tester.pump();
+    expect(c.visibleLamps, hasLength(2));
+    expect(c.current!.address, bleRoute.address);
+    expect(c.missingRoute, isTrue);
+    expect(c.linkLabel, '未添加 LAN');
+    expect(rig.radio.attempts, isEmpty);
+    await c.updatePreferences(LinkMode.automatic, false);
+    await tester.pump();
+    expect(c.linkLabel, 'BLE 已连接');
+    expect(rig.radio.attempts, ['peripheral']);
+    expect(rig.radio.manual, isEmpty);
+  }, variant: _platforms);
+
+  testWidgets('快捷配对切换至自动后保留当前连接，添加备用连接前先核对完整 MAC', (tester) async {
+    final rig = RoutingFixture();
+    final c = await rig.start(mode: LinkMode.ble, devices: const [bleRoute]);
+    addTearDown(c.dispose);
+    await tester.pump();
+    final ble = c.current!;
+    expect(c.canPairOtherRoute(ble), isTrue);
+    ble.status['hostname'] = lanRoute.address;
+    await c.updatePreferences(LinkMode.automatic, false);
+    expect(c.current, same(ble));
+    expect(rig.radio.connected, isTrue);
+    rig.reportedMac = otherRouteMac;
+    expect(await c.identifyPairedLan(ble), isNull);
+    expect(rig.logins, 0);
+    expect(c.devices, [ble]);
+    rig.reportedMac = routeMac;
+    final lan = (await c.identifyPairedLan(ble))!;
+    expect(await c.activateWithSavedPassword(lan), isTrue);
+    await tester.pump();
+    expect(c.visibleLamps.single, lan);
+    expect(c.routesFor(lan), unorderedEquals([lan, ble]));
+    expect(c.canPairOtherRoute(lan), isFalse);
+    expect(rig.radio.connected, isFalse);
+    expect(rig.radio.attempts, ['peripheral']);
+  }, variant: _platforms);
+
   testWidgets('自动模式按完整 MAC 合并，重启优先 LAN，同名、同尾号或未知 MAC 保持独立', (tester) async {
     final rig = RoutingFixture();
     final c = await rig.start(
@@ -33,7 +84,7 @@ void main() {
     expect(c.preferences.devices, hasLength(5));
     expect(rig.radio.attempts, isEmpty);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('LAN 写超时且回读失败时自动切已绑定蓝牙，网络恢复后切回，不跨连接重放', (tester) async {
     final rig = RoutingFixture();
@@ -60,7 +111,7 @@ void main() {
     expect(rig.radio.writes, 0);
     expect(rig.writes, 1);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('无需手动操作，LAN 轮询离线后切蓝牙，另一盏灯保持原位', (tester) async {
     final rig = RoutingFixture();
@@ -76,7 +127,7 @@ void main() {
     expect(rig.radio.attempts, ['peripheral']);
     expect(c.canAdjust, isTrue);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('蓝牙控灯时前后台均自动探测 LAN，只在身份、会话和灯态均可用时回切', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -103,7 +154,7 @@ void main() {
     expect(c.brightness, 71);
     expect(rig.radio.connected, isFalse);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('仅 LAN 和仅 BLE 遵从手动选择，切换模式保持同一盏灯', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -124,7 +175,7 @@ void main() {
     expect(rig.radio.attempts, ['peripheral']);
     expect(rig.radio.connected, isFalse);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('LAN 离线时跳过已失效的蓝牙记录，保留原灯具', (tester) async {
     final rig = RoutingFixture();
@@ -148,7 +199,7 @@ void main() {
     expect(rig.radio.attempts, isEmpty);
     expect(rig.radio.manual, isEmpty);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('已暂停的蓝牙和同尾号异机均不能作为自动回退目标', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -166,7 +217,7 @@ void main() {
     expect(rig.radio.attempts, isEmpty);
     expect(rig.radio.manual, isEmpty);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('蓝牙重连后若实际 MAC 不符，拒绝控灯并继续等待原灯 LAN 恢复', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -183,7 +234,7 @@ void main() {
     expect(c.linkLabel, 'LAN 已连接');
     expect(c.current!.deviceId, routeMac);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('蓝牙重连迟迟未完成时 LAN 也能恢复，迟到的蓝牙连接会释放', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -201,7 +252,7 @@ void main() {
     expect(c.current!.address, lanRoute.address);
     expect(c.brightness, 71);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('两种连接都离线时可单独恢复蓝牙，手动暂停蓝牙后只重试同灯 LAN', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -234,7 +285,7 @@ void main() {
     expect(c.connected, isFalse);
     expect(rig.radio.attempts, hasLength(2));
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('暂停蓝牙后切回同灯 LAN，恢复待命不打断 LAN 或发起配对', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -256,7 +307,7 @@ void main() {
     await c.refresh(details: true);
     expect(c.linkLabel, 'BLE 已连接');
     expect(rig.radio.attempts, hasLength(2));
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('固件安装确认前复用进行中的探测，自动优先 LAN，失联时回退同灯 BLE', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -286,7 +337,7 @@ void main() {
     expect(c.linkLabel, 'BLE 已连接');
     expect(rig.writes, 0);
     expect(rig.radio.writes, 0);
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('蓝牙记录首次读到完整 MAC 后立即合并并优先连接已保存的 LAN', (tester) async {
     final rig = RoutingFixture();
@@ -302,7 +353,7 @@ void main() {
     expect(rig.radio.connected, isFalse);
     expect(c.preferences.devices.map((d) => d.deviceId), [routeMac, routeMac]);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('探测登录期间移除 LAN，保留共用密码且迟到的登录不会恢复令牌或中断蓝牙', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -322,7 +373,7 @@ void main() {
     expect(secret?.password, 'test');
     expect(secret?.token, isNull);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 
   testWidgets('LAN 探测期间可继续使用蓝牙，切灯后迟到的探测结果不抢回选择', (tester) async {
     final rig = RoutingFixture()..available = false;
@@ -345,5 +396,5 @@ void main() {
     expect(c.brightness, 88);
     expect(c.error, isNull);
     c.dispose();
-  }, variant: _macOS);
+  }, variant: _platforms);
 }

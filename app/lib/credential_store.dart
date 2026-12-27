@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 const credentialsChannel = MethodChannel('top.hylcreative.xuanhui/credentials');
 
 String credentialStorageLabel() {
-  if (Platform.isMacOS) return '系统钥匙串';
+  if (Platform.isMacOS || Platform.isIOS) return '系统钥匙串';
   if (Platform.isWindows) return 'Windows 凭据管理器';
   return '本机安全凭据';
 }

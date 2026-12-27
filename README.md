@@ -15,8 +15,8 @@
 - **USB-C PD 供电与动态限亮**：CH224Q 协商 5 / 9 / 12 / 15 / 20 V 固定档位，严格遵循整机 **3 A** 输入红线，根据可用供电预算同比自动限亮。
 - **无频闪高精调光**：2 kHz 13-bit 错相 PWM + 16 周期低亮 PDM，Gamma 2.2 感知亮度曲线与倒色温平滑混光。
 - **多端协同控灯**：实体拨轮按键、内置离线中文 Web 控制台与 HomeKit 协议接入（**仅用于 Home Assistant 本地配对**；正式接入 Apple 家庭需 Apple IoT / MFi 证书），多端目标状态实时同步。
-- **[蓝牙控灯](docs/user-guide.md#蓝牙控灯)**　当前源码支持两台 BLE 客户端同时连接，最多记住五台。绑定未满时，开启配对窗口会为新设备预留一个连接名额。[玄晖控制台 App](app/README.md) 支持 Android、macOS 和 Windows，配对后可离线控灯，登录后可通过蓝牙配网和管理灯具。桌面端「设备设置 → 蓝牙」和网页「设备管理 → 蓝牙控灯」都可开关蓝牙、启动或停止配对、查看设备名称和 MAC 地址、添加备注。通过局域网登录后还能逐台删除或全部解除。
-- **[设备名称](docs/user-guide.md#桌面-app-的设备设置)**　在桌面 App 的「设备设置 → 通用」改名，蓝牙广播名、HomeKit 配件名和 Bonjour 实例名随之更新，均保留 Wi-Fi MAC 后四位。无需重启或重新配对。
+- **[蓝牙控灯](docs/user-guide.md#蓝牙控灯)**　当前源码支持两台 BLE 客户端同时连接，最多记住五台。绑定未满时，开启配对窗口会为新设备预留一个连接名额。[玄晖控制台 App](app/README.md) 支持 Android、iOS、macOS 和 Windows，配对后可离线控灯，登录后可通过蓝牙配网和管理灯具。手机「设备 → 蓝牙」、桌面端「设备设置 → 蓝牙」和网页「设备管理 → 蓝牙控灯」都可开关蓝牙、启动或停止配对、查看设备名称和 MAC 地址、添加备注。通过局域网登录后还能逐台删除或全部解除。
+- **[设备名称](docs/user-guide.md#桌面-app-的设备设置)**　在手机 App 的「设备 → 通用」或桌面端的「设备设置 → 通用」改名，蓝牙广播名、HomeKit 配件名和 Bonjour 实例名随之更新，均保留 Wi-Fi MAC 后四位。无需重启或重新配对。
 - **双分区 OTA 与恢复**　当前源码支持[局域网和蓝牙签名升级](firmware/README.md#签名和传输)、启动自检异常自动回滚、离线维护热点与 SW1 按键恢复出厂。
 
 ---
@@ -197,11 +197,11 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 1. **[首次配网](docs/user-guide.md#1-首次配网)**　上电先等 3 秒，再按住 SW1 **3–5 秒**并松开。主灯开始呼吸，进入 **180 秒**配对窗口。短按 SW1 可提前退出。仅在窗口内开放热点。
    - 尚无管理员且没有蓝牙绑定时，连接开放热点 `XuanHui-XXXX` 后访问 `http://192.168.4.1`，设置 2.4 GHz Wi-Fi 与管理密码。入网后打开配网页给出的 `xuanhui-hub-xxxx.local` 地址或局域网 IP。已有管理员或蓝牙绑定时改用 WPA2 [维护热点](docs/user-guide.md#6-离线维护热点与恢复出厂)。
    - 也可先[配对蓝牙](docs/user-guide.md#蓝牙控灯)。在 App 点选灯具，看到主灯三闪并核对请求后，按 SW2 中键同意，朝 Type-C 口拨动可拒绝。首次绑定后若还没有管理员，请先通过已绑定的 App 设置管理密码。
-2. **功率配置（首次必做）**　未设功率时只允许提示灯效，按满亮 36 W 保守计算预算，提示亮度上限 10%。常规开灯仍被禁止。接入支持 12 / 15 / 20 V 固定档（≤ 3 A）的 PD 电源与功率计，登录网页控制台进入 **「设备管理 → 功率与亮度」**，或在[桌面 App](app/README.md) 打开 **「设备设置 → 功率与亮度」**。
+2. **功率配置（首次必做）**　未设功率时只允许提示灯效，按满亮 36 W 保守计算预算，提示亮度上限 10%。常规开灯仍被禁止。接入支持 12 / 15 / 20 V 固定档（≤ 3 A）的 PD 电源与功率计，登录后打开 **「功率与亮度」**。网页入口在「设备管理」，[手机 App](app/README.md) 在「设备」，桌面端在「设备设置」。
    - 按默认 `R13 = R18 = 0.2 Ω` 实测满亮约 **24 W**（调整 `Rcs` 可做到 **36 W**）；
    - 先测联网关灯待机功率（约 0.5–1.0 W），暂填偏保守的满亮上限并将亮度范围设为 `1%–10%` 试亮核对冷暖方向与温升；
    - 正常后放开至 100% 测得纯暖/混光/纯冷的最大入口功率并保存正式值（建议向上取整至 0.1 W）。
-3. **日常操控与智能家居**　短按拨轮中键开关灯、长按中键交替调色温、左右拨调亮度、亮灯时短按 SW1 急停关灯。在网页控制台的 **「设备管理 → 智能家居」** 或桌面 App 的 **「设备设置 → 智能家居」** 可查看 8 位配对码用于 **Home Assistant**（HomeKit Device 集成）本地配对（HomeKit 仅作 HA 配对用途，正式使用 Apple 家庭需 Apple IoT 证书）。完整操作见[玄晖使用指南](docs/user-guide.md)。
+3. **日常操控与智能家居**　短按拨轮中键开关灯、长按中键交替调色温、左右拨调亮度、亮灯时短按 SW1 急停关灯。在网页控制台或 App 的 **「智能家居」** 中可查看 8 位配对码用于 **Home Assistant**（HomeKit Device 集成）本地配对（HomeKit 仅作 HA 配对用途，正式使用 Apple 家庭需 Apple IoT 证书）。完整操作见[玄晖使用指南](docs/user-guide.md)。
 
 ---
 
@@ -217,7 +217,7 @@ idf.py -p /dev/cu.usbmodemXXXX monitor --no-reset
 | [hardware/](hardware/README.md) | 4 套 KiCad 工程（Hub / Bar / Plug / 拼板）、生产文件、[采购 BOM](hardware/xuanhui-bom.xlsx) 与 [料号选型表](hardware/parts.csv) |
 | [mechanical/](mechanical/README.md) | [双 400 mm 整灯总装](mechanical/lamp-400/README.md)、[170° 桥架](mechanical/bridge-170/README.md)、[Hub 控制板外壳](mechanical/hub-enclosure/README.md)与 [NB-35 参考模型](mechanical/nb-35/README.md) |
 | [firmware/](firmware/README.md) | ESP32-C3 固件源码、离线中文 Web 控制台、HomeKit 补丁、局域网与蓝牙 OTA 签名工具、[测试套件说明](firmware/tests/README.md) |
-| [app/](app/README.md) | Flutter 控制台，支持 Android、macOS 菜单栏和 Windows 托盘，提供 BLE 与 LAN 控灯、设备管理和固件升级 |
+| [app/](app/README.md) | Flutter 控制台，支持 Android、iOS、macOS 菜单栏和 Windows 托盘，提供 BLE 与 LAN 控灯、自动切换、设备管理和固件升级 |
 | [docs/user-guide.md](docs/user-guide.md) | 详细使用手册：首次配网、功率配置、拨轮操作、Web 控制台、HomeKit 接入与 SW1 恢复出厂 |
 | [docs/hardware-guide.md](docs/hardware-guide.md) | 硬件系统链路、引脚与实装约束、USB PD 选档策略、2 kHz 错相调光/PDM 规格与器件手册 |
 | [docs/http-api.md](docs/http-api.md) | 局域网 HTTP API 接口契约、字段说明与客户端集成建议 |

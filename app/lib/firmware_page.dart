@@ -144,36 +144,36 @@ class _FirmwarePageState extends State<FirmwarePage> {
       }
 
       if (!ready()) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        useRootNavigator: false,
-        builder: (ctx) => AlertDialog(
-          title: const Text('确认安装固件？'),
-          scrollable: true,
-          content: Text(
-            [
-              target.identity,
-              '${file.name} · ${file.version} · ${target.route}',
-              if (file.package?.signed == false) '此 .bin 镜像未经签名，请确认文件来源可信。',
-              if (device.isBle) '请断开其他蓝牙客户端，并保持应用在前台。',
-              '${turnOff ? "确认后将自动关灯。" : ""}更新期间请保持供电，灯具重启后保持关灯。',
-            ].join('\n\n'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
-            ),
-            DeskButton(
-              turnOff ? '关灯并安装' : '安装并重启',
-              primary: true,
-              onPressed: () => Navigator.pop(ctx, true),
-            ),
-          ],
-        ),
+      final confirmed = await confirmDeviceAction(
+        context,
+        title: '确认安装固件？',
+        detail: [
+          target.identity,
+          '${file.name} · ${file.version} · ${target.route}',
+          if (file.package?.signed == false) '此 .bin 镜像未经签名，请确认文件来源可信。',
+          if (device.isBle)
+            '请断开其他蓝牙客户端，并保持应用在前台。'
+          else if (isMobileLayout(context))
+            '请保持应用在前台，并保持局域网连接。',
+          '${turnOff ? "确认后将自动关灯。" : ""}更新期间请保持供电，灯具重启后保持关灯。',
+        ].join('\n\n'),
+        action: turnOff ? '关灯并安装' : '安装并重启',
       );
-      if (confirmed != true || !mounted) return;
-      if (Platform.isAndroid && device.isBle) {
+      if (!confirmed || !mounted) return;
+      // The install button is at the bottom, while transfer progress, BLE
+      // cancellation and boot verification are beside the target at the top.
+      if (isMobileLayout(context)) {
+        unawaited(
+          Scrollable.ensureVisible(
+            context,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          ),
+        );
+      }
+      if ((Platform.isAndroid || Platform.isIOS) && !device.demo) {
         await desktopChannel.invokeMethod<void>('keepScreenOn', true);
         keepAwake = true;
       }
@@ -192,7 +192,11 @@ class _FirmwarePageState extends State<FirmwarePage> {
     } finally {
       if (mounted) setState(() => _confirming = false);
       if (keepAwake) {
-        await desktopChannel.invokeMethod<void>('keepScreenOn', false);
+        try {
+          await desktopChannel.invokeMethod<void>('keepScreenOn', false);
+        } on PlatformException {
+          // The activity may already be gone. Keep the installation result.
+        }
       }
     }
   }
@@ -383,21 +387,18 @@ class _FirmwarePageState extends State<FirmwarePage> {
             stage == UpdateStage.installing ||
             stage == UpdateStage.reconnecting) ...[
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: LinearProgressIndicator(
-                  value: uploading ? run.progress : null,
-                ),
-              ),
-              if (uploading) ...[
-                const SizedBox(width: 10),
+          LinearProgressIndicator(value: uploading ? run.progress : null),
+          if (uploading)
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              children: [
                 Caption('${(run.progress * 100).toStringAsFixed(1)}%'),
+                if (c.updatingBle && (c.updateFraction ?? 1) < 0.96)
+                  DeskButton('取消传输', quiet: true, onPressed: c.cancelBleUpdate),
               ],
-              if (c.updatingBle && (c.updateFraction ?? 1) < 0.96)
-                DeskButton('取消传输', quiet: true, onPressed: c.cancelBleUpdate),
-            ],
-          ),
+            ),
         ],
         if (stage == UpdateStage.unconfirmed &&
             (c.connected || (!run.device.isBle && run.device == c.current)))
@@ -443,9 +444,12 @@ class _FirmwareFilePickerState extends State<FirmwareFilePicker> {
     final modern = status['signed_ota'] == true;
     setState(() => _selecting = true);
     try {
+      // Mobile document providers need not register a type for .bin or
+      // .xhota. Validate the extension and contents in FirmwareImage.read.
+      final filterBin = !modern && !Platform.isIOS && !Platform.isAndroid;
       final item = await FilePicker.pickFile(
-        type: modern ? FileType.any : FileType.custom,
-        allowedExtensions: modern ? null : ['bin'],
+        type: filterBin ? FileType.custom : FileType.any,
+        allowedExtensions: filterBin ? ['bin'] : null,
         dialogTitle: modern ? '选择玄晖 OTA 固件' : '选择 .bin 固件文件',
       );
       if (!mounted || !widget.enabled || item == null) return;

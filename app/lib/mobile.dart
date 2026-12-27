@@ -1,17 +1,22 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-// Keep compatibility with Flutter releases bundling Material.
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'ble_views.dart';
 import 'design.dart';
+import 'desktop_controls.dart'
+    show lampListStatus, linkTone, supplyLabel, LightTrack;
 import 'lamp_connection.dart';
 import 'lamp_controller.dart';
-import 'management.dart' show showLampLogin;
-import 'management_sections.dart';
+import 'management.dart';
 import 'native_panel.dart';
+
+part 'mobile_light.dart';
 
 const _t = DeskTokens();
 
@@ -27,14 +32,12 @@ class _MobileConsoleState extends State<MobileConsole>
   LampController get c => widget.controller;
   int tab = 0;
   Record? _paintedControls;
-  final _formStorage = PageStorageBucket();
 
-  // Slider preview, state notification and ATT readback often report the
-  // same visible controls. Keep all versions in the controller but avoid
-  // rebuilding the entire mobile page for a redundant acknowledgement.
+  // BLE acknowledgements can advance the version without changing the UI.
   Record? get _bleControls => tab == 0 && c.usingBle
       ? (
           c.current,
+          c.current?.name,
           c.busy,
           c.connected,
           c.reconnecting,
@@ -48,6 +51,7 @@ class _MobileConsoleState extends State<MobileConsole>
           c.lamp?.max,
           c.brightness,
           c.cct,
+          c.current?.supply,
         )
       : null;
 
@@ -91,627 +95,654 @@ class _MobileConsoleState extends State<MobileConsole>
     super.dispose();
   }
 
-  void _go(int i) {
+  void _go(int index) {
+    if (c.busy || tab == index) return;
+    setState(() => tab = index);
+    if (!c.usingBle || index == 2) unawaited(c.refresh(details: true));
+  }
+
+  Future<void> _add(LinkMode mode) async {
     if (c.busy) return;
-    setState(() => tab = i);
-    if (!c.usingBle || i == 2) unawaited(c.refresh(details: true));
-  }
-
-  Future<void> _ble() async {
-    if (c.preferences.demo || c.preferences.mode == LinkMode.lan) {
-      await c.updatePreferences(LinkMode.automatic, false);
-    }
-    if (!mounted) return;
-    final ok = await showBlePicker(context, c);
-    if (mounted && ok) _go(0);
-  }
-
-  Future<void> _login(DesktopLamp d) async {
-    if (!d.requiresLogin) {
-      if (c.current != d) await c.activate(d);
-      if (mounted) _go(1);
+    if (c.preferences.demo &&
+        !await c.updatePreferences(c.preferences.mode, false)) {
       return;
     }
-    bool success = false;
-    if (d.signedIn) {
-      success = await c.activate(d);
-    } else {
-      if (c.canReusePassword(d)) success = await c.activateWithSavedPassword(d);
-      if (mounted && !success) success = await showLampLogin(context, c, d);
-    }
     if (!mounted) return;
-    if (success) {
-      _go(0);
-    } else if (!c.devices.contains(d)) {
-      d.session?.close();
+    if (mode == LinkMode.ble) {
+      if (await showBlePicker(context, c) && mounted) _go(0);
+      return;
+    }
+    final device = await showLanPicker(context, c);
+    if (device == null) return;
+    try {
+      if (!mounted) return;
+      final ok = device.requiresLogin && !device.signedIn
+          ? await showLampLogin(context, c, device)
+          : await c.activate(device);
+      if (!ok || !mounted) return;
+      if (!device.requiresLogin || device.powerUnset) {
+        _go(1);
+        _details(
+          !device.requiresLogin ? DeviceSetting.network : DeviceSetting.power,
+        );
+      } else {
+        _go(0);
+      }
+    } finally {
+      if (!c.devices.contains(device)) device.session?.close();
     }
   }
 
-  Future<void> _lan() async {
-    if (c.preferences.demo || c.preferences.mode == LinkMode.ble) {
-      await c.updatePreferences(LinkMode.automatic, false);
-    }
-    if (!mounted) return;
-    final device = await showDialog<DesktopLamp>(
-      context: context,
-      builder: (_) => _LanDialog(c),
+  Future<void> _chooseLamp() async {
+    final selected = await _choose<DesktopLamp>(context, '切换灯具', [
+      for (final d in c.visibleLamps) (d, d.name, d.macAddress ?? d.address),
+    ], selected: c.current);
+    if (selected != null && mounted) c.select(selected);
+  }
+
+  Future<void> _remove(DesktopLamp lamp) async {
+    final routes = c.routesFor(lamp);
+    final target = routes.length == 1
+        ? routes.single
+        : await _choose<DesktopLamp>(context, '选择要移除的连接', [
+            for (final d in routes)
+              (d, d.isBle ? '蓝牙连接' : 'LAN 连接', d.isBle ? d.bleId : d.address),
+          ]);
+    if (!mounted || target == null || !c.devices.contains(target)) return;
+    final shared = c.sharesCredential(target);
+    final ok = await confirmDeviceAction(
+      context,
+      title: '移除这条连接？',
+      detail:
+          '${lamp.name}\n${target.address}\n\n'
+          '${shared ? '保留这盏灯的其他连接和已保存的管理密码。' : '同时删除本机保存的管理密码。'}'
+          '${target.isBle ? '系统蓝牙配对将保留。' : ''}',
+      action: '移除',
+      destructive: true,
     );
-    if (device != null && mounted) await _login(device);
+    if (ok &&
+        mounted &&
+        c.devices.contains(target) &&
+        c.sharesCredential(target) == shared) {
+      await c.remove(target);
+    }
   }
 
-  Future<void> _remove(DesktopLamp device) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('移除这条连接？'),
-        content: Text(
-          '${device.name}\n${c.sharesCredential(device) ? '保留这盏灯的其他连接和已保存的管理密码。' : '同时删除本机保存的管理密码。'}${device.isBle ? '系统蓝牙配对将保留。' : ''}',
+  void _push(WidgetBuilder builder) {
+    if (c.busy) return;
+    Navigator.of(context).push<void>(
+      isCupertinoLayout(context)
+          ? CupertinoPageRoute<void>(builder: builder)
+          : MaterialPageRoute<void>(builder: builder),
+    );
+  }
+
+  void _details([DeviceSetting? section]) {
+    if (c.busy || c.current == null) return;
+    if (section == DeviceSetting.firmware) {
+      _go(2);
+      return;
+    }
+    _push(
+      (page) => ListenableBuilder(
+        listenable: c,
+        builder: (context, _) => PopScope(
+          canPop: !c.busy,
+          child: Scaffold(
+            appBar: _bar(context, section?.label ?? '设备概览'),
+            body: _content(section),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('移除'),
-          ),
-        ],
       ),
     );
-    if (ok == true && mounted) await c.remove(device);
+    // Viewing the offline actions must not force an early reconnect.
+    if (!c.usingBle || c.connected) unawaited(c.refresh(details: true));
   }
+
+  Widget _content(DeviceSetting? section) {
+    final d = c.current;
+    return _PageBody(
+      key: ValueKey((section, d?.deviceId ?? d?.address)),
+      children: [
+        if (c.error case final message?) ...[
+          _OperationError(message, key: ValueKey(message)),
+          const SizedBox(height: 12),
+        ],
+        if (d != null)
+          LampDetails(
+            c,
+            section: section,
+            onQuick: () {
+              Navigator.popUntil(context, (route) => route.isFirst);
+              _go(0);
+            },
+            onReconnected: () =>
+                Navigator.popUntil(context, (route) => route.isFirst),
+          ),
+      ],
+    );
+  }
+
+  void _preferences() => _push((_) => _Preferences(c));
 
   @override
   Widget build(BuildContext context) {
     _paintedControls = _bleControls;
     final d = c.current;
-    final body = <Widget>[
-      if (tab == 0 && d == null) ...[
-        const SizedBox(height: 12),
-        const _Halo(brightness: 58, cct: 3500, on: true),
-        const SizedBox(height: 14),
-        Text(
-          '连接你的第一盏灯',
-          textAlign: TextAlign.center,
-          style: _t.type(24, weight: FontWeight.w600),
+    final ios = isCupertinoLayout(context);
+    final title = ['玄晖控制台', '我的设备', '固件升级'][tab];
+    final controls = tab == 0 && d != null;
+    final actions = [
+      if (controls)
+        _iconButton(
+          context,
+          '管理灯具',
+          ios ? CupertinoIcons.slider_horizontal_3 : Icons.tune_rounded,
+          c.busy ? null : () => _go(1),
         ),
-        const SizedBox(height: 10),
-        Text(
-          '$blePairingWindowHint\n选中灯具后按提示操作 SW2，无需输入配对码。',
-          textAlign: TextAlign.center,
-          style: _t.type(14, color: _t.secondary),
-        ),
-        const SizedBox(height: 28),
-        ..._addActions(),
-      ] else if (tab == 0 && d != null) ...[
-        _deviceHeader(d),
-        const SizedBox(height: 10),
-        _Halo(
-          brightness: c.brightness,
-          cct: c.cct,
-          on: c.lamp?.on == true,
-          active: c.canToggle,
-          onToggle: c.togglePower,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          c.lightMessage,
-          textAlign: TextAlign.center,
-          style: _t.type(
-            14,
-            color: c.error == null
-                ? _t.secondary
-                : _t.tone(Tone.error).foreground,
-          ),
-        ),
-        // Keep both sliders at stable ListView indices when a link drops.
-        // Moving them recreates their value indicator overlay portals.
-        Visibility(
-          visible: !c.connected,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: FilledButton(
-              onPressed: c.busy || c.reconnecting
-                  ? null
-                  : d.bleBondLost
-                  ? () => showBlePicker(context, c, pairWith: d)
-                  : d.isBle
-                  ? c.reconnectBle
-                  : () => _login(d),
-              child: Text(
-                d.bleBondLost
-                    ? '重新配对'
-                    : d.isBle
-                    ? '重新连接'
-                    : '连接灯具',
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 22),
-        _adjust(
-          '亮度',
-          Icons.brightness_6_outlined,
-          c.brightness,
-          '%',
-          c.lamp?.min ?? 1,
-          c.lamp?.max ?? 100,
-          c.previewBrightness,
-          c.commitBrightness,
-        ),
-        const SizedBox(height: 12),
-        _adjust(
-          '色温',
-          Icons.thermostat_rounded,
-          c.cct,
-          ' K',
-          2700,
-          5000,
-          c.previewCct,
-          c.commitCct,
-        ),
-      ] else if (tab == 1) ...[
-        for (final lamp in c.devices)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Material(
-              color: lamp == d ? _t.accentSoft : _t.surface,
-              borderRadius: BorderRadius.circular(14),
-              child: ListTile(
-                enabled: !c.busy,
-                onTap: () {
-                  if (d != lamp) {
-                    c.select(lamp);
-                  } else if (!c.connected && lamp.isBle) {
-                    unawaited(c.reconnectBle());
-                  }
-                },
-                leading: Icon(
-                  lamp.isBle ? Icons.bluetooth : Icons.wifi_rounded,
-                  color: lamp == d ? _t.accent : _t.secondary,
-                ),
-                title: Text(lamp.name, overflow: TextOverflow.ellipsis),
-                subtitle: Text(
-                  lamp.isBle ? 'BLE · ${lamp.bleId}' : lamp.address,
-                  style: _t.type(11, color: _t.secondary),
-                  maxLines: 2,
-                ),
-                trailing: lamp.demo
-                    ? null
-                    : IconButton(
-                        onPressed: c.busy ? null : () => _remove(lamp),
-                        icon: const Icon(Icons.remove_circle_outline, size: 20),
-                        tooltip: '移除连接',
-                      ),
-              ),
-            ),
-          ),
-        ..._addActions(),
-        const SizedBox(height: 20),
-        if (d != null && !d.demo) ...[
-          if (d.isBle) BleOverview(c),
-          if (c.supportsManagement) ...[
-            const SizedBox(height: 12),
-            DeviceAccessCard(c, key: ValueKey(d.address)),
-            const SizedBox(height: 12),
-          ],
-          if (c.adminAvailable) ...[
-            if (d.status['ble'] == true) ...[
-              PairingCard(c, key: ValueKey(d.address)),
-              const SizedBox(height: 12),
-            ],
-            if (d.powerConfig != null)
-              _detail('功率与亮度', PowerPage(c, onQuick: () => _go(0))),
-            _detail(
-              '网络设置',
-              NetworkPage(
-                c,
-                onReconnect: () => d.isBle ? c.refreshManagement() : _login(d),
-              ),
-            ),
-            if (d.status['homekit'] == true) _detail('HomeKit', HomeKitPage(c)),
-            TextButton(
-              onPressed: c.busy ? null : c.logout,
-              child: const Text('退出设备登录'),
-            ),
-          ] else if (!d.isBle && !d.requiresLogin)
-            NetworkPage(c, onReconnect: () => _login(d))
-          else if (!d.isBle)
-            FilledButton(
-              onPressed: c.busy ? null : () => _login(d),
-              child: const Text('登录设备'),
-            ),
-          if (d.hasSavedPassword)
-            TextButton(
-              onPressed: c.busy ? null : () => c.forgetSavedPassword(d),
-              child: const Text('忘记已保存密码'),
-            ),
-        ],
-        const SizedBox(height: 15),
-        const Divider(),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: c.preferences.demo,
-          title: const Text('模拟设备'),
-          onChanged: c.busy
-              ? null
-              : (demo) => c.updatePreferences(c.preferences.mode, demo),
-        ),
-        SegmentedButton<LinkMode>(
-          segments: [
-            for (final m in LinkMode.values)
-              ButtonSegment(value: m, label: Text(m.label)),
-          ],
-          selected: {c.preferences.mode},
-          showSelectedIcon: false,
-          onSelectionChanged: c.busy
-              ? null
-              : (m) => c.updatePreferences(m.single, c.preferences.demo),
-        ),
-      ] else ...[
-        if (d != null) ...[_deviceHeader(d), const SizedBox(height: 18)],
-        if (c.usingBle || (c.adminAvailable && !c.preferences.demo))
-          FirmwarePage(c, key: ValueKey(d!.deviceId ?? d.address))
-        else ...[
-          const Notice('请先连接灯具', '通过蓝牙安装签名固件，或登录局域网设备上传应用镜像。'),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: c.busy ? null : () => _go(1),
-            child: const Text('选择设备'),
-          ),
-        ],
-      ],
+      _iconButton(
+        context,
+        '本机设置',
+        ios ? CupertinoIcons.gear_alt : Icons.settings_outlined,
+        c.busy ? null : _preferences,
+      ),
     ];
-    return PopScope(
-      canPop: !c.busy && tab == 0,
-      onPopInvokedWithResult: (popped, result) {
-        if (!popped && !c.busy) _go(0);
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: _t.canvas,
-          surfaceTintColor: Colors.transparent,
-          title: Text(
-            ['玄晖', '我的设备', '固件升级'][tab],
-            style: _t.type(22, weight: FontWeight.w700),
-          ),
-          actions: [
-            if (d != null && tab == 0)
-              IconButton(
-                tooltip: '管理灯具',
-                onPressed: c.busy ? null : () => _go(1),
-                icon: const Icon(Icons.tune_rounded),
-              ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: ListView(
-                key: ValueKey((tab, d?.address)),
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
-                children: body,
-              ),
-            ),
-          ),
-        ),
-        bottomNavigationBar: NavigationBar(
-          height: 68,
-          backgroundColor: _t.surface,
-          indicatorColor: _t.accentSoft,
-          selectedIndex: tab,
-          onDestinationSelected: _go,
-          destinations: const [
-            NavigationDestination(icon: LampIcon(), label: '灯光'),
-            NavigationDestination(
-              icon: Icon(Icons.devices_rounded),
-              label: '设备',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.system_update_alt_rounded),
-              label: '升级',
-            ),
-          ],
-        ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        systemNavigationBarColor: Colors.transparent,
       ),
-    );
-  }
-
-  Widget _detail(String title, Widget child) => ExpansionTile(
-    key: PageStorageKey((c.current?.address, title)),
-    title: Text(title),
-    tilePadding: EdgeInsets.zero,
-    // Keep TextField scroll offsets separate from the expansion flag.
-    children: [PageStorage(bucket: _formStorage, child: child)],
-  );
-  Widget _deviceHeader(DesktopLamp device) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          device.name,
-          style: _t.type(18, weight: FontWeight.w600),
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      const SizedBox(width: 8),
-      DeskStatus(c.linkLabel, tone: c.connected ? Tone.success : Tone.warning),
-    ],
-  );
-  List<Widget> _addActions() => [
-    if (c.preferences.mode != LinkMode.lan)
-      FilledButton.icon(
-        onPressed: c.busy ? null : _ble,
-        icon: const Icon(Icons.bluetooth_searching),
-        label: const Text('扫描蓝牙灯具'),
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-      ),
-    if (c.preferences.mode != LinkMode.ble) ...[
-      const SizedBox(height: 10),
-      OutlinedButton.icon(
-        onPressed: c.busy ? null : _lan,
-        icon: const Icon(Icons.wifi_rounded),
-        label: const Text('添加局域网灯具'),
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-      ),
-    ],
-  ];
-  Widget _adjust(
-    String title,
-    IconData icon,
-    int value,
-    String unit,
-    int low,
-    int high,
-    ValueChanged<int> change,
-    ValueChanged<int> commit,
-  ) {
-    final pct = unit == '%';
-    final enabled = c.canAdjust;
-    return Container(
-      decoration: _t.box(radius: 18),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 20, color: _t.secondary),
-                  const SizedBox(width: 9),
-                  Text(title, style: _t.type(15)),
-                ],
-              ),
-              Text(
-                '$value$unit',
-                style: _t.type(18, mono: true, weight: FontWeight.w600),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 8,
-              thumbColor: Colors.white,
-              activeTrackColor: pct
-                  ? _t.accent
-                  : Color.lerp(
-                      DeskTokens.spectrum.first,
-                      DeskTokens.spectrum.last,
-                      (value - 2700) / 2300,
-                    ),
-              inactiveTrackColor: _t.strong,
-            ),
-            child: Slider(
-              min: low.toDouble(),
-              max: high.toDouble(),
-              value: value.clamp(low, high).toDouble(),
-              semanticFormatterCallback: (v) => '$title ${v.round()}$unit',
-              onChanged: enabled ? (v) => change(v.round()) : null,
-              onChangeEnd: enabled ? (v) => commit(v.round()) : null,
-            ),
-          ),
-          if (!pct)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  for (final item in const [
-                    ('暖光', 2700),
-                    ('自然光', 4000),
-                    ('冷光', 5000),
-                  ])
-                    TextButton(
-                      onPressed: enabled ? () => commit(item.$2) : null,
-                      child: Text(item.$1),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Halo extends StatelessWidget {
-  const _Halo({
-    required this.brightness,
-    required this.cct,
-    required this.on,
-    this.onToggle,
-    this.active = false,
-  });
-  final int brightness, cct;
-  final bool on, active;
-  final VoidCallback? onToggle;
-  @override
-  Widget build(BuildContext context) {
-    final color = Color.lerp(
-      DeskTokens.spectrum.first,
-      DeskTokens.spectrum.last,
-      (cct - 2700) / 2300,
-    )!;
-    final h = math.min(
-      255.0,
-      math.max(170.0, MediaQuery.sizeOf(context).height * .29),
-    );
-    return Center(
-      child: SizedBox.square(
-        dimension: h,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              colors: [
-                color.withValues(alpha: on ? .48 : .14),
-                color.withValues(alpha: 0),
+      child: PopScope(
+        canPop: !c.busy && tab == 0,
+        onPopInvokedWithResult: (popped, result) {
+          if (!popped && !c.busy) _go(0);
+        },
+        child: Scaffold(
+          appBar: _bar(context, title, actions: actions),
+          body: switch (tab) {
+            0 when d == null => _Welcome(c, onAdd: _add, onDemo: _demo),
+            0 => _LightPage(c, switchLamp: _chooseLamp, details: _details),
+            1 => _Devices(c, onRemove: _remove, onAdd: _add, details: _details),
+            _ when d != null => _content(DeviceSetting.firmware),
+            _ => _PageBody(
+              children: [
+                const Notice('请先连接灯具', '添加灯具后可查看运行版本，选择固件包并检查兼容性。'),
+                const SizedBox(height: 16),
+                DeskButton('添加灯具', onPressed: () => _go(1), primary: true),
               ],
             ),
+          },
+          bottomNavigationBar: ios
+              ? _iosTabs(context)
+              : NavigationBar(
+                  selectedIndex: tab,
+                  onDestinationSelected: _go,
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.lightbulb_outline_rounded),
+                      selectedIcon: Icon(Icons.lightbulb_rounded),
+                      label: '灯光',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.devices_rounded),
+                      label: '设备',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.system_update_alt_rounded),
+                      label: '升级',
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _iosTabs(BuildContext context) {
+    final theme = CupertinoTheme.of(context);
+    const fontSize = 11.0;
+    const lineHeight = 14 / fontSize;
+    final labelHeight =
+        MediaQuery.textScalerOf(context).scale(fontSize) * lineHeight;
+    final labelStyle = theme.textTheme.tabLabelTextStyle.copyWith(
+      fontSize: fontSize,
+      height: lineHeight,
+    );
+
+    // CupertinoTabBar centers the icon above the label and reserves 4 pt
+    // below it. Keep 10 pt above the icon and 4 pt between icon and label.
+    const top = 10.0;
+    const gap = 4.0;
+    const iconSize = 24.0;
+    Widget icon(IconData data) => Padding(
+      padding: const EdgeInsets.only(top: top - gap),
+      child: Icon(data),
+    );
+    BottomNavigationBarItem item(
+      String label,
+      IconData normal,
+      IconData active,
+    ) => BottomNavigationBarItem(
+      label: label,
+      icon: icon(normal),
+      activeIcon: icon(active),
+    );
+    return ColoredBox(
+      color: _t.surface,
+      child: SafeArea(
+        top: false,
+        bottom: false, // CupertinoTabBar already includes the home indicator.
+        child: CupertinoTheme(
+          data: theme.copyWith(
+            textTheme: theme.textTheme.copyWith(tabLabelTextStyle: labelStyle),
           ),
-          child: Center(
-            child: SizedBox.square(
-              dimension: h * .69,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox.expand(
-                    child: CircularProgressIndicator(
-                      value: 1,
-                      strokeWidth: 6,
-                      color: _t.strong,
-                    ),
-                  ),
-                  SizedBox.expand(
-                    child: CircularProgressIndicator(
-                      value: brightness / 100,
-                      strokeWidth: 6,
-                      strokeCap: StrokeCap.round,
-                      color: color,
-                    ),
-                  ),
-                  if (onToggle == null)
-                    LampIcon(size: 62, color: color)
-                  else
-                    IconButton.filled(
-                      tooltip: on ? '关灯' : '开灯',
-                      iconSize: 40,
-                      padding: const EdgeInsets.all(22),
-                      style: IconButton.styleFrom(
-                        backgroundColor: on ? color : _t.control,
-                        foregroundColor: on ? _t.canvas : _t.text,
-                      ),
-                      onPressed: active ? onToggle : null,
-                      icon: const Icon(Icons.power_settings_new_rounded),
-                    ),
-                ],
+          child: CupertinoTabBar(
+            currentIndex: tab,
+            onTap: _go,
+            height: top + iconSize + gap + labelHeight + 4,
+            iconSize: iconSize,
+            activeColor: _t.accent,
+            inactiveColor: _t.muted,
+            backgroundColor: _t.surface,
+            items: [
+              item(
+                '灯光',
+                CupertinoIcons.lightbulb,
+                CupertinoIcons.lightbulb_fill,
               ),
-            ),
+              item(
+                '设备',
+                CupertinoIcons.rectangle_stack,
+                CupertinoIcons.rectangle_stack_fill,
+              ),
+              item(
+                '升级',
+                CupertinoIcons.arrow_down_circle,
+                CupertinoIcons.arrow_down_circle_fill,
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+
+  Future<void> _demo() => c.updatePreferences(c.preferences.mode, true);
 }
 
-class _LanDialog extends StatefulWidget {
-  const _LanDialog(this.controller);
-  final LampController controller;
-  @override
-  State<_LanDialog> createState() => _LanDialogState();
+PreferredSizeWidget _bar(
+  BuildContext context,
+  String title, {
+  List<Widget> actions = const [],
+}) {
+  if (isCupertinoLayout(context)) {
+    return CupertinoNavigationBar(
+      backgroundColor: _t.canvas,
+      border: null,
+      middle: Text(title),
+      trailing: actions.isEmpty
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: actions),
+    );
+  }
+  return AppBar(title: Text(title), actions: actions);
 }
 
-class _LanDialogState extends State<_LanDialog> {
-  final input = TextEditingController();
-  List<SavedLamp> found = [];
-  String? error;
-  bool scanning = true, busy = false;
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_scan());
+Widget _iconButton(
+  BuildContext context,
+  String label,
+  IconData icon,
+  VoidCallback? onTap,
+) {
+  if (isCupertinoLayout(context)) {
+    return Tooltip(
+      message: label,
+      child: CupertinoButton(
+        padding: EdgeInsets.zero,
+        onPressed: onTap,
+        child: Icon(icon),
+      ),
+    );
   }
+  return IconButton(tooltip: label, onPressed: onTap, icon: Icon(icon));
+}
 
-  Future<void> _scan() async {
-    try {
-      found = await widget.controller.discoverLan();
-    } catch (_) {
-      error = '未能自动发现，请输入主机名或 IP 地址';
-    }
-    if (mounted) setState(() => scanning = false);
-  }
-
-  Future<void> _add() async {
-    if (input.text.trim().isEmpty || busy) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    final d = await widget.controller.identify(input.text.trim());
-    if (!mounted) {
-      if (d != null && !widget.controller.devices.contains(d)) {
-        d.session?.close();
-      }
-      return;
-    }
-    if (d != null) {
-      Navigator.pop(context, d);
-      return;
-    }
-    setState(() {
-      busy = false;
-      error = widget.controller.error;
-    });
-  }
-
-  @override
-  void dispose() {
-    input.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('添加局域网灯具'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (scanning) const LinearProgressIndicator(),
-          for (final d in found)
-            ListTile(
-              title: Text(d.name),
-              subtitle: Text(d.address),
-              onTap: busy
-                  ? null
-                  : () {
-                      input.text = d.address;
-                    },
+Future<T?> _choose<T>(
+  BuildContext context,
+  String title,
+  List<(T, String, String)> choices, {
+  T? selected,
+}) {
+  if (isCupertinoLayout(context)) {
+    return showCupertinoModalPopup<T>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(title),
+        actions: [
+          for (final (key, label, detail) in choices)
+            CupertinoActionSheetAction(
+              isDefaultAction: key == selected,
+              onPressed: () => Navigator.pop(ctx, key),
+              child: Column(children: [Text(label), Caption(detail)]),
             ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: input,
-            enabled: !busy,
-            onSubmitted: (_) => _add(),
-            autocorrect: false,
-            decoration: const InputDecoration(labelText: '主机名或 IP 地址'),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (ctx) => SafeArea(
+      top: false,
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+        children: [
+          ListTile(
+            title: Text(title, style: _t.type(20, weight: FontWeight.w600)),
           ),
-          if (error != null) Text(error!),
+          for (final (key, label, detail) in choices)
+            ListTile(
+              selected: key == selected,
+              title: Text(label),
+              subtitle: Text(detail),
+              trailing: key == selected
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () => Navigator.pop(ctx, key),
+            ),
         ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: busy ? null : () => Navigator.pop(context),
-        child: const Text('取消'),
+  );
+}
+
+class _OperationError extends StatefulWidget {
+  const _OperationError(this.message, {required super.key});
+  final String message;
+
+  @override
+  State<_OperationError> createState() => _OperationErrorState();
+}
+
+class _OperationErrorState extends State<_OperationError> {
+  @override
+  void initState() {
+    super.initState();
+    // Reveal a new error once. Polls must not interrupt a user's next edit.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      Scrollable.ensureVisible(
+        context,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Notice('操作提示', widget.message, tone: Tone.error),
+  );
+}
+
+class _PageBody extends StatelessWidget {
+  const _PageBody({super.key, required this.children, this.centered = false});
+  final List<Widget> children;
+  final bool centered;
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: LayoutBuilder(
+          builder: (_, size) => SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: size.maxWidth - 32,
+                minHeight: math.max(0, size.maxHeight - 36),
+              ),
+              child: Column(
+                mainAxisAlignment: centered
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+          ),
+        ),
       ),
-      FilledButton(onPressed: busy ? null : _add, child: const Text('连接')),
-    ],
+    ),
+  );
+}
+
+class _AddActions extends StatelessWidget {
+  const _AddActions(this.c, this.onAdd);
+  final LampController c;
+  final ValueChanged<LinkMode> onAdd;
+  @override
+  Widget build(BuildContext context) {
+    final mode = c.preferences.mode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (mode != LinkMode.lan)
+          DeskButton(
+            '扫描蓝牙灯具',
+            primary: true,
+            icon: const Icon(Icons.bluetooth_searching_rounded, size: 21),
+            onPressed: c.busy ? null : () => onAdd(LinkMode.ble),
+          ),
+        if (mode == LinkMode.automatic) const SizedBox(height: 12),
+        if (mode != LinkMode.ble)
+          DeskButton(
+            '添加局域网灯具',
+            primary: mode == LinkMode.lan,
+            icon: Icon(
+              isCupertinoLayout(context)
+                  ? CupertinoIcons.wifi
+                  : Icons.wifi_rounded,
+              size: 21,
+            ),
+            onPressed: c.busy ? null : () => onAdd(LinkMode.lan),
+          ),
+      ],
+    );
+  }
+}
+
+typedef _Details = void Function([DeviceSetting? section]);
+
+class _Devices extends StatelessWidget {
+  const _Devices(
+    this.c, {
+    required this.onRemove,
+    required this.onAdd,
+    required this.details,
+  });
+  final LampController c;
+  final ValueChanged<DesktopLamp> onRemove;
+  final ValueChanged<LinkMode> onAdd;
+  final _Details details;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = c.current;
+    final ios = isCupertinoLayout(context);
+    final lamps = c.visibleLamps;
+    Widget row(String label, IconData icon, [DeviceSetting? section]) =>
+        ListTile(
+          enabled: !c.busy,
+          leading: Icon(icon, color: _t.accent),
+          title: Text(label),
+          trailing: Icon(
+            ios ? CupertinoIcons.chevron_right : Icons.chevron_right_rounded,
+            size: ios ? 18 : 24,
+          ),
+          onTap: () => details(section),
+        );
+    return _PageBody(
+      children: [
+        if (lamps.isEmpty) ...[
+          const Notice('还没有灯具', '通过蓝牙配对，或在同一 Wi-Fi 网络下添加灯具。'),
+          const SizedBox(height: 20),
+        ],
+        for (final lamp in lamps)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              color: lamp == d ? _t.accentSoft : _t.surface,
+              child: ListTile(
+                enabled: !c.busy,
+                selected: lamp == d,
+                leading: lamp == d
+                    ? const Icon(Icons.check_circle_rounded)
+                    : const LampIcon(size: 24),
+                title: Text(lamp.name),
+                subtitle: lampListStatus(c, lamp),
+                trailing: lamp.demo
+                    ? null
+                    : _iconButton(
+                        context,
+                        '移除连接',
+                        ios
+                            ? CupertinoIcons.minus_circle
+                            : Icons.remove_circle_outline,
+                        c.busy ? null : () => onRemove(lamp),
+                      ),
+                onTap: () => c.select(lamp),
+              ),
+            ),
+          ),
+        if (d != null) ...[
+          if (c.error != null) Notice('操作提示', c.error!, tone: Tone.error),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+            child: Text(
+              '设备设置',
+              style: _t.type(15, color: _t.secondary, weight: FontWeight.w500),
+            ),
+          ),
+          Material(
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            color: _t.surface,
+            child: Column(
+              children: [
+                row(
+                  '设备概览',
+                  ios ? CupertinoIcons.info_circle : Icons.info_outline_rounded,
+                ),
+                const Divider(height: 1, indent: 56),
+                for (final section in DeviceSetting.values)
+                  row(section.label, switch (section) {
+                    DeviceSetting.general =>
+                      ios ? CupertinoIcons.gear : Icons.tune_rounded,
+                    DeviceSetting.network =>
+                      ios ? CupertinoIcons.wifi : Icons.wifi_rounded,
+                    DeviceSetting.bluetooth => Icons.bluetooth_rounded,
+                    DeviceSetting.power =>
+                      ios ? CupertinoIcons.bolt : Icons.bolt_rounded,
+                    DeviceSetting.homeKit =>
+                      ios ? CupertinoIcons.house : Icons.home_outlined,
+                    DeviceSetting.firmware =>
+                      ios
+                          ? CupertinoIcons.arrow_down_circle
+                          : Icons.system_update_alt_rounded,
+                  }, section),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+        if (!c.preferences.demo)
+          _AddActions(c, onAdd)
+        else
+          DeskButton(
+            '退出模拟设备',
+            onPressed: c.busy
+                ? null
+                : () => c.updatePreferences(c.preferences.mode, false),
+          ),
+      ],
+    );
+  }
+}
+
+class _Preferences extends StatelessWidget {
+  const _Preferences(this.c);
+  final LampController c;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: c,
+    builder: (context, _) {
+      final p = c.preferences;
+      final ios = isCupertinoLayout(context);
+      return Scaffold(
+        appBar: _bar(context, '本机设置'),
+        body: _PageBody(
+          children: [
+            Text('连接方式', style: _t.type(16, weight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            Material(
+              color: _t.surface,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final mode in LinkMode.values)
+                    ListTile(
+                      enabled: !c.busy,
+                      selected: mode == p.mode,
+                      title: Text(mode.label),
+                      trailing: mode == p.mode
+                          ? Icon(
+                              ios
+                                  ? CupertinoIcons.check_mark
+                                  : Icons.check_rounded,
+                            )
+                          : null,
+                      onTap: () => c.updatePreferences(mode, p.demo),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Caption('自动模式优先使用局域网。局域网不可用时，使用同一盏灯已配对的蓝牙连接，恢复后自动切回。'),
+            const SizedBox(height: 24),
+            SwitchListTile.adaptive(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              tileColor: _t.surface,
+              value: p.demo,
+              title: const Text('模拟设备'),
+              subtitle: const Caption('体验控灯和设备管理，不连接实灯。'),
+              onChanged: c.busy
+                  ? null
+                  : (value) => c.updatePreferences(p.mode, value),
+            ),
+            if (c.error case final message?) ...[
+              const SizedBox(height: 16),
+              Notice('操作提示', message, tone: Tone.error),
+            ],
+          ],
+        ),
+      );
+    },
   );
 }

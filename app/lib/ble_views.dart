@@ -144,8 +144,14 @@ class _BlePickerState extends State<_BlePicker> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: connecting == null,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && step == BlePairingStep.waiting) _cancel();
+    },
     child: AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      scrollable: true,
+      insetPadding: isMobileLayout(context)
+          ? null
+          : const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
       title: Text(
         widget.pairWith?.isBle == true
             ? '重新配对蓝牙'
@@ -155,159 +161,94 @@ class _BlePickerState extends State<_BlePicker> {
       ),
       content: SizedBox(
         width: 388,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (cancelling)
-                const Text('正在取消配对请求…')
-              else if (step == BlePairingStep.waiting)
-                const Text('配对请求已送达。主灯三闪后，确认请求来自本机再操作。$_decisionHint')
-              else if (step == BlePairingStep.approved)
-                const Text('灯具已同意，正在建立加密连接。若系统弹窗请及时点「配对」。最多等待 30 秒，原配对窗口不会延长。')
-              else if (connecting != null)
-                const Text('正在连接并核对灯具身份…')
-              else if (widget.pairWith case final target? when target.isBle)
-                Text(
-                  '请在系统蓝牙设置中忽略「${target.name}」的旧配对。$blePairingWindowHint\n选择这盏灯，主灯三闪后按 SW2 中键确认。'
-                  '${target.macAddress == null ? "" : "\n灯具 MAC  ${target.macAddress}"}',
-                )
-              else if (widget.pairWith case final target?)
-                Text('正在查找「${target.name}」· ${target.macAddress}。请只在这盏灯上确认配对。')
-              else
-                const Text(
-                  '首次配对无需输入配对码。$blePairingWindowHint\n点选目标灯具发起请求，等待 App 提示后再操作 SW2。',
-                ),
-              const SizedBox(height: 14),
-              if (scanning) ...[
-                const LinearProgressIndicator(),
-                const SizedBox(height: 10),
-                const Text('正在扫描玄晖灯具…'),
-              ] else if (devices.isEmpty && error == null)
-                const Text('未发现灯具。请检查蓝牙权限、配对窗口和空闲连接数。'),
-              for (final d in devices)
-                if (connecting == null || connecting == d.id)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    enabled: connecting == null,
-                    leading: const Icon(Icons.bluetooth_rounded),
-                    title: Text(d.name),
-                    subtitle: Text(
-                      d.id,
-                      style: _t.type(11, mono: true, color: _t.muted),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (cancelling)
+              const Text('正在取消配对请求…')
+            else if (step == BlePairingStep.waiting)
+              const Text('配对请求已送达。主灯三闪后，确认请求来自本机再操作。$_decisionHint')
+            else if (step == BlePairingStep.approved)
+              const Text('灯具已同意，正在建立加密连接。若系统弹窗请及时点「配对」。最多等待 30 秒，原配对窗口不会延长。')
+            else if (connecting != null)
+              const Text('正在连接并核对灯具身份…')
+            else if (widget.pairWith case final target? when target.isBle)
+              Text(
+                '请在系统蓝牙设置中忽略「${target.name}」的旧配对。$blePairingWindowHint\n选择这盏灯，主灯三闪后按 SW2 中键确认。'
+                '${target.macAddress == null ? "" : "\n灯具 MAC  ${target.macAddress}"}',
+              )
+            else if (widget.pairWith case final target?)
+              Text('正在查找「${target.name}」· ${target.macAddress}。请只在这盏灯上确认配对。')
+            else
+              const Text(
+                '首次配对无需输入配对码。$blePairingWindowHint\n点选目标灯具发起请求，等待 App 提示后再操作 SW2。',
+              ),
+            const SizedBox(height: 14),
+            if (scanning) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 10),
+              const Text('正在扫描玄晖灯具…'),
+            ] else if (devices.isEmpty && error == null)
+              const Text('未发现灯具。请检查蓝牙权限、配对窗口和空闲连接数。'),
+            for (final d in devices)
+              if (connecting == null || connecting == d.id)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  enabled: connecting == null,
+                  leading: const Icon(Icons.bluetooth_rounded),
+                  title: Text(d.name),
+                  subtitle: Text(
+                    d.id,
+                    style: _t.type(
+                      isMobileLayout(context) ? 13 : 11,
+                      mono: true,
+                      color: _t.muted,
                     ),
-                    trailing: connecting == d.id
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.chevron_right),
-                    onTap: () => _connect(d),
                   ),
-              if (error != null)
-                Text(
-                  error!,
-                  style: _t.type(13, color: _t.tone(Tone.error).foreground),
+                  trailing: connecting == d.id
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.chevron_right),
+                  onTap: () => _connect(d),
                 ),
-            ],
-          ),
+            if (error != null)
+              Text(
+                error!,
+                style: _t.type(
+                  isMobileLayout(context) ? 15 : 13,
+                  color: _t.tone(Tone.error).foreground,
+                ),
+              ),
+          ],
         ),
       ),
       actions: [
-        TextButton(
+        DeskButton(
+          '取消',
+          quiet: true,
           onPressed:
               connecting == null ||
                   (step == BlePairingStep.waiting && !cancelling)
               ? _cancel
               : null,
-          child: const Text('取消'),
         ),
-        TextButton(
+        DeskButton(
+          '重新扫描',
+          quiet: true,
+          accent: true,
           onPressed: scanning || connecting != null ? null : _scan,
-          child: const Text('重新扫描'),
         ),
       ],
     ),
   );
 }
 
-class BleOverview extends StatelessWidget {
-  const BleOverview(this.controller, {super.key});
-  final LampController controller;
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final s = c.bleStatus;
-    return DeskCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.bluetooth_rounded,
-                size: 22,
-                color: Color(0xff84b7ff),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  c.current?.name ?? '玄晖',
-                  style: _t.type(16, weight: FontWeight.w600),
-                ),
-              ),
-              DeskStatus(
-                c.linkLabel,
-                tone: c.connected ? Tone.success : Tone.warning,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            c.current?.bleId ?? '',
-            style: _t.type(12, color: _t.secondary, mono: true),
-          ),
-          const Divider(height: 26),
-          if (c.connected) ...[
-            Text(
-              '${c.lamp?.on == true ? '开启' : '关闭'} · ${c.brightness}% · ${c.cct} K',
-              style: _t.type(16),
-            ),
-            const SizedBox(height: 6),
-            if (s != null)
-              Text(
-                '${s.dev ? '空载开发板' : '灯具'} · ota_${s.slot} · ${s.valid ? '已确认' : '未确认'}',
-                style: _t.type(13, color: _t.secondary),
-              ),
-            if (c.bleVersion != null)
-              Text(
-                '固件 ${c.bleVersion}',
-                style: _t.type(13, color: _t.secondary),
-              ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            c.lightMessage,
-            style: _t.type(
-              13,
-              color: c.error != null
-                  ? _t.tone(Tone.error).foreground
-                  : _t.secondary,
-            ),
-          ),
-          const SizedBox(height: 12),
-          BleConnectionActions(c, height: 38),
-        ],
-      ),
-    );
-  }
-}
-
 class BleConnectionActions extends StatelessWidget {
-  const BleConnectionActions(this.controller, {super.key, this.height = 30});
+  const BleConnectionActions(this.controller, {super.key});
   final LampController controller;
-  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -320,11 +261,7 @@ class BleConnectionActions extends StatelessWidget {
         if (!c.connected &&
             !c.autoReconnectPaused &&
             c.current?.bleBondLost != true)
-          DeskButton(
-            '暂停自动重连',
-            height: height,
-            onPressed: c.busy ? null : c.disconnectBle,
-          ),
+          DeskButton('暂停自动重连', onPressed: c.busy ? null : c.disconnectBle),
         DeskButton(
           c.connected
               ? '断开蓝牙'
@@ -332,7 +269,6 @@ class BleConnectionActions extends StatelessWidget {
               ? '重新验证'
               : '重新连接',
           primary: !c.connected && c.current?.bleBondLost != true,
-          height: height,
           onPressed: c.busy || c.reconnecting
               ? null
               : c.connected
@@ -343,7 +279,6 @@ class BleConnectionActions extends StatelessWidget {
           DeskButton(
             '重新配对',
             primary: c.current?.bleBondLost == true,
-            height: height,
             onPressed: c.busy || c.reconnecting
                 ? null
                 : () => showBlePicker(context, c, pairWith: c.current!),
@@ -407,6 +342,8 @@ class _ClientNoteDialogState extends State<_ClientNoteDialog> {
               initialValue: widget.client.note,
               autofocus: true,
               enabled: !saving,
+              autocorrect: false,
+              textInputAction: TextInputAction.done,
               decoration: InputDecoration(
                 hintText: '例如，书房电脑',
                 errorMaxLines: 3,
@@ -426,9 +363,10 @@ class _ClientNoteDialogState extends State<_ClientNoteDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        DeskButton(
+          '取消',
+          quiet: true,
           onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
         ),
         DeskButton(
           saving ? '保存中…' : '保存备注',
@@ -441,9 +379,8 @@ class _ClientNoteDialogState extends State<_ClientNoteDialog> {
 }
 
 class PairingCard extends StatefulWidget {
-  const PairingCard(this.controller, {super.key, this.connection});
-  // Desktop places the connection switch and client list on a dedicated page.
-  final Widget? connection;
+  const PairingCard(this.controller, {super.key, required this.connection});
+  final Widget connection;
   final LampController controller;
   @override
   State<PairingCard> createState() => _PairingCardState();
@@ -460,7 +397,6 @@ class _PairingCardState extends State<PairingCard> {
   DateTime? expires;
   DesktopLamp? device;
   bool initialRead = true;
-  bool get desktop => widget.connection != null;
 
   @override
   void initState() {
@@ -470,8 +406,7 @@ class _PairingCardState extends State<PairingCard> {
   }
 
   void _scheduleInitialRead() {
-    if (!desktop ||
-        !initialRead ||
+    if (!initialRead ||
         widget.controller.busy ||
         !widget.controller.adminAvailable) {
       return;
@@ -517,9 +452,7 @@ class _PairingCardState extends State<PairingCard> {
           ? remaining.clamp(0, 180)
           : 0;
       final securing = result?['securing'] == true;
-      if (!securing &&
-          left == 0 &&
-          !(desktop && result?['pair_mode'] == true)) {
+      if (!securing && left == 0 && result?['pair_mode'] != true) {
         return;
       }
       expires = DateTime.now().add(Duration(seconds: left));
@@ -536,11 +469,7 @@ class _PairingCardState extends State<PairingCard> {
           });
         }
         // The lamp can accept, reject or close the window with its buttons.
-        if (securing || desktop) {
-          if (t.tick.isEven || (!securing && left == 0)) _read();
-        } else if (left == 0) {
-          t.cancel();
-        }
+        if (t.tick.isEven || (!securing && left == 0)) _read();
       });
     });
     return result != null && target == device && c.adminAvailable;
@@ -551,35 +480,21 @@ class _PairingCardState extends State<PairingCard> {
     final turnOff = target?.light?.on == true;
     final twoConnections = status?['connections'] == 2;
     if (turnOff || twoConnections) {
-      final yes = await showDialog<bool>(
-        context: context,
-        useRootNavigator: false,
-        builder: (ctx) => AlertDialog(
-          title: Text(turnOff ? '关灯并启动配对？' : '启动蓝牙配对？'),
-          content: Text(
-            [
-              if (turnOff) '灯具将关闭照明并显示配对提示。配对结束后保持关灯。',
-              if (twoConnections) '为给新设备预留连接，较早连接的设备将暂时断开，已有绑定会保留。',
-            ].join('\n'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(turnOff ? '关灯并启动配对' : '继续配对'),
-            ),
-          ],
-        ),
+      final yes = await confirmDeviceAction(
+        context,
+        title: turnOff ? '关灯并启动配对？' : '启动蓝牙配对？',
+        detail: [
+          if (turnOff) '灯具将关闭照明并显示配对提示。配对结束后保持关灯。',
+          if (twoConnections) '为给新设备预留连接，较早连接的设备将暂时断开，已有绑定会保留。',
+        ].join('\n'),
+        action: turnOff ? '关灯并启动配对' : '继续配对',
       );
-      if (!mounted || target != device || yes != true) return false;
+      if (!mounted || target != device || !yes) return false;
     }
     return _read({'pair': true}, turnOff);
   }
 
-  Future<void> _pairThisComputer() async {
+  Future<void> _pairThisDevice() async {
     final c = widget.controller;
     final target = device!;
     if (target.isBle || !c.canPairOtherRoute(target)) return;
@@ -655,10 +570,14 @@ class _PairingCardState extends State<PairingCard> {
     );
   }
 
-  Widget _bluetoothPage(bool blocked) {
+  @override
+  Widget build(BuildContext context) {
+    final blocked =
+        loading || widget.controller.busy || !widget.controller.adminAvailable;
+    final mobile = isMobileLayout(context);
     final info = status;
     final securing = info?['securing'] == true;
-    final active = info?['pair_mode'] == true || securing;
+    final active = info?['pair_mode'] == true || securing || left > 0;
     final remote = info?['remote_pairing'] == true;
     final damaged = info?['incomplete_bonds'] == true;
     final full = info?['bonds'] == 5;
@@ -689,7 +608,7 @@ class _PairingCardState extends State<PairingCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              widget.connection!,
+              widget.connection,
               if (device!.status['ble_enabled'] is bool)
                 const Divider(height: 24),
               if (device!.isBle && c.connected) ...[
@@ -704,17 +623,19 @@ class _PairingCardState extends State<PairingCard> {
                       : active
                       ? '在本机连接「${broadcast ?? device!.name}」，请在目标灯具上按 SW2 确认。'
                       : '自动开启配对窗口并查找这盏灯。主灯三闪后，按 SW2 中键确认。',
-                  onPair: blocked || !quickReady ? null : _pairThisComputer,
+                  onPair: blocked || !quickReady ? null : _pairThisDevice,
                 ),
                 const Divider(height: 24),
               ] else if (saved != null && c.connected && !device!.demo) ...[
                 if (c.confirmsLocalBond(saved, info)) ...[
                   const DeskStatus('本机已配对', tone: Tone.success),
                   if (saved.paused)
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
                       children: [
-                        const Expanded(child: Caption('本机已暂停这盏灯的蓝牙自动重连。')),
-                        const SizedBox(width: 8),
+                        const Caption('本机已暂停这盏灯的蓝牙自动重连。'),
                         DeskButton(
                           '恢复自动重连',
                           onPressed: blocked
@@ -724,19 +645,19 @@ class _PairingCardState extends State<PairingCard> {
                       ],
                     ),
                 ] else
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const DeskStatus('配对状态待确认', tone: Tone.warning),
-                            if (c.preferences.mode == LinkMode.lan)
-                              const Caption('请在本机设置中切换至自动模式后验证蓝牙。')
-                            else if (saved.blePeerId == null)
-                              const Caption('通过已有蓝牙连接验证本机身份，无需开启配对窗口。'),
-                          ],
-                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const DeskStatus('配对状态待确认', tone: Tone.warning),
+                          if (c.preferences.mode == LinkMode.lan)
+                            const Caption('请在本机设置中切换至自动模式后验证蓝牙。')
+                          else if (saved.blePeerId == null)
+                            const Caption('通过已有蓝牙连接验证本机身份，无需开启配对窗口。'),
+                        ],
                       ),
                       DeskButton(
                         '重新验证',
@@ -766,7 +687,10 @@ class _PairingCardState extends State<PairingCard> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  Text('蓝牙配对', style: _t.type(15, weight: FontWeight.w700)),
+                  Text(
+                    '蓝牙配对',
+                    style: _t.type(mobile ? 17 : 15, weight: FontWeight.w700),
+                  ),
                   if (active)
                     DeskButton(
                       '停止配对',
@@ -787,16 +711,17 @@ class _PairingCardState extends State<PairingCard> {
                 ],
               ),
               const SizedBox(height: 6),
+              if (mobile && ready && !active) const Caption('配对窗口已关闭'),
               if (info == null)
                 Caption(
                   loading || initialRead ? '正在读取蓝牙状态…' : '未获取到蓝牙状态，请刷新重试。',
                 )
               else if (securing)
-                const DeskStatus('已同意，正在完成加密绑定，最多 30 秒', tone: Tone.info)
+                const Caption('已同意，正在完成加密绑定，最多 30 秒。')
               else if (active) ...[
                 Text(
                   "${info['pending'] == true ? '等待灯具确认' : '配对窗口已开启'} · 剩余 $left 秒",
-                  style: _t.type(13, color: _t.accent),
+                  style: _t.type(mobile ? 15 : 13, color: _t.accent),
                 ),
                 Caption(
                   '在新设备上选择「${broadcast ?? device!.name}」。主灯三闪后，请核对请求。$_decisionHint',
@@ -811,17 +736,30 @@ class _PairingCardState extends State<PairingCard> {
                       ? '已绑定 5 台设备。请先删除一台，再启动配对。'
                       : '已绑定 5 台设备。请先解除配对，再添加新设备。',
                 )
-              else if (remote) ...[
+              else if (remote)
                 Caption(
                   '启动后，请在 3 分钟内用其他手机或电脑连接「${broadcast ?? device!.name}」。主灯三闪后，按 SW2 中键确认。',
-                ),
-                if (info['connections'] == 2)
-                  const Caption('启动时会暂时断开较早连接的一台设备，为新设备预留名额。'),
-              ] else ...[
+                )
+              else ...[
                 if (info['physical_pairing'] == true)
                   const Caption(blePairingWindowHint),
                 const Caption('更新灯具固件后，可在此启动配对和逐台删除设备。'),
               ],
+              if (ready && !active && !full && !damaged) ...[
+                if (info['pairing_slot'] == true)
+                  const Caption(
+                    '配对期间为新设备临时预留一个名额。已有两台连接时，开启窗口会断开较早连接的一台。退出后恢复双连接。',
+                  )
+                else if (info['connections'] == 2)
+                  const Caption('已有两台设备连接，请先断开其中一台。'),
+              ],
+              if (ready &&
+                  !active &&
+                  (damaged || full) &&
+                  info['local_bond_clear'] == true)
+                const Caption(
+                  '若无法从局域网解除全部配对，可在配对窗口内将 SW2 向远离 Type-C 口的一侧拨住 6 秒，松开半秒，10 秒内再向同侧拨住 2 秒。将清除所有蓝牙绑定，保留其他设置。',
+                ),
             ],
           ),
         ),
@@ -842,7 +780,10 @@ class _PairingCardState extends State<PairingCard> {
                     children: [
                       Text(
                         '已配对设备',
-                        style: _t.type(15, weight: FontWeight.w700),
+                        style: _t.type(
+                          mobile ? 17 : 15,
+                          weight: FontWeight.w700,
+                        ),
                       ),
                       if (info != null)
                         Text(
@@ -932,6 +873,7 @@ class _PairingCardState extends State<PairingCard> {
           ),
       ],
     );
+    final mobile = isMobileLayout(context);
     final details = Row(
       children: [
         Icon(
@@ -944,22 +886,21 @@ class _PairingCardState extends State<PairingCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Flexible(
-                    child: Tooltip(
-                      message: client.note.isNotEmpty && client.name.isNotEmpty
-                          ? '$name\n系统名称  ${client.name}'
-                          : name,
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _t.type(13, weight: FontWeight.w600),
-                      ),
+                  Tooltip(
+                    message: client.note.isNotEmpty && client.name.isNotEmpty
+                        ? '$name\n系统名称  ${client.name}'
+                        : name,
+                    child: Text(
+                      name,
+                      maxLines: mobile ? null : 1,
+                      overflow: mobile ? null : TextOverflow.ellipsis,
+                      style: _t.type(mobile ? 16 : 13, weight: FontWeight.w600),
                     ),
                   ),
-                  const SizedBox(width: 10),
                   DeskStatus(
                     online ? '已连接' : '未连接',
                     tone: online ? Tone.success : Tone.neutral,
@@ -973,7 +914,11 @@ class _PairingCardState extends State<PairingCard> {
                 children: [
                   Text(
                     client.address,
-                    style: _t.type(11, mono: true, color: _t.muted),
+                    style: _t.type(
+                      mobile ? 13 : 11,
+                      mono: true,
+                      color: _t.muted,
+                    ),
                   ),
                   Caption(client.addressType),
                 ],
@@ -1007,29 +952,16 @@ class _PairingCardState extends State<PairingCard> {
   Future<void> _clear([PairedClient? client]) async {
     final id = client?.id;
     final target = device;
-    final yes = await showDialog<bool>(
-      context: context,
-      useRootNavigator: false,
-      builder: (ctx) => AlertDialog(
-        title: Text(id == null ? '解除全部蓝牙配对？' : '删除已配对设备？'),
-        content: Text(
-          id == null
-              ? '将断开所有蓝牙连接。再次配对前，请在各客户端的系统设置中忽略旧设备。'
-              : '将解除「${client!.displayName}」${client.address}（${client.addressType}）与灯具的配对，删除名称和备注，并断开连接。再次配对前，请在该设备的系统蓝牙设置中忽略这盏灯。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(id == null ? '解除全部' : '确认删除'),
-          ),
-        ],
-      ),
+    final yes = await confirmDeviceAction(
+      context,
+      title: id == null ? '解除全部蓝牙配对？' : '删除已配对设备？',
+      detail: id == null
+          ? '将断开所有蓝牙连接。再次配对前，请在各客户端的系统设置中忽略旧设备。'
+          : '将解除「${client!.displayName}」${client.address}（${client.addressType}）与灯具的配对，删除名称和备注，并断开连接。再次配对前，请在该设备的系统蓝牙设置中忽略这盏灯。',
+      action: id == null ? '解除全部' : '确认删除',
+      destructive: true,
     );
-    if (mounted && target == device && yes == true) {
+    if (mounted && target == device && yes) {
       await _read({
         if (id == null) 'clear': true else 'remove': id,
         'confirm': true,
@@ -1041,95 +973,5 @@ class _PairingCardState extends State<PairingCard> {
   void dispose() {
     timer?.cancel();
     super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.controller;
-    final blocked = loading || c.busy || !c.adminAvailable;
-    if (desktop) return _bluetoothPage(blocked);
-    return DeskCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '蓝牙配对',
-                  style: _t.type(16, weight: FontWeight.w600),
-                ),
-              ),
-              TextButton(
-                onPressed: blocked ? null : () => _read(),
-                child: Text(status == null ? '查看状态' : '刷新'),
-              ),
-            ],
-          ),
-          if (status != null)
-            Text(
-              '${device?.pairingStatus?['name'] ?? status!['name']} · ${status!['connections']}/2 已连接 · ${status!['bonds']}/5 已绑定',
-            ),
-          if (status?['securing'] == true)
-            const Caption('已同意，正在完成加密绑定。请在原时限内完成系统配对，最多 30 秒。')
-          else if (status?['local_bond_clear'] == true &&
-              (status?['bonds'] == 5 || status?['incomplete_bonds'] == true))
-            Caption(
-              '${status?['incomplete_bonds'] == true ? '蓝牙绑定记录不完整。' : '已绑定 5 台设备。'}'
-              '若无法从局域网解除全部配对，可在配对窗口内将 SW2 向远离 Type-C 口的一侧拨住 6 秒，松开半秒，10 秒内再向同侧拨住 2 秒。将清除所有蓝牙绑定，保留其他设置。',
-            )
-          else if (status?['bonds'] == 5)
-            const Caption(
-              '已绑定 5 台设备。添加新设备前，请通过局域网登录并选择「解除全部配对」，再到各客户端的系统蓝牙设置中忽略旧设备。',
-            )
-          else if (status != null && status?['physical_pairing'] != true)
-            const Caption('旧版固件请按原设备说明在灯具控制台开启配对。')
-          else ...[
-            if (status?['pairing_slot'] == true)
-              const Caption('配对期间为新设备临时预留一个名额。已有两台连接时，开启窗口会断开较早连接的一台。退出后恢复双连接。')
-            else if (status?['connections'] == 2 && status?['pending'] != true)
-              const Caption('已有两台设备连接，请先断开其中一台。'),
-            const Caption(blePairingWindowHint),
-            const Caption('在新客户端点选灯具。主灯三闪后，确认请求来自该设备再操作。$_decisionHint'),
-          ],
-          if (left > 0)
-            Text(
-              "${status?['pending'] == true ? '等待灯具确认' : '配对窗口已开启'} · 剩余 $left 秒",
-              style: _t.type(14, color: _t.accent),
-            )
-          else if (status != null && status?['securing'] != true)
-            const Caption('配对窗口已关闭'),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            children: [
-              if (left > 0 || status?['securing'] == true)
-                DeskButton(
-                  '停止配对',
-                  height: 38,
-                  onPressed: blocked ? null : () => _read({'pair': false}),
-                ),
-              if (!c.usingBle &&
-                  status?['securing'] != true &&
-                  ((status?['bonds'] ?? 0) > 0 ||
-                      status?['incomplete_bonds'] == true))
-                DeskButton(
-                  '解除全部配对',
-                  height: 38,
-                  danger: true,
-                  quiet: true,
-                  onPressed: blocked ? null : _clear,
-                ),
-            ],
-          ),
-          if (c.error != null)
-            Text(
-              c.error!,
-              style: _t.type(12, color: _t.tone(Tone.error).foreground),
-            ),
-        ],
-      ),
-    );
   }
 }

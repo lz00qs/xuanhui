@@ -1,9 +1,27 @@
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart';
 // Keep compatibility with Flutter releases bundling Material.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 enum Tone { info, success, warning, error, neutral }
+
+// The same pages also appear in compact desktop windows, so screen width
+// alone cannot determine whether to use touch controls.
+class _MobileLayout extends ThemeExtension<_MobileLayout> {
+  const _MobileLayout();
+  @override
+  _MobileLayout copyWith() => this;
+  @override
+  _MobileLayout lerp(_MobileLayout? other, double t) => this;
+}
+
+bool isMobileLayout(BuildContext context) =>
+    Theme.of(context).extension<_MobileLayout>() != null;
+
+bool isCupertinoLayout(BuildContext context) =>
+    isMobileLayout(context) && Theme.of(context).platform == TargetPlatform.iOS;
 
 /// Shared dark palette for the desktop windows, dialogs and controls.
 class DeskTokens {
@@ -89,6 +107,67 @@ class DeskTokens {
         border: Border.all(color: stroke ?? border),
         borderRadius: BorderRadius.circular(radius),
       );
+
+  ThemeData mobileTheme() {
+    final base = theme();
+    final colors = base.colorScheme.copyWith(
+      secondaryContainer: accentSoft,
+      onSecondaryContainer: accent,
+      surfaceContainerLow: surface,
+    );
+    final input = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: strong),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      extensions: const [_MobileLayout()],
+      colorScheme: colors,
+      scaffoldBackgroundColor: canvas,
+      dividerColor: border,
+      visualDensity: VisualDensity.standard,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      cupertinoOverrideTheme: CupertinoThemeData(
+        brightness: Brightness.dark,
+        primaryColor: accent,
+        barBackgroundColor: surface,
+        scaffoldBackgroundColor: canvas,
+      ),
+      appBarTheme: AppBarThemeData(
+        backgroundColor: canvas,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: type(22, weight: FontWeight.w600),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: surface,
+        indicatorColor: accentSoft,
+        elevation: 0,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => type(
+            12,
+            color: states.contains(WidgetState.selected) ? accent : secondary,
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        titleTextStyle: type(20, weight: FontWeight.w600),
+        contentTextStyle: type(15, color: secondary),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: subtle,
+        labelStyle: type(15, color: secondary),
+        hintStyle: type(15, color: muted),
+        border: input,
+        enabledBorder: input,
+        focusedBorder: input.copyWith(
+          borderSide: BorderSide(color: accent, width: 2),
+        ),
+      ),
+    );
+  }
 
   ThemeData theme() {
     final scheme =
@@ -262,26 +341,55 @@ class DeskButton extends StatelessWidget {
         : accent
         ? t.accent
         : t.text;
+    final mobile = isMobileLayout(context);
+    final vertical = mobile ? 8.0 : 2.0;
     final content = Wrap(
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 5,
-      children: [?icon, Text(label)],
+      spacing: mobile ? 8 : 5,
+      runSpacing: mobile ? 6 : 0,
+      children: [
+        ?icon,
+        Text(label, textAlign: mobile ? TextAlign.center : null),
+      ],
     );
-    final labelStyle = t.type(12, weight: FontWeight.w500);
+    final labelStyle = t.type(mobile ? 15 : 12, weight: FontWeight.w500);
+    if (isCupertinoLayout(context)) {
+      return CupertinoButton(
+        color: primary
+            ? t.accent
+            : quiet
+            ? null
+            : t.control,
+        foregroundColor: primary ? t.onAccent : color,
+        onPressed: onPressed,
+        padding: EdgeInsets.symmetric(horizontal: quiet ? 6 : 12, vertical: 8),
+        child: DefaultTextStyle.merge(
+          style: labelStyle.copyWith(
+            color: onPressed == null
+                ? t.muted
+                : primary
+                ? t.onAccent
+                : color,
+          ),
+          child: content,
+        ),
+      );
+    }
+    final minimum = mobile ? const Size(48, 48) : Size(0, height);
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(mobile ? 24 : 6),
     );
     if (primary) {
       return FilledButton(
         onPressed: onPressed,
         style: FilledButton.styleFrom(
-          minimumSize: Size(0, height),
+          minimumSize: minimum,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.standard,
           shape: shape,
           textStyle: labelStyle,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: vertical),
           foregroundColor: t.onAccent,
           backgroundColor: t.accent,
         ),
@@ -292,13 +400,13 @@ class DeskButton extends StatelessWidget {
       return TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          minimumSize: Size(0, height),
+          minimumSize: minimum,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.standard,
           shape: shape,
           textStyle: labelStyle,
           foregroundColor: color,
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: EdgeInsets.symmetric(horizontal: 6, vertical: vertical),
         ),
         child: content,
       );
@@ -306,7 +414,7 @@ class DeskButton extends StatelessWidget {
     return OutlinedButton(
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
-        minimumSize: Size(0, height),
+        minimumSize: minimum,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.standard,
         shape: shape,
@@ -318,7 +426,7 @@ class DeskButton extends StatelessWidget {
             : accent
             ? t.accentSoft
             : t.control,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: vertical),
       ),
       child: content,
     );
@@ -340,12 +448,20 @@ class DeskBadge extends StatelessWidget {
     const t = DeskTokens();
     final palette = t.tone(tone);
     if (dot) return DeskStatus(text, tone: tone);
+    final mobile = isMobileLayout(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: EdgeInsets.symmetric(
+        horizontal: mobile ? 8 : 7,
+        vertical: mobile ? 4 : 2,
+      ),
       decoration: t.box(color: t.control, radius: 6),
       child: Text(
         text,
-        style: t.type(11, color: palette.foreground, weight: FontWeight.w500),
+        style: t.type(
+          mobile ? 13 : 11,
+          color: palette.foreground,
+          weight: FontWeight.w500,
+        ),
       ),
     );
   }
@@ -378,7 +494,10 @@ class DeskStatus extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: t.type(11, color: t.secondary),
+            style: t.type(
+              isMobileLayout(context) ? 14 : 11,
+              color: t.secondary,
+            ),
           ),
         ),
       ],
@@ -398,7 +517,10 @@ class DeskCard extends StatelessWidget {
   final Color? color;
   @override
   Widget build(BuildContext context) => Container(
-    decoration: const DeskTokens().box(color: color),
+    decoration: const DeskTokens().box(
+      color: color,
+      radius: isMobileLayout(context) ? 18 : 10,
+    ),
     padding: padding,
     child: child,
   );
@@ -420,28 +542,39 @@ class Notice extends StatelessWidget {
       Tone.success => Icons.check_circle_outline_rounded,
       _ => Icons.info_outline_rounded,
     };
+    final mobile = isMobileLayout(context);
+    final titleStyle = t.type(
+      mobile ? 15 : 13,
+      color: palette.foreground,
+      weight: FontWeight.w500,
+    );
+    final titleLine =
+        MediaQuery.textScalerOf(context).scale(titleStyle.fontSize!) *
+        titleStyle.height!;
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: t.box(radius: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: palette.foreground),
+          Padding(
+            padding: EdgeInsets.only(
+              top: mobile && titleLine > 16 ? (titleLine - 16) / 2 : 0,
+            ),
+            child: Icon(icon, size: 16, color: palette.foreground),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: t.type(
-                    13,
-                    color: palette.foreground,
-                    weight: FontWeight.w500,
-                  ),
-                ),
+                Text(title, style: titleStyle),
+                if (mobile && detail.isNotEmpty) const SizedBox(height: 4),
                 if (detail.isNotEmpty)
-                  Text(detail, style: t.type(12, color: t.secondary)),
+                  Text(
+                    detail,
+                    style: t.type(mobile ? 14 : 12, color: t.secondary),
+                  ),
               ],
             ),
           ),
@@ -457,7 +590,10 @@ class Caption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const t = DeskTokens();
-    return Text(text, style: t.type(11, color: t.muted));
+    return Text(
+      text,
+      style: t.type(isMobileLayout(context) ? 14 : 11, color: t.muted),
+    );
   }
 }
 
@@ -475,6 +611,15 @@ class DeskToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     const t = DeskTokens();
     final enabled = onChanged != null;
+    if (isMobileLayout(context)) {
+      return Semantics(
+        label: label,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          child: Switch.adaptive(value: value, onChanged: onChanged),
+        ),
+      );
+    }
     return Semantics(
       label: label,
       toggled: value,
@@ -511,4 +656,59 @@ class DeskToggle extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<bool> confirmDeviceAction(
+  BuildContext context, {
+  required String title,
+  required String detail,
+  required String action,
+  bool destructive = false,
+}) async {
+  if (isCupertinoLayout(context)) {
+    return await showCupertinoDialog<bool>(
+          context: context,
+          useRootNavigator: false,
+          builder: (ctx) => CupertinoAlertDialog(
+            title: Text(title),
+            content: Text(detail),
+            actions: [
+              CupertinoDialogAction(
+                isDefaultAction: destructive,
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消'),
+              ),
+              CupertinoDialogAction(
+                isDestructiveAction: destructive,
+                isDefaultAction: !destructive,
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(action),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+  return await showDialog<bool>(
+        context: context,
+        useRootNavigator: false,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: Text(detail),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            DeskButton(
+              action,
+              danger: destructive,
+              primary: !destructive,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 }

@@ -3,7 +3,6 @@ part of 'lamp_controller.dart';
 extension AutomaticRouting on LampController {
   bool _canManageOtherRoute(DesktopLamp source) =>
       !_disposed &&
-      !Platform.isAndroid &&
       current == source &&
       connected &&
       !source.demo &&
@@ -23,8 +22,8 @@ extension AutomaticRouting on LampController {
   bool canPairOtherRoute(DesktopLamp source) =>
       _canManageOtherRoute(source) && !hasSavedOtherRoute(source);
 
-  // Only the lamp can map this computer's typed identity to a bond.
-  // CoreBluetooth's peripheral UUID refers to the lamp, not the computer.
+  // Only the lamp can map this client's typed identity to a bond.
+  // CoreBluetooth's peripheral UUID identifies the lamp itself.
   DesktopLamp? savedBleFor(DesktopLamp source) {
     if (source.deviceId == null || source.isBle) return null;
     final matches = _saved.values.where(
@@ -69,7 +68,7 @@ extension AutomaticRouting on LampController {
     _saved.removeWhere((_, route) {
       if (!route.isBle || route.deviceId != source.deviceId) return false;
       if (ids.isEmpty) {
-        // The active, authenticated LAN entry keeps this lamp in the sidebar.
+        // The active, authenticated LAN entry keeps this lamp in the list.
         changed = true;
         return true;
       }
@@ -143,10 +142,9 @@ extension AutomaticRouting on LampController {
     return null;
   }
 
-  // The Android device page still selects individual connections. Desktop
-  // groups only verified station MACs, never names, suffixes or BLE handles.
+  // Group only verified station MACs, never names, suffixes or BLE handles.
   List<DesktopLamp> get visibleLamps {
-    if (Platform.isAndroid || preferences.demo) return devices;
+    if (preferences.demo) return devices;
     final rows = <Object, DesktopLamp>{};
     for (final route in devices) {
       final key = route.deviceId ?? route;
@@ -163,10 +161,7 @@ extension AutomaticRouting on LampController {
   List<DesktopLamp> routesFor(DesktopLamp lamp) => devices
       .where(
         (d) =>
-            d == lamp ||
-            (!Platform.isAndroid &&
-                lamp.deviceId != null &&
-                d.deviceId == lamp.deviceId),
+            d == lamp || (lamp.deviceId != null && d.deviceId == lamp.deviceId),
       )
       .toList(growable: false);
 
@@ -184,8 +179,7 @@ extension AutomaticRouting on LampController {
   }
 
   DesktopLamp? _otherRoute(DesktopLamp lamp) {
-    if (Platform.isAndroid ||
-        preferences.mode != LinkMode.automatic ||
+    if (preferences.mode != LinkMode.automatic ||
         lamp.demo ||
         lamp.deviceId == null ||
         lamp.paused) {
@@ -204,7 +198,6 @@ extension AutomaticRouting on LampController {
 
   bool canResumeOfflineBle(DesktopLamp source) {
     if (_disposed ||
-        Platform.isAndroid ||
         current != source ||
         source.demo ||
         source.paused ||

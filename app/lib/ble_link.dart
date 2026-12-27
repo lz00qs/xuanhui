@@ -279,17 +279,22 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
     }
   }
 
-  // Initializing the native manager can itself request permission on macOS.
+  bool get _usesCoreBluetooth =>
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  // Initializing CoreBluetooth can itself request permission.
   // Do not touch the plugin on startup, on LAN, or when closing an idle link.
   Future<void> _prepare({_Session? saved}) async {
     if (saved == null) {
       await UniversalBle.requestPermissions();
-    } else if (defaultTargetPlatform == TargetPlatform.android &&
+    } else if ((defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS) &&
         !await UniversalBle.hasPermissions()) {
       throw _permissions;
     }
-    final state = saved != null && defaultTargetPlatform == TargetPlatform.macOS
-        ? await _macAvailability(saved)
+    final state = saved != null && _usesCoreBluetooth
+        ? await _coreBluetoothAvailability(saved)
         : await UniversalBle.getBluetoothAvailabilityState();
     if (state == AvailabilityState.unauthorized) throw _permissions;
     if (state != AvailabilityState.poweredOn) throw _unavailable;
@@ -298,7 +303,7 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
   // CoreBluetooth's first state can arrive after the plugin's 10 s query
   // timeout on a cold launch. Wait for that event once, without extending
   // ATT timeouts or leaving a listener behind if the user disconnects.
-  Future<AvailabilityState> _macAvailability(_Session s) async {
+  Future<AvailabilityState> _coreBluetoothAvailability(_Session s) async {
     final ready = s.waitingForAdapter = Completer<AvailabilityState>();
     final subscription = UniversalBle.availabilityStream.listen((state) {
       if (state != AvailabilityState.unknown && !ready.isCompleted) {
@@ -805,7 +810,7 @@ class SystemBleLink implements BleLink, BleReconnectLink, BleManagementLink {
       s.accept(await _get(s, BleProtocol.control));
       return s.latest!;
     }
-    final pause = defaultTargetPlatform == TargetPlatform.macOS;
+    final pause = _usesCoreBluetooth;
     if (pause) {
       try {
         await UniversalBle.unsubscribe(

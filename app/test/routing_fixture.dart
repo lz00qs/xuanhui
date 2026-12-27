@@ -108,6 +108,11 @@ class _Lan extends LanLamp {
   Future<void> logout({Duration? timeout}) async => clearSession();
 
   @override
+  Future<Json> configureWifi(Json config) async {
+    throw const LampException('测试网络密码不正确', status: 409);
+  }
+
+  @override
   Future<LampState> connect(String password) async {
     rig.logins++;
     await rig.loginGate?.future;

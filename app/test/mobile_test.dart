@@ -152,7 +152,7 @@ Future<void> _mount(WidgetTester tester, LampController controller) async {
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
-      theme: const DeskTokens().theme(),
+      theme: const DeskTokens().mobileTheme(),
       home: MobileConsole(controller),
     ),
   );
@@ -206,9 +206,10 @@ void main() {
     await notify();
     expect(c.connected, isTrue);
     expect(radio.targets, hasLength(2));
+    await _tap(tester, find.text('设备'));
+    await _tap(tester, find.text('设备概览'));
     radio.drop();
     await tester.pumpAndSettle();
-    await _tap(tester, find.text('设备'));
     await _tap(tester, find.text('暂停自动重连'));
     await notify();
     await tester.pump(const Duration(minutes: 2));
@@ -308,7 +309,10 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('管理灯具'));
-    expect(find.byType(BleOverview), findsOneWidget);
+    await _tap(tester, find.text('设备概览'));
+    expect(find.byType(DeviceLoginCard), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.text('添加局域网灯具'), findsNothing);
     expect(find.byType(PairingCard), findsNothing);
     await _tap(tester, find.byTooltip('移除连接'));
@@ -418,6 +422,7 @@ void main() {
     final c = LampController(_saved, bleLink: radio);
     await _mount(tester, c);
     await _tap(tester, find.text('设备'));
+    await _tap(tester, find.text('设备概览'));
     await _tap(tester, find.text('断开蓝牙'));
     expect(radio.connected, isFalse);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -468,7 +473,7 @@ void main() {
     (device.session! as _Lan).pairingStatus = info;
     await _mount(tester, c);
     await _tap(tester, find.text('设备'));
-    await _tap(tester, find.text('查看状态'));
+    await _tap(tester, find.text('蓝牙'));
     expect(find.textContaining('请先断开其中一台'), findsOneWidget);
     expect(find.textContaining('临时预留'), findsNothing);
 
@@ -520,11 +525,11 @@ void main() {
     await _tap(tester, find.text('玄晖局域网灯'));
     await _tap(tester, find.text('连接'));
     await tester.enterText(find.byType(TextField), 'wrong-admin');
-    await _tap(tester, find.text('登录并管理 →'));
+    await _tap(tester, find.text('登录并管理'));
     expect(find.text('登录失败'), findsOneWidget);
     expect(c.devices, isEmpty);
     await tester.enterText(find.byType(TextField), 'mock-admin');
-    await _tap(tester, find.text('登录并管理 →'));
+    await _tap(tester, find.text('登录并管理'));
     expect(c.adminAvailable, isTrue);
     expect(find.text('72%'), findsOneWidget);
     await _tap(tester, find.text('设备'));
@@ -532,7 +537,7 @@ void main() {
     expect(await c.pairing({'pair': true}), isNull);
     expect(await c.pairing({'clear': true}), isNull);
     expect(calls, isEmpty);
-    await _tap(tester, find.text('查看状态'));
+    await _tap(tester, find.text('蓝牙'));
     expect(find.textContaining('等待灯具确认'), findsOneWidget);
     expect(find.textContaining('180 秒'), findsOneWidget);
     expect(c.preferences.encode(), isNot(contains('mock-admin')));
@@ -548,6 +553,8 @@ void main() {
       {'pair': false},
       {'clear': true, 'confirm': true},
     ]);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await _tap(tester, find.text('升级'));
     expect(find.byType(FirmwarePage), findsOneWidget);
     expect(find.text('分区信息与固件选择'), findsOneWidget);

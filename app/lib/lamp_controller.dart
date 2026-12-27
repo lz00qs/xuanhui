@@ -426,12 +426,9 @@ class LampController extends ChangeNotifier {
     return visibleLamps.firstOrNull;
   }
 
-  // Desktop preferences restrict transport use, never catalogue membership.
-  List<DesktopLamp> get devices => preferences.demo
-      ? _demoDevices
-      : _saved.values
-            .where((d) => !Platform.isAndroid || _allowed(d))
-            .toList(growable: false);
+  // Preferences restrict transport use, never catalogue membership.
+  List<DesktopLamp> get devices =>
+      preferences.demo ? _demoDevices : _saved.values.toList(growable: false);
   bool routeUnavailable(DesktopLamp d) => !d.demo && !_allowed(d);
   bool get missingRoute => current != null && routeUnavailable(current!);
   String get missingRouteLabel => bleOnly ? '未添加 BLE' : '未添加 LAN';
@@ -717,12 +714,10 @@ class LampController extends ChangeNotifier {
     bool reportError = true,
   }) async {
     if (busy) return false;
-    // A preference change on desktop only restricts the available routes.
     // Keep a working link while automatic mode checks for a better one.
     final keepCurrent =
         !demo &&
         !preferences.demo &&
-        !Platform.isAndroid &&
         connected &&
         (mode == LinkMode.automatic || usingBle == (mode == LinkMode.ble));
     if (!keepCurrent) {
@@ -1472,9 +1467,14 @@ class LampController extends ChangeNotifier {
       }
       _reconcileNeeded = false;
       _preserveErrorOnReconcile = false;
+      // A routine LAN light read says nothing about a rejected settings
+      // change. Keep the message until a new action or a full refresh.
       if (!preserveError &&
           !authErrorSet &&
-          (!wasOnline || reconcile || device.signedIn)) {
+          (!wasOnline ||
+              reconcile ||
+              justAutoLoggedIn ||
+              (details && device.signedIn))) {
         _error = null;
       }
     } catch (error) {
